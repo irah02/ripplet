@@ -1,0 +1,176 @@
+//! Keyboard shortcuts without action types or keymaps.
+//!
+//! ```ignore
+//! component(|| {
+//!     shortcut("mod-k", |_, _| palette_open.set(true)); // cmd-k on macOS, ctrl-k elsewhere
+//!     shortcut("?", |_, _| help.set(true));             // ignored while typing in a text input
+//!     move |_, _| ...
+//! })
+//! ```
+//!
+//! A shortcut lives as long as the component (or scope) that registered it.
+//! When several match, the most recently registered one wins, so a dialog's
+//! `escape` overrides the page's.
+//!
+//! Key names follow GPUI: `a`..`z`, `0`..`9`, `enter`, `escape`, `tab`,
+//! `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`,
+//! `pageup`, `pagedown`, `space`, `f1`..`f12`, and punctuation like `/` or `?`.
+//! Modifiers: `mod` (cmd on macOS, ctrl elsewhere), `cmd`/`super`, `ctrl`,
+//! `alt`/`option`, `shift`, `fn`.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use gpui::{App, Keystroke, Window};
+use ripplet_reactive::on_cleanup;
+
+type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub(crate) struct Chord {
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    platform: bool,
+    function: bool,
+    key: String,
+}
+
+impl Chord {
+    pub(crate) fn parse(spec: &str) -> Result<Chord, String> {
+        let spec = spec.trim().to_lowercase();
+        // A trailing "-" key: "ctrl--".
+        let (mods, key) = match spec.strip_suffix("--") {
+            Some(m) => (m, "-".to_string()),
+            None => match spec.rsplit_once('-') {
+                Some((m, k)) if !k.is_empty() => (m, k.to_string()),
+                _ => ("", spec.clone()),
+            },
+        };
+        let mut chord = Chord { key, ..Default::default() };
+        for m in mods.split('-').filter(|m| !m.is_empty()) {
+            match m {
+                "mod" | "secondary" => {
+                    if cfg!(target_os = "macos") {
+                        chord.platform = true
+                    } else {
+                        chord.ctrl = true
+                    }
+                }
+                "cmd" | "super" | "win" | "meta" => chord.platform = true,
+                "ctrl" | "control" => chord.ctrl = true,
+                "alt" | "option" | "opt" => chord.alt = true,
+                "shift" => chord.shift = true,
+                "fn" => chord.function = true,
+                other => return Err(format!("unknown modifier `{other}` in shortcut `{spec}`")),
+            }
+        }
+        if chord.key.is_empty() {
+            return Err(format!("shortcut `{spec}` has no key"));
+        }
+        Ok(chord)
+    }
+
+    /// True for chords that type text when no modifier is held (`?`, `j`).
+    fn is_plain(&self) -> bool {
+        !(self.ctrl || self.alt || self.platform || self.function)
+    }
+
+    pub(crate) fn matches(&self, k: &Keystroke) -> bool {
+        let m = &k.modifiers;
+        if (m.control, m.alt, m.platform, m.function) != (self.ctrl, self.alt, self.platform, self.function) {
+            return false;
+        }
+        let key = k.key.to_lowercase();
+        let typed = k.key_char.as_deref().map(str::to_lowercase);
+        let punctuation = self.key.chars().count() == 1 && !self.key.chars().all(char::is_alphanumeric);
+        if punctuation && !self.shift {
+            // "?" is shift-/ on most layouts: compare the produced character, ignore shift.
+            key == self.key || typed.as_deref() == Some(self.key.as_str())
+        } else {
+            m.shift == self.shift && (key == self.key || (key == " " && self.key == "space"))
+        }
+    }
+}
+
+struct Entry {
+    id: u64,
+    chord: Chord,
+    enabled: Option<Rc<dyn Fn() -> bool>>,
+    handler: Handler,
+}
+
+thread_local! {
+    static REGISTRY: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
+    static NEXT_ID: Cell<u64> = const { Cell::new(0) };
+}
+
+fn register(keys: &str, enabled: Option<Rc<dyn Fn() -> bool>>, handler: Handler) {
+    let chord = Chord::parse(keys).unwrap_or_else(|e| panic!("ripplet: {e}"));
+    let id = NEXT_ID.with(|n| {
+        n.set(n.get() + 1);
+        n.get()
+    });
+    REGISTRY.with(|r| r.borrow_mut().push(Entry { id, chord, enabled, handler }));
+    on_cleanup(move || {
+        let _ = REGISTRY.try_with(|r| r.borrow_mut().retain(|e| e.id != id));
+    });
+}
+
+/// Registers a shortcut for the lifetime of the current component/scope.
+/// Panics on an invalid key spec (a programming error).
+pub fn shortcut(keys: &str, handler: impl Fn(&mut Window, &mut App) + 'static) {
+    register(keys, None, Rc::new(handler))
+}
+
+/// Like [`shortcut`], but only active while `enabled()` is true (e.g. while a
+/// dialog is open); otherwise the key passes through to other handlers.
+pub fn shortcut_when(
+    keys: &str,
+    enabled: impl Fn() -> bool + 'static,
+    handler: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    register(keys, Some(Rc::new(enabled)), Rc::new(handler))
+}
+
+/// Installed by [`crate::init`].
+pub(crate) fn install(cx: &mut App) {
+    cx.intercept_keystrokes(|event, window, cx| {
+        let typing = event.context_stack.iter().any(|c| c.contains(crate::input::KEY_CONTEXT));
+        let handler = REGISTRY.with(|r| {
+            r.borrow()
+                .iter()
+                .rev()
+                .filter(|e| !(typing && e.chord.is_plain() && e.chord.key != "escape"))
+                .filter(|e| e.chord.matches(&event.keystroke))
+                .find(|e| ripplet_reactive::untrack(|| e.enabled.as_ref().is_none_or(|f| f())))
+                .map(|e| e.handler.clone())
+        });
+        if let Some(handler) = handler {
+            handler(window, cx);
+            cx.stop_propagation();
+        }
+    })
+    .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ks(s: &str) -> Keystroke {
+        Keystroke::parse(Box::leak(s.to_string().into_boxed_str())).unwrap()
+    }
+
+    #[test]
+    fn parses_and_matches_chords() {
+        let c = Chord::parse("ctrl-shift-p").unwrap();
+        assert!(c.matches(&ks("ctrl-shift-p")));
+        assert!(!c.matches(&ks("ctrl-p")));
+        assert!(Chord::parse("escape").unwrap().matches(&ks("escape")));
+        assert!(Chord::parse("ctrl--").unwrap().matches(&ks("ctrl--")));
+        assert!(Chord::parse("hyper-k").is_err());
+        let m = Chord::parse("mod-k").unwrap();
+        assert!(m.matches(&ks(if cfg!(target_os = "macos") { "cmd-k" } else { "ctrl-k" })));
+    }
+}

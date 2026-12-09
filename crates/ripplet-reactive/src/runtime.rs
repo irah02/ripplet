@@ -1,0 +1,477 @@
+//! The reactive graph.
+//!
+//! A single thread-local [`Runtime`] owns every reactive node (signals, memos,
+//! effects, observers and roots). Public handles (`Signal<T>`, `Memo<T>`, ...)
+//! are `Copy` ids into this arena, which is what makes them pleasant to move
+//! into GPUI event-handler closures.
+//!
+//! Propagation uses the "colouring" algorithm popularised by Reactively/Solid:
+//! a write marks direct subscribers `Dirty` and transitive ones `Check`;
+//! effects are queued and, on flush, pull their sources so that memos whose
+//! value did not actually change stop the propagation.
+
+use std::any::{Any, TypeId};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// Identifies one node in the reactive graph. Stale ids (of disposed nodes)
+/// are detected through the generation counter.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct NodeId {
+    idx: u32,
+    generation: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) enum State {
+    Clean,
+    Check,
+    Dirty,
+}
+
+pub(crate) type Value = Rc<RefCell<Box<dyn Any>>>;
+/// Recomputes a memo in place; returns whether the value changed.
+pub(crate) type Recompute = Rc<dyn Fn(&RefCell<Box<dyn Any>>) -> bool>;
+
+#[derive(Clone)]
+pub(crate) enum Kind {
+    Root,
+    Signal,
+    Memo(Recompute),
+    Effect(Rc<RefCell<dyn FnMut()>>),
+    Observer(Rc<dyn Fn()>),
+}
+
+impl Kind {
+    fn is_reactive_consumer(&self) -> bool {
+        matches!(self, Kind::Effect(_) | Kind::Observer(_))
+    }
+}
+
+pub(crate) struct Node {
+    generation: u32,
+    alive: bool,
+    kind: Kind,
+    value: Option<Value>,
+    state: State,
+    sources: Vec<NodeId>,
+    subscribers: Vec<NodeId>,
+    /// Context parent. Also the disposal owner unless `detached`.
+    parent: Option<NodeId>,
+    owned: Vec<NodeId>,
+    cleanups: Vec<Box<dyn FnOnce()>>,
+    contexts: HashMap<TypeId, Rc<dyn Any>>,
+}
+
+impl Node {
+    fn vacant(generation: u32) -> Self {
+        Node {
+            generation,
+            alive: false,
+            kind: Kind::Root,
+            value: None,
+            state: State::Clean,
+            sources: Vec::new(),
+            subscribers: Vec::new(),
+            parent: None,
+            owned: Vec::new(),
+            cleanups: Vec::new(),
+            contexts: HashMap::new(),
+        }
+    }
+}
+
+pub(crate) struct Runtime {
+    nodes: RefCell<Vec<Node>>,
+    free: RefCell<Vec<u32>>,
+    observer: Cell<Option<NodeId>>,
+    owner: Cell<Option<NodeId>>,
+    batch_depth: Cell<u32>,
+    pending: RefCell<Vec<NodeId>>,
+    flushing: Cell<bool>,
+}
+
+thread_local! {
+    static RUNTIME: Runtime = Runtime {
+        nodes: RefCell::new(Vec::new()),
+        free: RefCell::new(Vec::new()),
+        observer: Cell::new(None),
+        owner: Cell::new(None),
+        batch_depth: Cell::new(0),
+        pending: RefCell::new(Vec::new()),
+        flushing: Cell::new(false),
+    };
+}
+
+pub(crate) fn with_runtime<R>(f: impl FnOnce(&Runtime) -> R) -> R {
+    RUNTIME.with(f)
+}
+
+/// Like [`with_runtime`] but silently does nothing during thread teardown
+/// (handles may be dropped after the thread-local is gone).
+pub(crate) fn try_with_runtime(f: impl FnOnce(&Runtime)) {
+    let _ = RUNTIME.try_with(f);
+}
+
+const DISPOSED: &str = "ripplet: accessed a reactive value after its owner was disposed";
+
+impl Runtime {
+    // ----- node storage ---------------------------------------------------
+
+    pub(crate) fn create(&self, kind: Kind, value: Option<Value>, detached: bool) -> NodeId {
+        let parent = self.owner.get().filter(|p| self.is_alive(*p));
+        let id = {
+            let mut nodes = self.nodes.borrow_mut();
+            let idx = match self.free.borrow_mut().pop() {
+                Some(idx) => idx,
+                None => {
+                    nodes.push(Node::vacant(0));
+                    (nodes.len() - 1) as u32
+                }
+            };
+            let node = &mut nodes[idx as usize];
+            let state =
+                if matches!(kind, Kind::Memo(_) | Kind::Effect(_)) { State::Dirty } else { State::Clean };
+            *node = Node {
+                generation: node.generation,
+                alive: true,
+                kind,
+                value,
+                state,
+                ..Node::vacant(node.generation)
+            };
+            node.parent = parent;
+            NodeId { idx, generation: node.generation }
+        };
+        if let (Some(parent), false) = (parent, detached) {
+            self.with_node(parent, |p| p.owned.push(id));
+        }
+        id
+    }
+
+    fn with_node<R>(&self, id: NodeId, f: impl FnOnce(&mut Node) -> R) -> Option<R> {
+        let mut nodes = self.nodes.borrow_mut();
+        match nodes.get_mut(id.idx as usize) {
+            Some(node) if node.alive && node.generation == id.generation => Some(f(node)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_alive(&self, id: NodeId) -> bool {
+        self.with_node(id, |_| ()).is_some()
+    }
+
+    fn state(&self, id: NodeId) -> State {
+        self.with_node(id, |n| n.state).unwrap_or(State::Clean)
+    }
+
+    fn set_state(&self, id: NodeId, state: State) {
+        self.with_node(id, |n| n.state = state);
+    }
+
+    pub(crate) fn value(&self, id: NodeId) -> Value {
+        self.try_value(id).expect(DISPOSED)
+    }
+
+    pub(crate) fn try_value(&self, id: NodeId) -> Option<Value> {
+        self.with_node(id, |n| n.value.clone()).flatten()
+    }
+
+    // ----- scopes -----------------------------------------------------------
+
+    pub(crate) fn current_owner(&self) -> Option<NodeId> {
+        self.owner.get()
+    }
+
+    pub(crate) fn scoped<R>(
+        &self,
+        observer: Option<NodeId>,
+        owner: Option<NodeId>,
+        f: impl FnOnce() -> R,
+    ) -> R {
+        struct Restore<'a>(&'a Runtime, Option<NodeId>, Option<NodeId>);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.0.observer.set(self.1);
+                self.0.owner.set(self.2);
+            }
+        }
+        let _restore = Restore(self, self.observer.replace(observer), self.owner.replace(owner));
+        f()
+    }
+
+    pub(crate) fn untracked<R>(&self, f: impl FnOnce() -> R) -> R {
+        self.scoped(None, self.owner.get(), f)
+    }
+
+    // ----- dependency tracking -------------------------------------------
+
+    /// Records that the running observer (if any) read `source`.
+    pub(crate) fn track(&self, source: NodeId) {
+        let Some(observer) = self.observer.get() else { return };
+        if observer == source {
+            return;
+        }
+        let added = self
+            .with_node(observer, |n| {
+                if n.sources.contains(&source) {
+                    false
+                } else {
+                    n.sources.push(source);
+                    true
+                }
+            })
+            .unwrap_or(false);
+        if added {
+            self.with_node(source, |n| n.subscribers.push(observer));
+        }
+    }
+
+    /// Debug builds: a render that reads a signal and then writes it schedules
+    /// itself again, forever. Warn once per call site.
+    #[cfg(debug_assertions)]
+    pub(crate) fn check_write_during_render(
+        &self,
+        source: NodeId,
+        caller: &'static std::panic::Location<'static>,
+    ) {
+        let Some(observer) = self.observer.get() else { return };
+        let is_render = self.with_node(observer, |n| matches!(n.kind, Kind::Observer(_))).unwrap_or(false);
+        let read_it = self.with_node(source, |n| n.subscribers.contains(&observer)).unwrap_or(false);
+        if is_render && read_it {
+            warn_once(
+                caller,
+                format!(
+                    "ripplet: a component wrote a signal it read during the same render ({caller}). \
+                     This re-renders it forever. Move the write into an event handler or `effect`, \
+                     or derive the value with `derived`/`memo` instead."
+                ),
+            );
+        }
+    }
+
+    /// Called after a signal's value was replaced.
+    pub(crate) fn notify(&self, source: NodeId) {
+        let subscribers = self.with_node(source, |n| n.subscribers.clone()).unwrap_or_default();
+        for sub in subscribers {
+            self.mark(sub, State::Dirty);
+        }
+        if self.batch_depth.get() == 0 {
+            self.flush();
+        }
+    }
+
+    fn mark(&self, id: NodeId, state: State) {
+        let marked = self.with_node(id, |n| {
+            if n.state >= state {
+                return None;
+            }
+            let schedule = n.state == State::Clean && n.kind.is_reactive_consumer();
+            n.state = state;
+            Some((schedule, n.subscribers.clone()))
+        });
+        let Some(Some((schedule, subscribers))) = marked else { return };
+        if schedule {
+            self.pending.borrow_mut().push(id);
+        }
+        for sub in subscribers {
+            self.mark(sub, State::Check);
+        }
+    }
+
+    /// Brings `id` up to date, re-running it only if one of its sources
+    /// really changed.
+    pub(crate) fn update_if_necessary(&self, id: NodeId) {
+        if self.state(id) == State::Check {
+            let sources = self.with_node(id, |n| n.sources.clone()).unwrap_or_default();
+            for source in sources {
+                let is_memo = self.with_node(source, |n| matches!(n.kind, Kind::Memo(_))).unwrap_or(false);
+                if is_memo {
+                    self.update_if_necessary(source);
+                }
+                if self.state(id) == State::Dirty {
+                    break;
+                }
+            }
+        }
+        let dirty = self.state(id) == State::Dirty;
+        // Clean *before* running, so writes made while running re-dirty us.
+        self.set_state(id, State::Clean);
+        if dirty {
+            self.run(id);
+        }
+    }
+
+    fn run(&self, id: NodeId) {
+        let Some(kind) = self.with_node(id, |n| n.kind.clone()) else { return };
+        match kind {
+            Kind::Root | Kind::Signal => {}
+            Kind::Observer(on_invalidate) => on_invalidate(),
+            Kind::Effect(f) => {
+                self.reset(id);
+                self.scoped(Some(id), Some(id), || (f.borrow_mut())());
+            }
+            Kind::Memo(recompute) => {
+                self.reset(id);
+                let value = self.value(id);
+                let changed = self.scoped(Some(id), Some(id), || recompute(&value));
+                if changed {
+                    let subscribers = self.with_node(id, |n| n.subscribers.clone()).unwrap_or_default();
+                    // Only subscribers waiting for verification are affected; a
+                    // `Clean` subscriber is the one currently reading us.
+                    for sub in subscribers {
+                        self.with_node(sub, |n| {
+                            if n.state == State::Check {
+                                n.state = State::Dirty;
+                            }
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn flush(&self) {
+        if self.flushing.replace(true) {
+            return;
+        }
+        struct Done<'a>(&'a Cell<bool>);
+        impl Drop for Done<'_> {
+            fn drop(&mut self) {
+                self.0.set(false);
+            }
+        }
+        let _done = Done(&self.flushing);
+        loop {
+            let batch = std::mem::take(&mut *self.pending.borrow_mut());
+            if batch.is_empty() {
+                break;
+            }
+            for id in batch {
+                self.update_if_necessary(id);
+            }
+        }
+    }
+
+    /// Queues a freshly created effect; it runs now unless we are inside a
+    /// batch or a flush, in which case it runs when that completes.
+    pub(crate) fn schedule(&self, id: NodeId) {
+        self.pending.borrow_mut().push(id);
+        if self.batch_depth.get() == 0 {
+            self.flush();
+        }
+    }
+
+    pub(crate) fn batch<R>(&self, f: impl FnOnce() -> R) -> R {
+        self.batch_depth.set(self.batch_depth.get() + 1);
+        let result = f();
+        self.batch_depth.set(self.batch_depth.get() - 1);
+        if self.batch_depth.get() == 0 {
+            self.flush();
+        }
+        result
+    }
+
+    // ----- observers (render tracking) ------------------------------------
+
+    /// Runs `f` as the body of `observer`, replacing its previous dependencies.
+    pub(crate) fn run_tracked<R>(&self, observer: NodeId, f: impl FnOnce() -> R) -> R {
+        self.reset(observer);
+        self.set_state(observer, State::Clean);
+        self.scoped(Some(observer), Some(observer), f)
+    }
+
+    // ----- ownership & disposal ------------------------------------------
+
+    /// Drops everything a computation created/subscribed during its last run.
+    fn reset(&self, id: NodeId) {
+        let taken = self.with_node(id, |n| {
+            (std::mem::take(&mut n.owned), std::mem::take(&mut n.cleanups), std::mem::take(&mut n.sources))
+        });
+        let Some((owned, cleanups, sources)) = taken else { return };
+        for child in owned.into_iter().rev() {
+            self.dispose(child);
+        }
+        for cleanup in cleanups.into_iter().rev() {
+            self.untracked(cleanup);
+        }
+        for source in sources {
+            self.with_node(source, |n| n.subscribers.retain(|s| *s != id));
+        }
+    }
+
+    pub(crate) fn dispose(&self, id: NodeId) {
+        if !self.is_alive(id) {
+            return;
+        }
+        self.reset(id);
+        let subscribers = self.with_node(id, |n| std::mem::take(&mut n.subscribers)).unwrap_or_default();
+        for sub in subscribers {
+            self.with_node(sub, |n| n.sources.retain(|s| *s != id));
+        }
+        let parent = self.with_node(id, |n| {
+            let parent = n.parent;
+            let generation = n.generation.wrapping_add(1);
+            // Dropping the value may run user `Drop` impls: do it outside the borrow.
+            let old = std::mem::replace(n, Node::vacant(generation));
+            (parent, old)
+        });
+        let Some((parent, old)) = parent else { return };
+        self.free.borrow_mut().push(id.idx);
+        if let Some(parent) = parent {
+            self.with_node(parent, |n| n.owned.retain(|c| *c != id));
+        }
+        self.pending.borrow_mut().retain(|p| *p != id);
+        drop(old);
+    }
+
+    pub(crate) fn on_cleanup(&self, f: Box<dyn FnOnce()>) {
+        let Some(owner) = self.owner.get() else {
+            // No owner: nothing will ever dispose this, mirror Solid and ignore.
+            return;
+        };
+        self.with_node(owner, |n| n.cleanups.push(f));
+    }
+
+    // ----- context --------------------------------------------------------
+
+    pub(crate) fn provide_context(&self, key: TypeId, value: Rc<dyn Any>) {
+        let owner =
+            self.owner.get().expect("ripplet: provide_context must be called inside a component or root");
+        self.with_node(owner, |n| n.contexts.insert(key, value));
+    }
+
+    pub(crate) fn use_context(&self, key: TypeId) -> Option<Rc<dyn Any>> {
+        let mut current = self.owner.get();
+        while let Some(id) = current {
+            let (found, parent) = self.with_node(id, |n| (n.contexts.get(&key).cloned(), n.parent))?;
+            if found.is_some() {
+                return found;
+            }
+            current = parent;
+        }
+        None
+    }
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    static WARNED: RefCell<std::collections::HashSet<&'static std::panic::Location<'static>>> = RefCell::default();
+    static WARNINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Prints a development warning once per call site.
+#[cfg(debug_assertions)]
+pub(crate) fn warn_once(site: &'static std::panic::Location<'static>, message: String) {
+    if WARNED.with(|w| w.borrow_mut().insert(site)) {
+        eprintln!("\x1b[33mwarning\x1b[0m {message}");
+        WARNINGS.with(|w| w.borrow_mut().push(message));
+    }
+}
+
+/// Development warnings emitted so far on this thread (for tests and dev tools).
+#[cfg(debug_assertions)]
+pub fn take_warnings() -> Vec<String> {
+    WARNINGS.with(|w| std::mem::take(&mut *w.borrow_mut()))
+}

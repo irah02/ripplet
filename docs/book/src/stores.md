@@ -1,0 +1,55 @@
+# App state: stores and reducers
+
+A handful of signals in a context struct covers most apps. When state grows
+into one larger structure, a store keeps it in one place while letting each
+component subscribe to just the part it uses.
+
+## `store` and `select`
+
+```rust
+#[derive(Clone)]
+struct AppState { user: String, todos: Vec<Todo>, filter: Filter }
+
+let state = store(AppState { .. });
+provide_context(state);
+
+// in a component's setup:
+let state = expect_context::<Store<AppState>>();
+let remaining = state.select(|s| s.todos.iter().filter(|t| !t.done).count());
+let user = state.select(|s| s.user.clone());
+
+// anywhere:
+state.update(|s| s.filter = Filter::Active);
+```
+
+A selector is a memo: it re-runs when the store changes, but its readers are
+notified only when the *selected value* changed. Changing `filter` above does
+not re-render components that only show `user`.
+
+## Two-way fields
+
+`field` gives a `Signal` for one field, synced both ways, ideal for controls:
+
+```rust
+let name = state.field(|s| &mut s.user);
+text_input(name)
+```
+
+## Reducers
+
+When you want every change to go through one function (Elm, Redux):
+
+```rust
+enum Action { Add(String), Toggle(u64), ClearDone }
+
+let (todos, dispatch) = reducer(Todos::default(), |s, action| match action {
+    Action::Add(title) => s.add(title),
+    Action::Toggle(id) => s.toggle(id),
+    Action::ClearDone => s.items.retain(|t| !t.done),
+});
+
+ui::button("clear", "Clear done", Variant::Ghost)
+    .on_click(move |_, _, _| dispatch.send(Action::ClearDone))
+```
+
+`Dispatch` is `Copy`, so it drops into any handler.

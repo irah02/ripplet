@@ -1,0 +1,99 @@
+//! # Ripplet
+//!
+//! A reactive application framework for [GPUI](https://www.gpui.rs), the GPU
+//! UI toolkit behind the Zed editor. Ripplet is to GPUI roughly what
+//! Solid/React/Next are to the DOM:
+//!
+//! * **Fine-grained reactivity** (Solid): `signal`, `derived`/`memo`,
+//!   `effect`, `batch`, `untrack`: `Copy` handles that drop straight into
+//!   GPUI event handlers. No `cx.listener`, no manual `cx.notify()`.
+//! * **Components** (React/Solid): `component(|| { setup; move |_, _| render })`.
+//!   Setup runs once; render re-runs when a signal it read changes. Use
+//!   `.cached(style)` to let GPUI skip a subtree whose signals did not change.
+//! * **Context** (React): `provide_context` / `use_context` across the tree.
+//! * **Async data** (Solid `createResource` / React Query): `resource`.
+//! * **Routing & layouts** (Next.js): `Router`, `link`, `use_navigator`.
+//! * **App bootstrap**: `App::new("title").run(root)`.
+//! * **Custom pixels**: [`paint::FrameImages`] paints CPU-rendered images,
+//!   reusing unchanged ones and freeing stale GPU textures for you.
+//! * **Motion**: [`animation`] springs, tweens and a frame clock.
+//!
+//! ```ignore
+//! use ripplet::prelude::*;
+//!
+//! fn main() {
+//!     App::new("Counter").run(|| {
+//!         component(|| {
+//!             let count = signal(0);
+//!             move |_, _| {
+//!                 ui::page().p_8().child(
+//!                     ui::button("inc", format!("Clicked {} times", count.get()), Variant::Primary)
+//!                         .on_click(move |_, _, _| count.update(|n| *n += 1)),
+//!                 )
+//!             }
+//!         })
+//!     });
+//! }
+//! ```
+
+pub mod animation;
+pub(crate) mod app;
+mod component;
+pub mod controls;
+pub mod form;
+mod input;
+mod list;
+mod overlay;
+pub mod paint;
+#[cfg(feature = "persist")]
+pub mod persist;
+mod resource;
+mod router;
+mod scheduler;
+mod shortcut;
+mod store;
+pub mod ui;
+
+pub use app::App;
+pub use component::{Component, Mounted, component, component_props, component_with};
+pub use controls::{checkbox, field, segmented, select, switch};
+pub use form::{Field, Form, form, rules};
+pub use input::{TextInput, text_input};
+pub use list::{ForEach, ListSource, for_each, virtual_list};
+#[cfg(feature = "persist")]
+pub use persist::persisted;
+pub use resource::{AsyncState, Resource, resource};
+#[cfg(feature = "test-support")]
+pub mod testing;
+pub use overlay::{Toast, ToastKind, modal, toast, toaster};
+pub use router::{Navigator, Params, Router, link, use_navigator};
+pub use scheduler::{init, sleep, spawn_background, spawn_local};
+pub use shortcut::{shortcut, shortcut_when};
+pub use store::{Dispatch, Store, reducer, store};
+
+pub use gpui;
+pub use ripplet_reactive as reactive;
+pub use ripplet_reactive::{
+    Effect, Memo, Prop, ReadSignal, Root, Signal, WriteSignal, batch, create_signal, derived, effect,
+    expect_context, memo, on_cleanup, provide_context, signal, untrack, use_context, watch,
+};
+
+/// Everything you usually need: Ripplet plus GPUI's element and styling traits.
+pub mod prelude {
+    #[cfg(feature = "persist")]
+    pub use crate::persisted;
+    pub use crate::ui::{self, Theme, Variant, use_theme};
+    pub use crate::{
+        App, AsyncState, Component, Memo, Navigator, Params, Prop, Resource, Router, Signal, TextInput,
+        batch, component, component_props, component_with, derived, effect, expect_context, link, memo,
+        on_cleanup, provide_context, resource, signal, sleep, spawn_background, spawn_local, text_input,
+        untrack, use_context, use_navigator, watch,
+    };
+    pub use crate::{Dispatch, ForEach, Store, for_each, reducer, store, virtual_list};
+    pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
+    pub use crate::{modal, shortcut, shortcut_when, toast};
+    pub use gpui::prelude::*;
+    pub use gpui::{
+        AnyElement, Div, ElementId, Hsla, SharedString, StyleRefinement, Window, div, hsla, px, rems,
+    };
+}

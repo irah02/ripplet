@@ -1,0 +1,124 @@
+//! A small set of themed primitives. Everything returns plain GPUI elements,
+//! so you can keep chaining GPUI style methods (`.mt_2()`, `.w_full()`...).
+
+use gpui::{
+    Div, ElementId, Hsla, InteractiveElement, ParentElement, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, div, hsla, px,
+};
+use ripplet_reactive::use_context;
+
+/// Colours used by the `ui` primitives. Provided by [`crate::App`]; replace
+/// it for a subtree with `provide_context(Theme { .. })` in a component.
+#[derive(Clone, Copy, Debug)]
+pub struct Theme {
+    pub background: Hsla,
+    pub surface: Hsla,
+    pub border: Hsla,
+    pub text: Hsla,
+    pub muted: Hsla,
+    pub accent: Hsla,
+    pub accent_text: Hsla,
+    pub danger: Hsla,
+}
+
+impl Theme {
+    /// Graphite with an amber accent.
+    pub fn dark() -> Self {
+        Theme {
+            background: hsla(40. / 360., 0.04, 0.08, 1.),
+            surface: hsla(40. / 360., 0.04, 0.11, 1.),
+            border: hsla(40. / 360., 0.05, 0.19, 1.),
+            text: hsla(40. / 360., 0.18, 0.91, 1.),
+            muted: hsla(38. / 360., 0.05, 0.56, 1.),
+            accent: hsla(38. / 360., 0.74, 0.56, 1.),
+            accent_text: hsla(38. / 360., 0.6, 0.06, 1.),
+            danger: hsla(9. / 360., 0.72, 0.62, 1.),
+        }
+    }
+
+    /// Warm paper with ink.
+    pub fn light() -> Self {
+        Theme {
+            background: hsla(42. / 360., 0.27, 0.95, 1.),
+            surface: hsla(0., 0., 1., 1.),
+            border: hsla(40. / 360., 0.16, 0.86, 1.),
+            text: hsla(40. / 360., 0.06, 0.11, 1.),
+            muted: hsla(38. / 360., 0.05, 0.45, 1.),
+            accent: hsla(40. / 360., 0.06, 0.12, 1.),
+            accent_text: hsla(42. / 360., 0.3, 0.96, 1.),
+            danger: hsla(9. / 360., 0.68, 0.45, 1.),
+        }
+    }
+}
+
+/// The closest provided theme, or [`Theme::dark`].
+pub fn use_theme() -> Theme {
+    use_context::<Theme>().unwrap_or_else(Theme::dark)
+}
+
+/// Full-size page container with the theme background.
+pub fn page() -> Div {
+    let t = use_theme();
+    div().size_full().flex().flex_col().bg(t.background).text_color(t.text)
+}
+
+/// A surface with a hairline border.
+pub fn card() -> Div {
+    let t = use_theme();
+    div().flex().flex_col().gap_2().p_4().rounded(px(6.)).bg(t.surface).border_1().border_color(t.border)
+}
+
+pub fn heading(text: impl Into<SharedString>) -> Div {
+    div().text_xl().font_weight(gpui::FontWeight::SEMIBOLD).child(text.into())
+}
+
+pub fn muted(text: impl Into<SharedString>) -> Div {
+    div().text_sm().text_color(use_theme().muted).child(text.into())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Variant {
+    Primary,
+    Ghost,
+    Danger,
+}
+
+/// A clickable button. Add a handler with `.on_click(move |_, _, _| ...)`.
+///
+/// `Primary` is solid accent, `Ghost` is text that gains a background on
+/// hover, `Danger` is outlined in the danger colour.
+pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant: Variant) -> Stateful<Div> {
+    let t = use_theme();
+    let clear = gpui::transparent_black();
+    let (bg, fg, border, hover) = match variant {
+        Variant::Primary => (t.accent, t.accent_text, t.accent, t.accent.opacity(0.86)),
+        Variant::Ghost => (clear, t.text, clear, t.border.opacity(0.6)),
+        Variant::Danger => (clear, t.danger, t.danger.opacity(0.45), t.danger.opacity(0.1)),
+    };
+    div()
+        .id(id.into())
+        .px_3()
+        .h(px(30.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .border_1()
+        .border_color(border)
+        .bg(bg)
+        .text_color(fg)
+        .text_sm()
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(|s| s.opacity(0.8))
+        .child(label.into())
+}
+
+pub fn row() -> Div {
+    div().flex().flex_row().items_center().gap_2()
+}
+
+pub fn column() -> Div {
+    div().flex().flex_col().gap_2()
+}

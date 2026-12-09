@@ -1,0 +1,10 @@
+[package]
+name = "ripplet-reactive"
+description = "Fine-grained reactive core (signals, memos, effects, owners, context) for Ripplet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]

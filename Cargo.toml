@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/ripplet-reactive", "crates/ripplet"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+keywords = ["gpui", "ui", "reactive", "signals", "gui"]
+categories = ["gui"]
+
+[workspace.dependencies]
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+futures = "0.3"
+ripplet-reactive = { path = "crates/ripplet-reactive" }
+
+# Dependencies (GPUI, renderer) are optimised even in debug builds so apps
+# stay smooth during development; our own crates still compile fast.
+[profile.dev.package."*"]
+opt-level = 2

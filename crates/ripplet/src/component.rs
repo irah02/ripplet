@@ -1,0 +1,291 @@
+//! Components: Solid-style "setup once, render reactively" views on GPUI.
+//!
+//! ```ignore
+//! fn counter(start: i32) -> Component {
+//!     component(move || {
+//!         let count = signal(start);                 // setup: runs once
+//!         move |_window, _cx| {                      // render: re-runs when
+//!             div().child(format!("{}", count.get())) // a signal it read changes
+//!         }
+//!     })
+//! }
+//! ```
+//!
+//! Each component is backed by its own GPUI entity, and a signal change
+//! notifies only the components that read it. GPUI then rebuilds the path
+//! from the window root to those components; mark expensive subtrees with
+//! [`Component::cached`] so GPUI can skip them.
+
+use std::any::Any;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::panic::Location;
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, AppContext, Context, ElementId, Entity, IntoElement, Render, RenderOnce,
+    StyleRefinement, Window,
+};
+use ripplet_reactive::{NodeId, Observer, Root, Signal, current_owner, signal};
+
+use crate::scheduler;
+
+type RenderFn = Box<dyn FnMut(&mut Window, &mut App) -> AnyElement>;
+type SetupFn = Box<dyn FnOnce(&mut Window, &mut App) -> RenderFn>;
+/// Pushes a re-render's fresh props into an already-mounted instance.
+type UpdateFn = Box<dyn FnOnce(&dyn Any)>;
+
+/// A component instance description. Cheap to create on every render: the
+/// setup closure only runs the first time this component appears at its
+/// position (identified by its key), the same way React keeps state for an
+/// element whose type and key did not change.
+#[derive(IntoElement)]
+pub struct Component {
+    key: ElementId,
+    parent: Option<NodeId>,
+    setup: SetupFn,
+    cached: Option<StyleRefinement>,
+    update: Option<UpdateFn>,
+}
+
+/// Creates a component whose setup needs no GPUI context.
+#[track_caller]
+pub fn component<R, E>(setup: impl FnOnce() -> R + 'static) -> Component
+where
+    R: FnMut(&mut Window, &mut App) -> E + 'static,
+    E: IntoElement,
+{
+    Component::build(Location::caller(), move |_, _| setup())
+}
+
+/// Creates a component whose setup receives the window and app (to focus
+/// elements, read globals, open windows...).
+#[track_caller]
+pub fn component_with<R, E>(setup: impl FnOnce(&mut Window, &mut App) -> R + 'static) -> Component
+where
+    R: FnMut(&mut Window, &mut App) -> E + 'static,
+    E: IntoElement,
+{
+    Component::build(Location::caller(), setup)
+}
+
+thread_local! {
+    /// Hands a new instance's props signal from its setup to `Mounted::new`.
+    static PENDING_PROPS: RefCell<Option<Box<dyn Any>>> = const { RefCell::new(None) };
+}
+
+/// A component with props that stay fresh, like React props.
+///
+/// `setup` runs once per instance and receives the props as a signal. Every
+/// time the parent re-renders, the new props are written into that signal;
+/// if they changed (`!=`), the component re-renders with them. Read them in
+/// render with `props.with(..)` / `props.get()`.
+///
+/// ```ignore
+/// fn badge(label: String, count: u32) -> Component {
+///     component_props((label, count), |props| {
+///         let hovered = signal(false);             // instance state survives
+///         move |_, _| {
+///             let (label, count) = props.get();    // always the latest props
+///             div().child(format!("{label}: {count}"))
+///         }
+///     })
+/// }
+/// ```
+#[track_caller]
+pub fn component_props<P, R, E>(props: P, setup: impl FnOnce(Signal<P>) -> R + 'static) -> Component
+where
+    P: PartialEq + 'static,
+    R: FnMut(&mut Window, &mut App) -> E + 'static,
+    E: IntoElement,
+{
+    Component::with_props(Location::caller(), props, move |props, _, _| setup(props))
+}
+
+impl Component {
+    pub(crate) fn with_props<P, R, E>(
+        location: &'static Location<'static>,
+        props: P,
+        setup: impl FnOnce(Signal<P>, &mut Window, &mut App) -> R + 'static,
+    ) -> Self
+    where
+        P: PartialEq + 'static,
+        R: FnMut(&mut Window, &mut App) -> E + 'static,
+        E: IntoElement,
+    {
+        // Exactly one of `setup` (new instance) or `update` (existing) runs.
+        let slot = Rc::new(RefCell::new(Some(props)));
+        let fresh = slot.clone();
+        let mut component = Component::build(location, move |window, cx| {
+            let props = signal(slot.borrow_mut().take().expect("props consumed once"));
+            PENDING_PROPS.with(|p| *p.borrow_mut() = Some(Box::new(props)));
+            setup(props, window, cx)
+        });
+        component.update = Some(Box::new(move |any: &dyn Any| {
+            if let (Some(signal), Some(new)) = (any.downcast_ref::<Signal<P>>(), fresh.borrow_mut().take()) {
+                // Always store the latest props; re-render only if they differ.
+                signal.update_if(|old| {
+                    let changed = *old != new;
+                    *old = new;
+                    changed
+                });
+            }
+        }));
+        component
+    }
+
+    pub(crate) fn build<R, E>(
+        location: &'static Location<'static>,
+        setup: impl FnOnce(&mut Window, &mut App) -> R + 'static,
+    ) -> Self
+    where
+        R: FnMut(&mut Window, &mut App) -> E + 'static,
+        E: IntoElement,
+    {
+        let setup: SetupFn = Box::new(move |window, cx| {
+            let mut render = setup(window, cx);
+            Box::new(move |window: &mut Window, cx: &mut App| render(window, cx).into_any_element())
+        });
+        Component {
+            key: positional_key(location),
+            parent: current_owner(),
+            setup,
+            cached: None,
+            update: None,
+        }
+    }
+
+    /// Gives this component an explicit identity. Use it for items of a list
+    /// (like React's `key`), or to force a fresh instance by changing it.
+    pub fn key(mut self, key: impl Into<ElementId>) -> Self {
+        self.key = key.into();
+        self
+    }
+
+    /// Lets GPUI skip this component entirely when an ancestor re-renders,
+    /// unless its own signals changed. GPUI lays a cached view out from
+    /// `style` alone (it is not measured from its content), so give it a
+    /// definite size, e.g. `StyleRefinement::default().size_full()`.
+    ///
+    /// Without caching, GPUI re-renders every view on the path from the
+    /// window root to a changed view, plus their uncached children. That is
+    /// usually cheap; cache large or expensive subtrees.
+    pub fn cached(mut self, style: StyleRefinement) -> Self {
+        self.cached = Some(style);
+        self
+    }
+}
+
+impl RenderOnce for Component {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Component { key, parent, setup, cached, update } = self;
+        let entity = window.with_global_id(key, |global_id, window| {
+            window.with_element_state::<Entity<Mounted>, _>(global_id, |existing, window| {
+                let entity = match existing {
+                    Some(entity) => {
+                        if let Some(update) = update
+                            && let Some(props) = &entity.read(cx).props
+                        {
+                            update(props.as_ref());
+                        }
+                        entity
+                    }
+                    None => cx.new(|cx| Mounted::new(parent, setup, window, cx)),
+                };
+                (entity.clone(), entity)
+            })
+        });
+        match cached {
+            Some(style) => entity.cached(style).into_any_element(),
+            None => entity.into_any_element(),
+        }
+    }
+}
+
+/// The GPUI view behind every component: its reactive scope, the observer
+/// that tracks what `render` reads, and the render closure itself.
+pub struct Mounted {
+    render: RenderFn,
+    /// The instance's props signal (`Signal<P>`), for [`component_props`].
+    props: Option<Box<dyn Any>>,
+    observer: Observer,
+    retained: Vec<Root>,
+    // Declared last: dropped after the observer, disposing all owned state.
+    _root: Root,
+}
+
+impl Mounted {
+    pub(crate) fn new(
+        parent: Option<NodeId>,
+        setup: SetupFn,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let entity_id = cx.entity_id();
+        let (root, render) = Root::with_parent(parent, || setup(window, cx));
+        let props = PENDING_PROPS.with(|p| p.borrow_mut().take());
+        let observer = root.run(|| Observer::new(move || scheduler::invalidate(entity_id)));
+        Mounted { render, props, observer, retained: Vec::new(), _root: root }
+    }
+
+    /// Mounts a component as a standalone GPUI view, e.g. as a window root
+    /// or inside an existing GPUI app: `cx.new(|cx| Mounted::from_component(c, window, cx))`.
+    pub fn from_component(component: Component, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new(component.parent, component.setup, window, cx)
+    }
+
+    /// Keeps an extra reactive scope alive as long as this view.
+    pub fn retain(&mut self, root: Root) {
+        self.retained.push(root);
+    }
+}
+
+impl Render for Mounted {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let render = &mut self.render;
+        PositionalKeys::scope(|| self.observer.track(|| render(window, cx)))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Positional identity: the n-th `component(...)` call at a given source
+// location during one parent render gets key `(location, n)`. This lets a
+// helper like `fn counter() -> Component` be used several times in a row
+// without explicit keys, as long as the order is stable (React's rule of
+// hooks, applied to children). Lists that reorder should use `.key(...)`.
+// ---------------------------------------------------------------------------
+
+struct PositionalKeys;
+
+thread_local! {
+    static KEY_SCOPES: RefCell<Vec<HashMap<&'static Location<'static>, u64>>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+impl PositionalKeys {
+    fn scope<R>(f: impl FnOnce() -> R) -> R {
+        KEY_SCOPES.with(|s| s.borrow_mut().push(HashMap::new()));
+        struct Pop;
+        impl Drop for Pop {
+            fn drop(&mut self) {
+                KEY_SCOPES.with(|s| s.borrow_mut().pop());
+            }
+        }
+        let _pop = Pop;
+        f()
+    }
+}
+
+fn positional_key(location: &'static Location<'static>) -> ElementId {
+    let index = KEY_SCOPES.with(|s| {
+        s.borrow_mut().last_mut().map_or(0, |seen| {
+            let n = seen.entry(location).or_insert(0);
+            *n += 1;
+            *n - 1
+        })
+    });
+    ElementId::NamedInteger(
+        format!("ripplet@{}:{}:{}", location.file(), location.line(), location.column()).into(),
+        index,
+    )
+}

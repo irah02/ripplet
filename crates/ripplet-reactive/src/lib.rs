@@ -1,0 +1,509 @@
+//! # ripplet-reactive
+//!
+//! The fine-grained reactive core behind Ripplet, modelled on SolidJS:
+//!
+//! | Solid                | ripplet-reactive               |
+//! |----------------------|-----------------------------|
+//! | `createSignal`       | [`signal`] / [`create_signal`] |
+//! | `createMemo`         | [`memo`] / [`derived`]      |
+//! | `createEffect`       | [`effect`] / [`watch`]      |
+//! | `createRoot`         | [`Root::new`]               |
+//! | `onCleanup`          | [`on_cleanup`]              |
+//! | `batch` / `untrack`  | [`batch`] / [`untrack`]     |
+//! | context API          | [`provide_context`] / [`use_context`] |
+//!
+//! Everything is single-threaded (one runtime per thread), which matches
+//! GPUI, where all UI state lives on the main thread.
+
+mod runtime;
+
+use std::any::{Any, TypeId};
+use std::cell::RefCell;
+use std::fmt;
+use std::marker::PhantomData;
+use std::rc::Rc;
+
+pub use runtime::NodeId;
+#[cfg(debug_assertions)]
+pub use runtime::take_warnings;
+use runtime::{Kind, try_with_runtime, with_runtime};
+
+// ===========================================================================
+// Signal
+// ===========================================================================
+
+/// A reactive, mutable value. `Copy`, so it can be moved into any number of
+/// closures (event handlers, effects, child components) without cloning.
+pub struct Signal<T> {
+    id: NodeId,
+    _ty: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for Signal<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for Signal<T> {}
+impl<T> PartialEq for Signal<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+impl<T> fmt::Debug for Signal<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Signal({:?})", self.id)
+    }
+}
+
+/// Creates a signal owned by the current scope (component, effect, root...).
+pub fn signal<T: 'static>(value: T) -> Signal<T> {
+    let value: Box<dyn Any> = Box::new(value);
+    let id = with_runtime(|rt| rt.create(Kind::Signal, Some(Rc::new(RefCell::new(value))), false));
+    Signal { id, _ty: PhantomData }
+}
+
+/// Solid-style split signal: `let (count, set_count) = create_signal(0);`
+pub fn create_signal<T: 'static>(value: T) -> (ReadSignal<T>, WriteSignal<T>) {
+    signal(value).split()
+}
+
+impl<T: 'static> Signal<T> {
+    /// Reads the value by reference and subscribes the current observer.
+    pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        with_runtime(|rt| rt.track(self.id));
+        self.with_untracked(f)
+    }
+
+    /// Reads the value by reference without subscribing.
+    pub fn with_untracked<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        let value = with_runtime(|rt| rt.value(self.id));
+        let value = value.borrow();
+        f(value.downcast_ref::<T>().expect("ripplet: signal type mismatch"))
+    }
+
+    /// Replaces the value and notifies subscribers.
+    #[track_caller]
+    pub fn set(&self, value: T) {
+        self.update(|v| *v = value);
+    }
+
+    /// Mutates the value in place and notifies subscribers.
+    /// Writing to a disposed signal is a silent no-op (like a late async reply).
+    #[track_caller]
+    pub fn update(&self, f: impl FnOnce(&mut T)) {
+        self.update_if(|v| {
+            f(v);
+            true
+        });
+    }
+
+    /// Mutates in place; notifies only if `f` returns `true`.
+    #[track_caller]
+    pub fn update_if(&self, f: impl FnOnce(&mut T) -> bool) {
+        #[cfg(debug_assertions)]
+        let caller = std::panic::Location::caller();
+        let Some(value) = with_runtime(|rt| rt.try_value(self.id)) else { return };
+        let changed = {
+            let mut value = value.borrow_mut();
+            f(value.downcast_mut::<T>().expect("ripplet: signal type mismatch"))
+        };
+        if changed {
+            with_runtime(|rt| {
+                #[cfg(debug_assertions)]
+                rt.check_write_during_render(self.id, caller);
+                rt.notify(self.id)
+            });
+        }
+    }
+
+    /// Subscribes without reading (useful to re-run on any change).
+    pub fn track(&self) {
+        with_runtime(|rt| rt.track(self.id));
+    }
+
+    /// `true` until the owning scope is disposed.
+    pub fn is_alive(&self) -> bool {
+        with_runtime(|rt| rt.is_alive(self.id))
+    }
+
+    pub fn read_only(&self) -> ReadSignal<T> {
+        ReadSignal(*self)
+    }
+
+    pub fn write_only(&self) -> WriteSignal<T> {
+        WriteSignal(*self)
+    }
+
+    pub fn split(self) -> (ReadSignal<T>, WriteSignal<T>) {
+        (self.read_only(), self.write_only())
+    }
+}
+
+impl<T: Clone + 'static> Signal<T> {
+    /// Clones the current value and subscribes the current observer.
+    pub fn get(&self) -> T {
+        self.with(T::clone)
+    }
+
+    pub fn get_untracked(&self) -> T {
+        self.with_untracked(T::clone)
+    }
+}
+
+impl<T: PartialEq + 'static> Signal<T> {
+    /// Sets the value only if it differs (Solid's default equality check).
+    pub fn set_if_changed(&self, value: T) {
+        self.update_if(|v| {
+            if *v == value {
+                false
+            } else {
+                *v = value;
+                true
+            }
+        });
+    }
+}
+
+/// The read half of a split signal.
+pub struct ReadSignal<T>(Signal<T>);
+impl<T> Clone for ReadSignal<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for ReadSignal<T> {}
+
+impl<T: 'static> ReadSignal<T> {
+    pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        self.0.with(f)
+    }
+    pub fn with_untracked<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        self.0.with_untracked(f)
+    }
+}
+impl<T: Clone + 'static> ReadSignal<T> {
+    pub fn get(&self) -> T {
+        self.0.get()
+    }
+    pub fn get_untracked(&self) -> T {
+        self.0.get_untracked()
+    }
+}
+
+/// The write half of a split signal.
+pub struct WriteSignal<T>(Signal<T>);
+impl<T> Clone for WriteSignal<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for WriteSignal<T> {}
+
+impl<T: 'static> WriteSignal<T> {
+    #[track_caller]
+    pub fn set(&self, value: T) {
+        self.0.set(value)
+    }
+    #[track_caller]
+    pub fn update(&self, f: impl FnOnce(&mut T)) {
+        self.0.update(f)
+    }
+}
+
+// ===========================================================================
+// Memo
+// ===========================================================================
+
+/// A cached derived value. Recomputes lazily, and only notifies dependents
+/// when the new value is `!=` the old one.
+pub struct Memo<T> {
+    id: NodeId,
+    _ty: PhantomData<fn() -> T>,
+}
+impl<T> Clone for Memo<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for Memo<T> {}
+
+/// A memo that receives its previous value (Solid's `createMemo(prev => ...)`).
+pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Memo<T> {
+    let recompute: runtime::Recompute = Rc::new(move |cell: &RefCell<Box<dyn Any>>| {
+        let next = {
+            let slot = cell.borrow();
+            let previous = slot.downcast_ref::<Option<T>>().expect("ripplet: memo type mismatch");
+            f(previous.as_ref())
+        };
+        let mut slot = cell.borrow_mut();
+        let slot = slot.downcast_mut::<Option<T>>().expect("ripplet: memo type mismatch");
+        let changed = slot.as_ref() != Some(&next);
+        *slot = Some(next);
+        changed
+    });
+    let initial: Box<dyn Any> = Box::new(None::<T>);
+    let id = with_runtime(|rt| rt.create(Kind::Memo(recompute), Some(Rc::new(RefCell::new(initial))), false));
+    Memo { id, _ty: PhantomData }
+}
+
+/// Shorthand for a memo that ignores its previous value.
+pub fn derived<T: PartialEq + 'static>(f: impl Fn() -> T + 'static) -> Memo<T> {
+    memo(move |_| f())
+}
+
+impl<T: 'static> Memo<T> {
+    pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        with_runtime(|rt| rt.track(self.id));
+        self.with_untracked(f)
+    }
+
+    pub fn with_untracked<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        let value = with_runtime(|rt| {
+            rt.update_if_necessary(self.id);
+            rt.value(self.id)
+        });
+        let value = value.borrow();
+        let value = value.downcast_ref::<Option<T>>().expect("ripplet: memo type mismatch");
+        f(value.as_ref().expect("ripplet: memo read while it was computing (cycle?)"))
+    }
+}
+
+impl<T: Clone + 'static> Memo<T> {
+    pub fn get(&self) -> T {
+        self.with(T::clone)
+    }
+    pub fn get_untracked(&self) -> T {
+        self.with_untracked(T::clone)
+    }
+}
+
+// ===========================================================================
+// Effects, scopes, utilities
+// ===========================================================================
+
+/// Handle to an effect; dispose it early with [`Effect::dispose`], otherwise
+/// it lives as long as its owner.
+#[derive(Clone, Copy, Debug)]
+pub struct Effect {
+    id: NodeId,
+}
+
+impl Effect {
+    pub fn dispose(self) {
+        with_runtime(|rt| rt.dispose(self.id));
+    }
+}
+
+/// Runs `f` now and again whenever anything it read changes.
+pub fn effect(f: impl FnMut() + 'static) -> Effect {
+    let f: Rc<RefCell<dyn FnMut()>> = Rc::new(RefCell::new(f));
+    let id = with_runtime(|rt| {
+        let id = rt.create(Kind::Effect(f), None, false);
+        rt.schedule(id);
+        id
+    });
+    Effect { id }
+}
+
+/// Runs `f` whenever `deps()` changes, with the new and previous values.
+/// `f` itself is untracked (Solid's `on(...)`). With `immediate`, also runs
+/// once right away.
+pub fn watch<D: Clone + PartialEq + 'static>(
+    deps: impl Fn() -> D + 'static,
+    mut f: impl FnMut(&D, Option<&D>) + 'static,
+    immediate: bool,
+) -> Effect {
+    let mut previous: Option<D> = None;
+    effect(move || {
+        let next = deps();
+        if previous.as_ref() == Some(&next) {
+            return;
+        }
+        if previous.is_some() || immediate {
+            untrack(|| f(&next, previous.as_ref()));
+        }
+        previous = Some(next);
+    })
+}
+
+/// Registers `f` to run when the current scope re-runs or is disposed.
+pub fn on_cleanup(f: impl FnOnce() + 'static) {
+    with_runtime(|rt| rt.on_cleanup(Box::new(f)));
+}
+
+/// Groups writes so dependents run once, after `f` returns.
+pub fn batch<R>(f: impl FnOnce() -> R) -> R {
+    with_runtime(|rt| rt.batch(f))
+}
+
+/// Runs `f` without subscribing to anything it reads.
+pub fn untrack<R>(f: impl FnOnce() -> R) -> R {
+    with_runtime(|rt| rt.untracked(f))
+}
+
+/// An ownership scope. Everything created inside it is disposed together
+/// with it, when the `Root` is dropped.
+pub struct Root {
+    id: NodeId,
+}
+
+impl Root {
+    /// A root whose context parent is the current scope.
+    pub fn new<R>(f: impl FnOnce() -> R) -> (Root, R) {
+        Self::with_parent(current_owner(), f)
+    }
+
+    /// A root that inherits context from `parent` but is only disposed when
+    /// dropped (not when `parent` re-runs).
+    pub fn with_parent<R>(parent: Option<NodeId>, f: impl FnOnce() -> R) -> (Root, R) {
+        with_runtime(|rt| {
+            let id = rt.scoped(None, parent, || rt.create(Kind::Root, None, true));
+            let root = Root { id };
+            let result = rt.scoped(None, Some(id), f);
+            (root, result)
+        })
+    }
+
+    /// Runs `f` inside this root (to create more owned state later).
+    pub fn run<R>(&self, f: impl FnOnce() -> R) -> R {
+        with_runtime(|rt| rt.scoped(None, Some(self.id), f))
+    }
+
+    pub fn id(&self) -> NodeId {
+        self.id
+    }
+}
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        let id = self.id;
+        try_with_runtime(|rt| rt.dispose(id));
+    }
+}
+
+/// The current owner. Capture it and pass it to [`Root::with_parent`] when
+/// a scope must be created later, e.g. a child component that GPUI mounts
+/// after its parent's render already returned.
+pub fn current_owner() -> Option<NodeId> {
+    with_runtime(|rt| rt.current_owner())
+}
+
+/// A tracking scope driven from outside (e.g. a GPUI view's `render`).
+/// Each [`Observer::track`] call replaces the dependency set; when any
+/// dependency changes, `on_invalidate` is called.
+pub struct Observer {
+    id: NodeId,
+}
+
+impl Observer {
+    /// Creates an observer whose context parent is the current owner.
+    pub fn new(on_invalidate: impl Fn() + 'static) -> Self {
+        let id = with_runtime(|rt| rt.create(Kind::Observer(Rc::new(on_invalidate)), None, true));
+        Observer { id }
+    }
+
+    pub fn track<R>(&self, f: impl FnOnce() -> R) -> R {
+        with_runtime(|rt| rt.run_tracked(self.id, f))
+    }
+}
+
+impl Drop for Observer {
+    fn drop(&mut self) {
+        let id = self.id;
+        try_with_runtime(|rt| rt.dispose(id));
+    }
+}
+
+// ===========================================================================
+// Context
+// ===========================================================================
+
+/// Makes `value` available to this scope and every descendant scope.
+pub fn provide_context<T: 'static>(value: T) {
+    with_runtime(|rt| rt.provide_context(TypeId::of::<T>(), Rc::new(value)));
+}
+
+/// Looks `T` up through the chain of parent scopes.
+pub fn use_context<T: Clone + 'static>() -> Option<T> {
+    with_runtime(|rt| rt.use_context(TypeId::of::<T>())).and_then(|any| any.downcast_ref::<T>().cloned())
+}
+
+/// Like [`use_context`] but panics with a helpful message when missing.
+#[track_caller]
+pub fn expect_context<T: Clone + 'static>() -> T {
+    use_context::<T>().unwrap_or_else(|| {
+        panic!(
+            "ripplet: no context of type `{}` was provided above this component",
+            std::any::type_name::<T>()
+        )
+    })
+}
+
+// ===========================================================================
+// Prop: "maybe reactive" component inputs
+// ===========================================================================
+
+/// A component input that may be static or reactive. Components that read a
+/// prop with [`Prop::get`] inside their render closure stay up to date.
+pub enum Prop<T: 'static> {
+    Static(T),
+    Signal(Signal<T>),
+    Memo(Memo<T>),
+    Derived(Rc<dyn Fn() -> T>),
+}
+
+impl<T: Clone + 'static> Clone for Prop<T> {
+    fn clone(&self) -> Self {
+        match self {
+            Prop::Static(v) => Prop::Static(v.clone()),
+            Prop::Signal(s) => Prop::Signal(*s),
+            Prop::Memo(m) => Prop::Memo(*m),
+            Prop::Derived(f) => Prop::Derived(f.clone()),
+        }
+    }
+}
+
+impl<T: Clone + 'static> Prop<T> {
+    pub fn derive(f: impl Fn() -> T + 'static) -> Self {
+        Prop::Derived(Rc::new(f))
+    }
+
+    pub fn get(&self) -> T {
+        match self {
+            Prop::Static(v) => v.clone(),
+            Prop::Signal(s) => s.get(),
+            Prop::Memo(m) => m.get(),
+            Prop::Derived(f) => f(),
+        }
+    }
+}
+
+impl<T> From<T> for Prop<T> {
+    fn from(value: T) -> Self {
+        Prop::Static(value)
+    }
+}
+impl<T> From<Signal<T>> for Prop<T> {
+    fn from(value: Signal<T>) -> Self {
+        Prop::Signal(value)
+    }
+}
+impl<T> From<ReadSignal<T>> for Prop<T> {
+    fn from(value: ReadSignal<T>) -> Self {
+        Prop::Signal(value.0)
+    }
+}
+impl<T> From<Memo<T>> for Prop<T> {
+    fn from(value: Memo<T>) -> Self {
+        Prop::Memo(value)
+    }
+}
+impl From<&str> for Prop<String> {
+    fn from(value: &str) -> Self {
+        Prop::Static(value.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests;

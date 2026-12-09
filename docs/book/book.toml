@@ -1,0 +1,11 @@
+[book]
+title = "The Ripplet Guide"
+authors = ["The Ripplet Authors"]
+language = "en"
+src = "src"
+
+[output.html]
+git-repository-url = "https://github.com/irah02/ripplet"
+edit-url-template = "https://github.com/irah02/ripplet/edit/main/docs/book/{path}"
+default-theme = "light"
+preferred-dark-theme = "ayu"

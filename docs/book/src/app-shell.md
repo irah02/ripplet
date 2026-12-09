@@ -1,0 +1,33 @@
+# Fonts, theming and the app shell
+
+## `App`
+
+```rust
+App::new("Atlas")
+    .app_id("dev.example.Atlas")     // Wayland app_id / X11 WM_CLASS, persistence folder
+    .size(1200., 800.)
+    .theme(Theme::light())
+    .font(include_bytes!("../assets/Inter.ttf"))
+    .run(root);
+```
+
+* `app_id` lets Linux launchers match the window to its `.desktop` file (name
+  and icon in the dock). Name the `.desktop` file after it.
+* `font` embeds a font in the binary and makes its family available to
+  `.font_family("…")`, like `next/font`. Check the font's license; most good
+  open fonts use the SIL Open Font License.
+* The window quits the app when closed (`quit_on_close(false)` to keep running).
+
+## Theme
+
+`Theme` is a small set of colours provided through context. The `ui` helpers
+(`page`, `card`, `heading`, `muted`, `button`, `row`, `column`) and the
+controls read it with `use_theme()`.
+
+```rust
+provide_context(Theme { accent: rgb(0x1f6feb).into(), ..Theme::light() });
+```
+
+The helpers return plain GPUI elements, so keep chaining style methods to
+adjust them, or skip them and style everything yourself; nothing in Ripplet
+depends on them.
