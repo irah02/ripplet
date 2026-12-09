@@ -40,7 +40,7 @@ impl PixelBuffer {
 
     /// Converts RGBA bytes (the usual order) to GPUI's BGRA, in place.
     pub fn from_rgba(width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Self> {
-        for px in rgba.chunks_exact_mut(4) {
+        for px in rgba.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
         Self::from_bgra(width, height, rgba)

@@ -93,14 +93,16 @@ pub(crate) struct Runtime {
 }
 
 thread_local! {
-    static RUNTIME: Runtime = Runtime {
-        nodes: RefCell::new(Vec::new()),
-        free: RefCell::new(Vec::new()),
-        observer: Cell::new(None),
-        owner: Cell::new(None),
-        batch_depth: Cell::new(0),
-        pending: RefCell::new(Vec::new()),
-        flushing: Cell::new(false),
+    static RUNTIME: Runtime = const {
+        Runtime {
+            nodes: RefCell::new(Vec::new()),
+            free: RefCell::new(Vec::new()),
+            observer: Cell::new(None),
+            owner: Cell::new(None),
+            batch_depth: Cell::new(0),
+            pending: RefCell::new(Vec::new()),
+            flushing: Cell::new(false),
+        }
     };
 }
 

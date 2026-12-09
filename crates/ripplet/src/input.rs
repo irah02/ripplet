@@ -423,7 +423,7 @@ impl InputState {
     }
 
     /// Display byte offset -> content byte offset.
-    fn from_display(&self, index: usize) -> usize {
+    fn display_to_text(&self, index: usize) -> usize {
         if self.masked {
             let n = index / BULLET.len_utf8();
             self.content.char_indices().nth(n).map_or(self.content.len(), |(i, _)| i)
@@ -449,7 +449,7 @@ impl InputState {
         if position.y > bounds.bottom() {
             return self.content.len();
         }
-        self.from_display(line.closest_index_for_x(position.x - bounds.left()))
+        self.display_to_text(line.closest_index_for_x(position.x - bounds.left()))
     }
 
     // ----- UTF-16 conversions (platform text APIs speak UTF-16) ------------
@@ -630,7 +630,7 @@ impl EntityInputHandler for InputState {
             return None;
         }
         let index = self.last_layout.as_ref()?.closest_index_for_x(local.x);
-        Some(self.offset_to_utf16(self.from_display(index)))
+        Some(self.offset_to_utf16(self.display_to_text(index)))
     }
 }
 
