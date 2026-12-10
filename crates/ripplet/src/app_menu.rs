@@ -1,0 +1,205 @@
+//! Application menus: [`set_app_menus`] and [`menu_bar`].
+//!
+//! On macOS the menus become the native menu bar. Linux and Windows have no
+//! native application menu bar, so render [`menu_bar`] at the top of the
+//! window: it draws the same menus there, and nothing on macOS.
+//!
+//! ```ignore
+//! component_with(move |_, cx| {
+//!     set_app_menus(cx, vec![
+//!         AppMenu::new("File", vec![
+//!             MenuItem::new("New chat", move || state.new_chat()).hint("Ctrl+N"),
+//!             MenuItem::separator(),
+//!             MenuItem::with_app("Quit", |_, cx| cx.quit()),
+//!         ]),
+//!     ]);
+//!     move |_, _| div().flex_col().child(menu_bar()).child(body())
+//! })
+//! ```
+
+use std::cell::RefCell;
+
+use gpui::{
+    InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div, px,
+};
+use ripplet_reactive::{Root, Signal, current_owner, signal, with_owner};
+
+use crate::component::{Component, component};
+use crate::menu::{Action, MenuItem, menu};
+use crate::ui::use_theme;
+
+/// One top-level menu ("File", "Edit", …).
+#[derive(Clone)]
+pub struct AppMenu {
+    name: SharedString,
+    items: Vec<MenuItem>,
+}
+
+impl AppMenu {
+    pub fn new(name: impl Into<SharedString>, items: Vec<MenuItem>) -> Self {
+        AppMenu { name: name.into(), items }
+    }
+}
+
+/// Runs registered menu item `id`. One action type for every item: GPUI
+/// menus take actions, Ripplet menu items hold closures.
+#[derive(Clone, PartialEq, Debug, gpui::Action)]
+#[action(namespace = ripplet, no_json)]
+pub(crate) struct RunMenuItem {
+    id: usize,
+}
+
+struct Registry {
+    menus: Vec<AppMenu>,
+    actions: Vec<Action>,
+    /// Bumped on every `set_app_menus`, so `menu_bar` re-renders.
+    revision: Signal<u64>,
+}
+
+thread_local! {
+    static REGISTRY: RefCell<Option<Registry>> = const { RefCell::new(None) };
+}
+
+fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
+    REGISTRY.with(|r| {
+        let mut r = r.borrow_mut();
+        let registry = r.get_or_insert_with(|| Registry {
+            menus: Vec::new(),
+            actions: Vec::new(),
+            revision: app_signal(),
+        });
+        // The runtime can be reset under us (tests do between cases).
+        if !registry.revision.is_alive() {
+            registry.revision = app_signal();
+        }
+        f(registry)
+    })
+}
+
+/// A signal for app-lifetime state: its scope is never disposed.
+fn app_signal() -> Signal<u64> {
+    let (root, revision) = Root::new(|| signal(0u64));
+    std::mem::forget(root);
+    revision
+}
+
+/// Sets the application's menus, replacing any set before. Call it again
+/// whenever items should change (labels, `disabled`): the native menu bar
+/// doesn't track signals by itself.
+pub fn set_app_menus(cx: &mut gpui::App, menus: Vec<AppMenu>) {
+    let native = with_registry(|r| {
+        r.actions.clear();
+        let native: Vec<gpui::Menu> = menus
+            .iter()
+            .map(|m| {
+                gpui::Menu::new(m.name.clone()).items(m.items.iter().map(|item| {
+                    if item.is_separator() {
+                        return gpui::MenuItem::separator();
+                    }
+                    let id = r.actions.len();
+                    r.actions.push(item.action.clone().expect("non-separator items have an action"));
+                    gpui::MenuItem::Action {
+                        name: item.label.clone(),
+                        action: Box::new(RunMenuItem { id }),
+                        os_action: None,
+                        checked: false,
+                        disabled: item.disabled,
+                    }
+                }))
+            })
+            .collect();
+        r.menus = menus;
+        r.revision.update(|n| *n += 1);
+        native
+    });
+    cx.set_menus(native);
+}
+
+/// App-wide fallback for [`RunMenuItem`], for when no window element
+/// handled it (nothing focused yet): runs the item in the active window
+/// once the current dispatch is done.
+pub(crate) fn install(cx: &mut gpui::App) {
+    cx.on_action(|item: &RunMenuItem, cx| {
+        let item = item.clone();
+        cx.defer(move |cx| {
+            let window = cx.active_window().or_else(|| cx.windows().first().copied());
+            if let Some(window) = window {
+                let _ = window.update(cx, |_, window, cx| run_menu_item(&item, window, cx));
+            }
+        });
+    });
+}
+
+/// Handler for [`RunMenuItem`], installed on every window's root.
+pub(crate) fn run_menu_item(item: &RunMenuItem, window: &mut gpui::Window, cx: &mut gpui::App) {
+    if let Some(action) = with_registry(|r| r.actions.get(item.id).cloned()) {
+        action(window, cx);
+    }
+}
+
+/// An in-window menu bar showing the menus from [`set_app_menus`]. Renders
+/// nothing on macOS, where they're in the native menu bar.
+#[track_caller]
+pub fn menu_bar() -> Component {
+    component(|| {
+        let opens: RefCell<Vec<Signal<bool>>> = RefCell::new(Vec::new());
+        // Signals made while rendering would belong to that render and be
+        // disposed by the next one: make them the component's.
+        let owner = current_owner();
+        move |_, _| {
+            if cfg!(target_os = "macos") {
+                return div().into_any_element();
+            }
+            let t = use_theme();
+            let menus = with_registry(|r| {
+                r.revision.track();
+                r.menus.clone()
+            });
+            let mut opens = opens.borrow_mut();
+            while opens.len() < menus.len() {
+                opens.push(with_owner(owner, || signal(false)));
+            }
+            div()
+                .w_full()
+                .h(px(30.))
+                .px_1()
+                .flex()
+                .items_center()
+                .gap_1()
+                .border_b_1()
+                .border_color(t.border)
+                .bg(t.surface)
+                .text_sm()
+                .children(menus.into_iter().enumerate().map(|(i, m)| {
+                    let open = opens[i];
+                    let trigger = div()
+                        .id(("ripplet-menubar", i))
+                        .debug_selector({
+                            let name = m.name.clone();
+                            move || format!("menubar-{name}")
+                        })
+                        .px_2()
+                        .h(px(24.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .text_color(t.text)
+                        .when_open(open.get(), |d| d.bg(t.border))
+                        .hover(move |s| s.bg(t.border.opacity(0.7)))
+                        .on_click(move |_, _, _| open.update(|o| *o = !*o))
+                        .child(m.name.clone());
+                    let items = m.items;
+                    menu(("ripplet-menubar-menu", i), open, trigger, move || items.clone())
+                }))
+                .into_any_element()
+        }
+    })
+}
+
+trait WhenOpen: Styled + Sized {
+    fn when_open(self, open: bool, f: impl FnOnce(Self) -> Self) -> Self {
+        if open { f(self) } else { self }
+    }
+}
+impl<T: Styled> WhenOpen for T {}

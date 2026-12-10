@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `set_app_menus(cx, Vec<AppMenu>)`: application menus, native on macOS; `menu_bar()` draws them in the window on Linux and Windows.
 - `open_window(cx, NewWindow, root)`: more windows, with the app's theme, font, toasts and focus handling; `NewWindow` sets title, size, minimum size and theme.
 - `MenuItem::with_app(label, |window, cx| ..)` for menu actions that need the window or app (clipboard, windows).
 - `context_menu(..)` returns a `ContextMenu` builder with `.fill()`, `.target_style(..)` and `.key(..)`, so it can wrap absolutely positioned content.

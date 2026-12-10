@@ -39,6 +39,7 @@ pub fn init(cx: &mut App) {
     crate::input::bind_keys(cx);
     crate::shortcut::install(cx);
     crate::focus::install(cx);
+    crate::app_menu::install(cx);
     let (wake, mut woken) = unbounded::<()>();
     cx.spawn(async move |cx| {
         while woken.next().await.is_some() {

@@ -247,6 +247,7 @@ impl Render for Shell {
             None => root,
         };
         crate::focus::tab_navigation(root)
+            .on_action(crate::app_menu::run_menu_item)
             .size_full()
             .relative()
             .child(self.root.clone())

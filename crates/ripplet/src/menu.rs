@@ -145,15 +145,15 @@ impl<T: ParentElement> WhenOpen for T {}
 // Menus
 // ===========================================================================
 
-type Action = Rc<dyn Fn(&mut Window, &mut App)>;
+pub(crate) type Action = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// One entry of a [`menu`] or [`context_menu`].
 #[derive(Clone)]
 pub struct MenuItem {
-    label: SharedString,
+    pub(crate) label: SharedString,
     hint: Option<SharedString>,
-    action: Option<Action>,
-    disabled: bool,
+    pub(crate) action: Option<Action>,
+    pub(crate) disabled: bool,
     danger: bool,
 }
 
@@ -205,7 +205,7 @@ impl MenuItem {
         self
     }
 
-    fn is_separator(&self) -> bool {
+    pub(crate) fn is_separator(&self) -> bool {
         self.action.is_none()
     }
 

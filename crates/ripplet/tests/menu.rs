@@ -179,3 +179,61 @@ fn with_app_actions_can_use_the_clipboard(cx: &mut TestAppContext) {
     click(cx, "menu-item-Copy");
     assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("copied!"));
 }
+
+fn app_menus(log: Log) -> Vec<AppMenu> {
+    let (a, b) = (log.clone(), log);
+    vec![
+        AppMenu::new(
+            "File",
+            vec![MenuItem::new("New", move || a.borrow_mut().push("new")), MenuItem::separator()],
+        ),
+        AppMenu::new("Edit", vec![MenuItem::new("Undo", move || b.borrow_mut().push("undo")).disabled(true)]),
+    ]
+}
+
+#[gpui::test]
+fn app_menus_reach_the_platform_and_run_their_items(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let l = log.clone();
+    let cx = mount(cx, move || {
+        let l = l.clone();
+        component_with(move |_, cx| {
+            set_app_menus(cx, app_menus(l.clone()));
+            move |_, _| div().size_full()
+        })
+    });
+    let menus = cx.update(|_, cx| cx.get_menus()).expect("menus set");
+    let names: Vec<_> = menus.iter().map(|m| m.name.to_string()).collect();
+    assert_eq!(names, ["File", "Edit"]);
+    // Choosing "New" in the native menu dispatches its action to the window.
+    let gpui::OwnedMenuItem::Action { action, disabled, .. } = &menus[0].items[0] else {
+        panic!("an action")
+    };
+    assert!(!disabled);
+    let action = action.boxed_clone();
+    cx.update(|window, cx| window.dispatch_action(action, cx));
+    settle(cx);
+    assert_eq!(*log.borrow(), vec!["new"]);
+    assert!(matches!(menus[0].items[1], gpui::OwnedMenuItem::Separator));
+    assert!(matches!(menus[1].items[0], gpui::OwnedMenuItem::Action { disabled: true, .. }));
+}
+
+#[gpui::test]
+fn menu_bar_draws_the_app_menus_in_the_window(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let l = log.clone();
+    let cx = mount(cx, move || {
+        let l = l.clone();
+        component_with(move |_, cx| {
+            set_app_menus(cx, app_menus(l.clone()));
+            move |_, _| div().size_full().flex().flex_col().child(menu_bar())
+        })
+    });
+    if cfg!(target_os = "macos") {
+        assert!(!exists(cx, "menubar-File"), "native on macOS");
+        return;
+    }
+    click(cx, "menubar-File");
+    click(cx, "menu-item-New");
+    assert_eq!(*log.borrow(), vec!["new"]);
+}
