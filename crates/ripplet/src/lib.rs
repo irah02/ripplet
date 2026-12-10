@@ -38,6 +38,7 @@
 
 pub mod animation;
 pub(crate) mod app;
+mod boundary;
 mod bridge;
 mod component;
 pub mod controls;
@@ -60,6 +61,7 @@ mod store;
 pub mod ui;
 
 pub use app::{App, app_data_dir, data_dir_for};
+pub use boundary::{ErrorReset, error_boundary, suspense};
 pub use bridge::{Sender, channel, listen};
 #[cfg(feature = "tokio")]
 pub use bridge::{set_tokio_handle, spawn_tokio, tokio_handle};
@@ -104,6 +106,7 @@ pub mod prelude {
     pub use crate::{
         Dispatch, Feed, ForEach, SignalMap, Store, feed, for_each, reducer, signal_map, store, virtual_list,
     };
+    pub use crate::{ErrorReset, error_boundary, suspense};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
     pub use crate::{Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{SelectableText, selectable_text};

@@ -219,6 +219,8 @@ struct MountedSlot {
 /// that tracks what `render` reads, and the render closure itself.
 pub struct Mounted {
     render: RenderFn,
+    /// The nearest error boundary, which catches panics in setup and render.
+    boundary: Option<crate::boundary::Boundary>,
     /// The instance's props signal (`Signal<P>`), for [`component_props`].
     props: Option<Box<dyn Any>>,
     observer: Observer,
@@ -235,10 +237,17 @@ impl Mounted {
         cx: &mut Context<Self>,
     ) -> Self {
         let entity_id = cx.entity_id();
-        let (root, render) = Root::with_parent(parent, || setup(window, cx));
+        let (root, (boundary, render)) = Root::with_parent(parent, || {
+            let boundary = crate::boundary::Boundary::current();
+            let render = crate::boundary::catch(boundary, || setup(window, cx));
+            (boundary, render)
+        });
+        // A failed setup renders nothing; its boundary shows the fallback.
+        let render =
+            render.unwrap_or_else(|| Box::new(|_: &mut Window, _: &mut App| gpui::Empty.into_any_element()));
         let props = PENDING_PROPS.with(|p| p.borrow_mut().take());
         let observer = root.run(|| Observer::new(move || scheduler::invalidate(entity_id)));
-        Mounted { render, props, observer, retained: Vec::new(), _root: root }
+        Mounted { render, boundary, props, observer, retained: Vec::new(), _root: root }
     }
 
     /// Mounts a component as a standalone GPUI view, e.g. as a window root
@@ -256,7 +265,11 @@ impl Mounted {
 impl Render for Mounted {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let render = &mut self.render;
-        PositionalKeys::scope(|| self.observer.track(|| render(window, cx)))
+        let boundary = self.boundary;
+        PositionalKeys::scope(|| {
+            self.observer.track(|| crate::boundary::catch(boundary, || render(window, cx)))
+        })
+        .unwrap_or_else(|| gpui::Empty.into_any_element())
     }
 }
 

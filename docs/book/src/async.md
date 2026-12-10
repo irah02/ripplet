@@ -95,3 +95,24 @@ Ripplet starts a small runtime on first use. To use your own, call
 `ripplet::set_tokio_handle(handle)` at startup. For long-lived connections,
 combine the two: spawn the connection with `tokio_handle().spawn(...)` and
 send what it receives through a `channel`.
+
+## Suspense and error boundaries
+
+`suspense(fallback, children)` shows `fallback` while any `resource`
+created inside `children` is loading with nothing to show yet. Children
+stay mounted meanwhile, so their fetches run. A `refetch` keeps the old
+value and doesn't bring the fallback back.
+
+`error_boundary(fallback, children)` catches panics raised while a
+component inside it sets up or renders. The broken subtree is disposed
+and `fallback(message, reset)` is shown; `reset.reset()` rebuilds it.
+Without a boundary, panics propagate as before. Panics in event handlers,
+effects and async tasks aren't caught: report those errors through state.
+
+```rust
+error_boundary(
+    |error, reset| div().child(format!("Couldn't show the profile: {error}"))
+        .child(ui::button("retry", "Try again", Variant::Primary).on_click(move |_, _, _| reset.reset())),
+    || suspense(|| ui::muted("Loading…"), || profile_page()),
+)
+```

@@ -117,6 +117,7 @@ where
 {
     let state = signal(AsyncState::Loading);
     let refetch = signal(0u64);
+    crate::boundary::Suspense::register(move || state.with(AsyncState::is_loading));
     let refreshing = signal(false);
     let mut last_refetch = 0u64;
     let in_flight: Rc<RefCell<Option<Task<()>>>> = Rc::default();
