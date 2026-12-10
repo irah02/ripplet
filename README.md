@@ -146,7 +146,7 @@ let view = cx.new(|cx| ripplet::Mounted::from_component(settings_page(), window,
 
 - [x] Keyboard focus and screen-reader support for the controls
 - [ ] Error boundaries and coordinated loading (`Suspense` across resources)
-- [ ] Multi-line text area, undo, long-line scrolling in `text_input`
+- [x] Multi-line text area, undo, long-line scrolling in `text_input`
 - [ ] Field-level stores (`#[derive(Store)]`)
 - [ ] Multi-window apps, native menus
 - [ ] `gpui-component` adapters

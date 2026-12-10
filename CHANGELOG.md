@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `text_area`: multi-line, wrapping text field that grows from `min` to `max` rows (`rows(min, max)`) and then scrolls. Enter inserts a newline and Ctrl/⌘+Enter submits, or `submit_on_enter()` for chat composers (Shift+Enter for a newline).
+- Undo and redo (Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, Ctrl+Y) in `text_input` and `text_area`, merging typing into one step per word.
+- Word motions and deletion (Ctrl or ⌥ with ←/→/Backspace/Delete), Shift+Home/End, Ctrl/⌘+Home/End, and double-click to select a word.
 - `feed`: a virtualized list whose rows may have any height, for chat logs and timelines. Keyed diffing re-measures only changed rows; `align_bottom`, `follow_tail`, `on_reach_start` for loading older pages, and `scroll_to_key`/`reveal_key`/`scroll_to_end`.
 - Keyboard access and screen-reader support for every control:
   - Tab and Shift-Tab move focus through the window (`focus::FocusNext`, `focus::FocusPrev`; `focus::tab_navigation` when embedding).
@@ -18,6 +21,7 @@ All notable changes to this project are documented here. The format follows
 - `ripplet_reactive::with_owner`, to run code later on behalf of a scope.
 
 ### Changed
+- `text_input` scrolls horizontally to keep the cursor visible when the text is wider than the field.
 - `testing::press` releases each key after pressing it, so Enter and Space activate focused controls in tests.
 - `Theme` has a new `focus` colour.
 

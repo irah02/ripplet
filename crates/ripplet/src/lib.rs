@@ -61,7 +61,7 @@ pub use component::{Component, Mounted, component, component_props, component_wi
 pub use controls::{checkbox, field, segmented, select, switch};
 pub use feed::{Feed, feed};
 pub use form::{Field, Form, form, rules};
-pub use input::{TextInput, text_input};
+pub use input::{TextArea, TextInput, text_area, text_input};
 pub use list::{ForEach, ListSource, for_each, virtual_list};
 #[cfg(feature = "persist")]
 pub use persist::persisted;
@@ -87,10 +87,10 @@ pub mod prelude {
     pub use crate::persisted;
     pub use crate::ui::{self, Theme, Variant, use_theme};
     pub use crate::{
-        App, AsyncState, Component, Memo, Navigator, Params, Prop, Resource, Router, Signal, TextInput,
-        batch, component, component_props, component_with, derived, effect, expect_context, link, memo,
-        on_cleanup, provide_context, resource, signal, sleep, spawn_background, spawn_local, text_input,
-        untrack, use_context, use_navigator, watch,
+        App, AsyncState, Component, Memo, Navigator, Params, Prop, Resource, Router, Signal, TextArea,
+        TextInput, batch, component, component_props, component_with, derived, effect, expect_context, link,
+        memo, on_cleanup, provide_context, resource, signal, sleep, spawn_background, spawn_local, text_area,
+        text_input, untrack, use_context, use_navigator, watch,
     };
     pub use crate::{Dispatch, Feed, ForEach, Store, feed, for_each, reducer, store, virtual_list};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};

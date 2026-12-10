@@ -23,8 +23,40 @@ div()
 
 All of them work from the keyboard and report their state to screen readers;
 see [Keyboard and accessibility](accessibility.md). `text_input` supports selection, clipboard, IME composition, password masking
-and `autofocus()`. `select` closes on outside click or Escape, and its option
+and `autofocus()`; text longer than the field scrolls to keep the cursor in view. `select` closes on outside click or Escape, and its option
 list can change while it's open.
+
+## Multi-line text: `text_area`
+
+`text_area` wraps, grows with its content between a minimum and maximum
+number of rows, then scrolls:
+
+```rust
+text_area(notes).rows(3, 10).placeholder("Notes")
+```
+
+By default Enter starts a new line and Ctrl/⌘+Enter submits. For a chat
+composer, flip it: Enter sends, Shift+Enter starts a new line.
+
+```rust
+text_area(draft).rows(1, 6).submit_on_enter().on_submit(move |text| send(text))
+```
+
+### Editing keys
+
+Both fields share one editor:
+
+| Keys | Action |
+|---|---|
+| Ctrl/⌘+Z, Ctrl/⌘+Shift+Z (Ctrl+Y) | Undo, redo. Typing is undone a word at a time. |
+| Ctrl+←/→ (⌥ on macOS) | Move by word; add Shift to select |
+| Ctrl+Backspace/Delete (⌥ on macOS) | Delete a word |
+| Home/End | Start/end of the line; Ctrl/⌘+Home/End for the whole text |
+| ↑/↓ | Previous/next visual line in a `text_area`, keeping the column |
+| Double-click | Select a word |
+
+Setting the bound signal from code (say, clearing a composer after sending)
+starts a fresh undo history.
 
 ## Validation
 
