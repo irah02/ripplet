@@ -74,3 +74,9 @@ pub fn press(cx: &mut VisualTestContext, keys: &str) {
 pub fn settle(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
+
+/// How many GPU images Ripplet has freed so far on this thread (from
+/// [`image`](crate::image) changes and unmounts). For leak tests.
+pub fn images_freed() -> usize {
+    crate::scheduler::images_freed()
+}

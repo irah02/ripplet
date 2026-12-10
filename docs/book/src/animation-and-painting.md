@@ -43,3 +43,19 @@ images.finish(window);   // frees images not painted this frame
 
 The key should capture everything that affects the pixels. If it matches the
 previous frame's, the old image is reused and nothing is rendered or uploaded.
+
+## Images
+
+`image(data)` shows encoded bytes (PNG, JPEG, GIF, WebP) or a file. It
+decodes in the background, shows a neutral placeholder while loading or if
+decoding fails, and fills its parent keeping the aspect ratio
+(`.fit(ObjectFit::Cover)` to crop). Size the parent:
+
+```rust
+div().size(px(40.)).rounded_full().overflow_hidden()
+    .child(image(contact.avatar.clone()).fit(ObjectFit::Cover))
+```
+
+GPUI keeps every painted `RenderImage` in GPU memory until it's dropped
+explicitly. `image` drops its texture when the data changes or the
+component unmounts, so avatars and QR codes that come and go don't leak.

@@ -11,16 +11,21 @@ use std::collections::HashSet;
 
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
-use gpui::{App, BackgroundExecutor, EntityId, ForegroundExecutor};
+use std::sync::Arc;
+
+use gpui::{App, BackgroundExecutor, EntityId, ForegroundExecutor, RenderImage};
 
 struct Scheduler {
     dirty: HashSet<EntityId>,
+    /// Images to remove from every window's GPU atlas.
+    stale_images: Vec<Arc<RenderImage>>,
     wake: UnboundedSender<()>,
     foreground: ForegroundExecutor,
     background: BackgroundExecutor,
 }
 
 thread_local! {
+    static IMAGES_FREED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static SCHEDULER: RefCell<Option<Scheduler>> = const { RefCell::new(None) };
 }
 
@@ -37,12 +42,20 @@ pub fn init(cx: &mut App) {
     let (wake, mut woken) = unbounded::<()>();
     cx.spawn(async move |cx| {
         while woken.next().await.is_some() {
-            let dirty = SCHEDULER
-                .with(|s| s.borrow_mut().as_mut().map(|s| std::mem::take(&mut s.dirty)).unwrap_or_default());
-            if dirty.is_empty() {
+            let (dirty, stale) = SCHEDULER.with(|s| {
+                s.borrow_mut()
+                    .as_mut()
+                    .map(|s| (std::mem::take(&mut s.dirty), std::mem::take(&mut s.stale_images)))
+                    .unwrap_or_default()
+            });
+            if dirty.is_empty() && stale.is_empty() {
                 continue;
             }
             cx.update(|cx| {
+                for image in stale {
+                    cx.drop_image(image, None);
+                    IMAGES_FREED.with(|n| n.set(n.get() + 1));
+                }
                 for id in dirty {
                     cx.notify(id);
                 }
@@ -52,8 +65,10 @@ pub fn init(cx: &mut App) {
     .detach();
     let foreground = cx.foreground_executor().clone();
     let background = cx.background_executor().clone();
-    SCHEDULER
-        .with(|s| *s.borrow_mut() = Some(Scheduler { dirty: HashSet::new(), wake, foreground, background }));
+    SCHEDULER.with(|s| {
+        *s.borrow_mut() =
+            Some(Scheduler { dirty: HashSet::new(), stale_images: Vec::new(), wake, foreground, background })
+    });
 }
 
 /// Whether [`init`] ran on this thread.
@@ -61,10 +76,29 @@ pub(crate) fn is_installed() -> bool {
     SCHEDULER.with(|s| s.borrow().is_some())
 }
 
+/// Frees `image`'s GPU texture in every window on the next tick. For code
+/// without `&mut App` at hand, such as `on_cleanup`.
+pub(crate) fn free_image_later(image: Arc<RenderImage>) {
+    SCHEDULER.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            if s.dirty.is_empty() && s.stale_images.is_empty() {
+                let _ = s.wake.unbounded_send(());
+            }
+            s.stale_images.push(image);
+        }
+    });
+}
+
+/// How many images [`free_image_later`] has freed on this thread.
+#[cfg(feature = "test-support")]
+pub(crate) fn images_freed() -> usize {
+    IMAGES_FREED.with(|n| n.get())
+}
+
 pub(crate) fn invalidate(id: EntityId) {
     SCHEDULER.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {
-            let was_idle = s.dirty.is_empty();
+            let was_idle = s.dirty.is_empty() && s.stale_images.is_empty();
             if s.dirty.insert(id) && was_idle {
                 let _ = s.wake.unbounded_send(());
             }

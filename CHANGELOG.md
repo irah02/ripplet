@@ -7,12 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `image(bytes | path)`: decodes off the UI thread, shows a placeholder while loading or on error, and frees its GPU texture when the image changes or unmounts.
 - `tooltip`, `popover`, `menu` and `context_menu` with `MenuItem` (hints, disabled, danger, separators, keyboard navigation).
 - `selectable_text(text)`: wrapping, read-only text the user can select and copy, sharing the editor's selection and keyboard handling.
 - `persisted_map(key)`: a `SignalMap` saved to the state file, with keys of any serializable type.
 - `Root::dispose_guard()` / `DisposeGuard`: dispose a scope as soon as the host knows its UI is gone.
 
 ### Fixed
+- `on_cleanup` callbacks run before their scope's signals are disposed, so they can read them.
 - A component removed from the tree is disposed in the frame that removed it. Before, its effects, `on_cleanup` callbacks and channels lived on until GPUI's next update cycle, which could be the user's next input.
 
 ## [0.2.0] - 2026-12-10
