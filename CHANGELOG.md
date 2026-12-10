@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `selectable_text(text)`: wrapping, read-only text the user can select and copy, sharing the editor's selection and keyboard handling.
 - `persisted_map(key)`: a `SignalMap` saved to the state file, with keys of any serializable type.
 - `Root::dispose_guard()` / `DisposeGuard`: dispose a scope as soon as the host knows its UI is gone.
 

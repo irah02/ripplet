@@ -144,3 +144,62 @@ fn text_input_stays_single_line_and_undoes(cx: &mut TestAppContext) {
     press(cx, &format!("{MOD}-z"));
     assert_ne!(value.get_untracked(), "a long line that is wider than the field itself");
 }
+
+#[gpui::test]
+fn selectable_text_selects_and_copies_but_never_edits(cx: &mut TestAppContext) {
+    let slot: Rc<Cell<Option<Signal<String>>>> = Rc::default();
+    let s = slot.clone();
+    let cx = mount(cx, move || {
+        component(move || {
+            let body = signal("hello world".to_string());
+            s.set(Some(body));
+            move |_, _| {
+                div()
+                    .w(px(300.))
+                    .child(div().debug_selector(|| "body".into()).child(selectable_text(body.get())))
+            }
+        })
+    });
+    // Focus it by clicking, then select all and copy.
+    ripplet::testing::click(cx, "body");
+    press(cx, &format!("{MOD}-a {MOD}-c"));
+    let copied = cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(copied.as_deref(), Some("hello world"));
+
+    // Typing and pasting do nothing.
+    type_text(cx, "zzz");
+    press(cx, &format!("{MOD}-v backspace"));
+    press(cx, &format!("{MOD}-a {MOD}-c"));
+    assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("hello world"));
+
+    // It follows its prop.
+    slot.get().unwrap().set("updated".into());
+    settle(cx);
+    press(cx, &format!("{MOD}-a {MOD}-c"));
+    assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("updated"));
+}
+
+#[gpui::test]
+fn selectable_text_wraps_inside_a_narrow_parent(cx: &mut TestAppContext) {
+    let long = "word ".repeat(80);
+    let cx = mount(cx, move || {
+        let long = long.clone();
+        component(move || {
+            let long = long.clone();
+            move |_, _| {
+                div().w(px(600.)).child(
+                    div().flex().flex_col().child(
+                        div()
+                            .max_w(px(200.))
+                            .debug_selector(|| "bubble".into())
+                            .child(selectable_text(long.clone())),
+                    ),
+                )
+            }
+        })
+    });
+    settle(cx);
+    let bubble = cx.debug_bounds("bubble").expect("bubble painted");
+    assert!(f32::from(bubble.size.width) <= 200.5, "stays within max width: {:?}", bubble.size);
+    assert!(f32::from(bubble.size.height) > 40., "wrapped onto several lines: {:?}", bubble.size);
+}

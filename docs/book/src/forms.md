@@ -42,6 +42,18 @@ composer, flip it: Enter sends, Shift+Enter starts a new line.
 text_area(draft).rows(1, 6).submit_on_enter().on_submit(move |text| send(text))
 ```
 
+## Read-only text you can copy: `selectable_text`
+
+Plain text elements can't be selected. For message bodies, logs or error
+details, use `selectable_text`: it wraps like normal text and inherits the
+surrounding font and colour, and the user can select it with the mouse
+(double-click for a word) or Ctrl/⌘+A, then copy. It is focusable for
+copying but isn't a Tab stop.
+
+```rust
+div().max_w(px(420.)).child(selectable_text(message.body.clone()))
+```
+
 ### Editing keys
 
 Both fields share one editor:

@@ -166,6 +166,55 @@ pub fn text_area(value: Signal<String>) -> TextArea {
     }
 }
 
+/// Text the user can select with the mouse or keyboard and copy, but not
+/// edit: message bodies, logs, error details. It wraps, inherits the
+/// surrounding font and colour, and updates when `text` changes.
+///
+/// ```ignore
+/// div().text_sm().child(selectable_text(message.body.clone()))
+/// ```
+#[track_caller]
+pub fn selectable_text(text: impl Into<SharedString>) -> SelectableText {
+    SelectableText { text: text.into(), location: Location::caller(), key: None }
+}
+
+/// Builder returned by [`selectable_text`]. Usable directly as a child element.
+pub struct SelectableText {
+    text: SharedString,
+    location: &'static Location<'static>,
+    key: Option<ElementId>,
+}
+
+impl SelectableText {
+    /// Explicit identity, for text rendered in a list.
+    pub fn key(mut self, key: impl Into<ElementId>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    /// Converts the builder into a [`Component`].
+    pub fn into_component(self) -> Component {
+        let SelectableText { text, location, key } = self;
+        let component = Component::with_props(location, text.to_string(), move |value, window, cx| {
+            let mut options = Options::new(value, location, Mode::ReadOnly);
+            options.submit_on_enter = false;
+            editor(options)(window, cx)
+        });
+        match key {
+            Some(key) => component.key(key),
+            None => component,
+        }
+    }
+}
+
+impl IntoElement for SelectableText {
+    type Element = <Component as IntoElement>::Element;
+
+    fn into_element(self) -> Self::Element {
+        self.into_component().into_element()
+    }
+}
+
 /// Builder returned by [`text_input`]. Usable directly as a child element.
 pub struct TextInput {
     options: Options,
@@ -179,12 +228,22 @@ pub struct TextArea {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     SingleLine,
-    MultiLine { min_rows: usize, max_rows: usize },
+    MultiLine {
+        min_rows: usize,
+        max_rows: usize,
+    },
+    /// Selectable, copyable, wrapping text that can't be edited.
+    ReadOnly,
 }
 
 impl Mode {
+    /// Wraps and may span several lines.
     fn multiline(self) -> bool {
-        matches!(self, Mode::MultiLine { .. })
+        matches!(self, Mode::MultiLine { .. } | Mode::ReadOnly)
+    }
+
+    fn read_only(self) -> bool {
+        self == Mode::ReadOnly
     }
 }
 
@@ -301,15 +360,27 @@ impl IntoElement for TextArea {
 }
 
 fn build(options: Options) -> Component {
-    let Options { value, location, key, placeholder, masked, autofocus, submit_on_enter, on_submit, mode } =
-        options;
-    let component = Component::build(location, move |window: &mut Window, cx: &mut App| {
+    let (location, key) = (options.location, options.key.clone());
+    let component = Component::build(location, editor(options));
+    match key {
+        Some(key) => component.key(key),
+        None => component,
+    }
+}
+
+type RenderEditor = Box<dyn FnMut(&mut Window, &mut App) -> gpui::AnyElement>;
+
+/// The editor component's setup: creates its state and returns its render.
+fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEditor {
+    let Options { value, placeholder, masked, autofocus, submit_on_enter, on_submit, mode, .. } = options;
+    move |window: &mut Window, cx: &mut App| -> RenderEditor {
         let revision = signal(0u64);
         let state = cx.new(|cx| {
             let content = value.get_untracked();
             let end = content.len();
             InputState {
-                focus_handle: cx.focus_handle().tab_stop(true),
+                // Read-only text is focusable (to copy) but not a Tab stop.
+                focus_handle: cx.focus_handle().tab_stop(!mode.read_only()),
                 content,
                 selected_range: end..end,
                 selection_reversed: false,
@@ -331,7 +402,7 @@ fn build(options: Options) -> Component {
             window.focus(&focus_handle, cx);
         }
 
-        move |window: &mut Window, cx: &mut App| {
+        Box::new(move |window: &mut Window, cx: &mut App| {
             // Re-render on any edit, and adopt external writes to `value`.
             revision.track();
             let external = value.get();
@@ -382,10 +453,18 @@ fn build(options: Options) -> Component {
             };
 
             let field = div()
-                .id(if mode.multiline() { "ripplet-text-area" } else { "ripplet-text-input" })
+                .id(match mode {
+                    Mode::SingleLine => "ripplet-text-input",
+                    Mode::MultiLine { .. } => "ripplet-text-area",
+                    Mode::ReadOnly => "ripplet-selectable-text",
+                })
                 .key_context(KEY_CONTEXT)
                 .track_focus(&focus_handle)
-                .role(if mode.multiline() { gpui::Role::MultilineTextInput } else { gpui::Role::TextInput })
+                .role(match mode {
+                    Mode::SingleLine => gpui::Role::TextInput,
+                    Mode::MultiLine { .. } => gpui::Role::MultilineTextInput,
+                    Mode::ReadOnly => gpui::Role::Paragraph,
+                })
                 .when_aria(!placeholder.is_empty(), |d| d.aria_placeholder(placeholder.clone()))
                 .when_aria(!masked, |d| d.aria_value(state.read(cx).content.clone()))
                 .cursor(CursorStyle::IBeam)
@@ -425,7 +504,21 @@ fn build(options: Options) -> Component {
                 .on_mouse_up(MouseButton::Left, act(&state, InputState::on_mouse_up))
                 .on_mouse_up_out(MouseButton::Left, act(&state, InputState::on_mouse_up))
                 .on_mouse_move(act(&state, InputState::on_mouse_move))
-                .on_scroll(act(&state, InputState::on_scroll_wheel))
+                .on_scroll(act(&state, InputState::on_scroll_wheel));
+            let text = TextElement {
+                input: state.clone(),
+                placeholder: placeholder.clone(),
+                placeholder_color: theme.muted,
+                cursor_color: theme.accent,
+                selection_color: theme.accent.opacity(0.3),
+            };
+            if mode.read_only() {
+                // A block, not a flex row: a flex item can't shrink below its
+                // unwrapped width, so the text wouldn't wrap. Inherits the
+                // surrounding text style; no field chrome.
+                return field.child(text).into_any_element();
+            }
+            let field = field
                 .flex()
                 .w_full()
                 .px_3()
@@ -435,19 +528,13 @@ fn build(options: Options) -> Component {
                 .bg(theme.surface)
                 .text_color(theme.text)
                 .text_sm()
-                .child(TextElement {
-                    input: state.clone(),
-                    placeholder: placeholder.clone(),
-                    placeholder_color: theme.muted,
-                    cursor_color: theme.accent,
-                    selection_color: theme.accent.opacity(0.3),
-                });
-            if mode.multiline() { field.py_2() } else { field.items_center().h(px(36.)) }
-        }
-    });
-    match key {
-        Some(key) => component.key(key),
-        None => component,
+                .child(text);
+            if mode.multiline() {
+                field.py_2().into_any_element()
+            } else {
+                field.items_center().h(px(36.)).into_any_element()
+            }
+        })
     }
 }
 
@@ -664,7 +751,7 @@ impl InputState {
 
     /// Replaces `range` with `text`, recording an undo step.
     fn edit(&mut self, range: Range<usize>, text: &str, kind: EditKind, window: &Window) {
-        if range.is_empty() && text.is_empty() {
+        if self.mode.read_only() || (range.is_empty() && text.is_empty()) {
             return;
         }
         self.history.record(self.snapshot(), kind);
@@ -678,6 +765,9 @@ impl InputState {
     }
 
     fn undo(&mut self, _: &Undo, window: &mut Window, _: &mut Context<Self>) {
+        if self.mode.read_only() {
+            return;
+        }
         if let Some(previous) = self.history.undo.pop() {
             self.history.redo.push(self.snapshot());
             self.history.break_run();
@@ -686,6 +776,9 @@ impl InputState {
     }
 
     fn redo(&mut self, _: &Redo, window: &mut Window, _: &mut Context<Self>) {
+        if self.mode.read_only() {
+            return;
+        }
         if let Some(next) = self.history.redo.pop() {
             self.history.undo.push(self.snapshot());
             self.history.break_run();
@@ -1172,6 +1265,9 @@ impl EntityInputHandler for InputState {
         window: &mut Window,
         _: &mut Context<Self>,
     ) {
+        if self.mode.read_only() {
+            return;
+        }
         let composing = self.marked_range.is_some();
         let range = range_utf16
             .as_ref()
@@ -1207,6 +1303,9 @@ impl EntityInputHandler for InputState {
         window: &mut Window,
         _: &mut Context<Self>,
     ) {
+        if self.mode.read_only() {
+            return;
+        }
         let range = range_utf16
             .as_ref()
             .map(|r| self.range_from_utf16(r))
@@ -1360,7 +1459,15 @@ impl Element for TextElement {
                 style.size.height = window.line_height().into();
                 (window.request_layout(style, [], cx), ())
             }
-            Mode::MultiLine { min_rows, max_rows } => {
+            Mode::MultiLine { .. } | Mode::ReadOnly => {
+                let (min_rows, max_rows) = match input.mode {
+                    Mode::MultiLine { min_rows, max_rows } => (min_rows, max_rows),
+                    _ => (1, usize::MAX),
+                };
+                if input.mode.read_only() {
+                    // Shrink to the text, like a plain text element.
+                    style.size.width = gpui::Length::Auto;
+                }
                 // The height depends on how the text wraps at the width we get.
                 let text_style = window.text_style();
                 let (text, runs) = self.text_and_runs(input, &text_style);
@@ -1456,8 +1563,13 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let focus_handle = self.input.read(cx).focus_handle.clone();
-        window.handle_input(&focus_handle, ElementInputHandler::new(bounds, self.input.clone()), cx);
+        let (focus_handle, read_only) = {
+            let input = self.input.read(cx);
+            (input.focus_handle.clone(), input.mode.read_only())
+        };
+        if !read_only {
+            window.handle_input(&focus_handle, ElementInputHandler::new(bounds, self.input.clone()), cx);
+        }
         let layout = prepaint.layout.take().expect("prepaint shaped the text");
         let origin = prepaint.origin;
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
@@ -1477,6 +1589,7 @@ impl Element for TextElement {
                     .expect("text paint failed");
             }
             if focus_handle.is_focused(window)
+                && !read_only
                 && let Some(cursor) = prepaint.cursor.take()
             {
                 window.paint_quad(cursor);
