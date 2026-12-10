@@ -121,6 +121,10 @@ const DISPOSED: &str = "ripplet: accessed a reactive value after its owner was d
 impl Runtime {
     // ----- node storage ---------------------------------------------------
 
+    pub(crate) fn live_nodes(&self) -> usize {
+        self.nodes.borrow().len() - self.free.borrow().len()
+    }
+
     pub(crate) fn create(&self, kind: Kind, value: Option<Value>, detached: bool) -> NodeId {
         let parent = self.owner.get().filter(|p| self.is_alive(*p));
         let id = {

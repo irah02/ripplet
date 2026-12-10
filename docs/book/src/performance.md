@@ -29,3 +29,22 @@ out from the given style alone, so it needs a definite size. For lists use
 * Do heavy work with `spawn_background`, and repaint custom pixels through
   `paint::FrameImages`.
 * Optimise dependencies in debug builds (`[profile.dev.package."*"] opt-level = 2`).
+
+## What the core costs
+
+`cargo bench -p ripplet-reactive` measures the reactive core. On a
+desktop CPU (Ripplet 0.3, release build):
+
+| Operation | Time |
+|---|---|
+| Create and dispose 1,000 signals | ~92 µs |
+| One write through a chain of 100 memos | ~11 µs |
+| One write re-running 1,000 effects | ~380 µs |
+| 100 writes in one `batch`, one effect | ~4.5 µs |
+| `signal_map`: 1,000 inserts, then one update | ~260 µs |
+
+Rendering, not the reactive graph, is almost always the cost that matters.
+The core is also checked by a seeded fuzz test (`tests/fuzz.rs`) that
+compares random graphs of signals, memos and effects against a
+from-scratch reference: no stale values, no glitches, no missed or extra
+effect runs, and no leaked nodes after disposal.

@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `live_nodes()` for leak tests; a seeded fuzz test of the reactive core against a reference model; criterion benchmarks (`cargo bench -p ripplet-reactive`).
 - `error_boundary(fallback, children)`: catches panics in component setup and render, with a reset. `suspense(fallback, children)`: waits for the resources created inside it.
 - `image(bytes | path)`: decodes off the UI thread, shows a placeholder while loading or on error, and frees its GPU texture when the image changes or unmounts.
 - `tooltip`, `popover`, `menu` and `context_menu` with `MenuItem` (hints, disabled, danger, separators, keyboard navigation).
