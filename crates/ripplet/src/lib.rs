@@ -50,6 +50,7 @@ mod image;
 mod input;
 mod list;
 mod menu;
+mod notify;
 mod overlay;
 pub mod paint;
 #[cfg(feature = "persist")]
@@ -75,6 +76,7 @@ pub use image::{Image, ImageData, image};
 pub use input::{SelectableText, TextArea, TextInput, selectable_text, text_area, text_input};
 pub use list::{ForEach, ListSource, for_each, virtual_list};
 pub use menu::{ContextMenu, MenuItem, context_menu, menu, popover, tooltip};
+pub use notify::{Notification, dismiss_notification, notify};
 #[cfg(feature = "persist")]
 pub use persist::{persisted, persisted_map};
 pub use resource::{AsyncState, Resource, resource};
@@ -105,7 +107,7 @@ pub mod prelude {
         memo, on_cleanup, provide_context, resource, signal, sleep, spawn_background, spawn_local, text_area,
         text_input, untrack, use_context, use_navigator, watch,
     };
-    pub use crate::{AppMenu, menu_bar, set_app_menus};
+    pub use crate::{AppMenu, Notification, dismiss_notification, menu_bar, notify, set_app_menus};
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{
         Dispatch, Feed, ForEach, SignalMap, Store, feed, for_each, reducer, signal_map, store, virtual_list,

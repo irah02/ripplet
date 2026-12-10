@@ -15,10 +15,15 @@ use std::sync::Arc;
 
 use gpui::{App, BackgroundExecutor, EntityId, ForegroundExecutor, RenderImage};
 
+/// Work queued for the next tick that needs the app.
+type AppWork = Box<dyn FnOnce(&mut App)>;
+
 struct Scheduler {
     dirty: HashSet<EntityId>,
     /// Images to remove from every window's GPU atlas.
     stale_images: Vec<Arc<RenderImage>>,
+    /// Work that needs `&mut App`, queued from code without it.
+    later: Vec<AppWork>,
     wake: UnboundedSender<()>,
     foreground: ForegroundExecutor,
     background: BackgroundExecutor,
@@ -40,19 +45,29 @@ pub fn init(cx: &mut App) {
     crate::shortcut::install(cx);
     crate::focus::install(cx);
     crate::app_menu::install(cx);
+    crate::notify::install(cx);
     let (wake, mut woken) = unbounded::<()>();
     cx.spawn(async move |cx| {
         while woken.next().await.is_some() {
-            let (dirty, stale) = SCHEDULER.with(|s| {
+            let (dirty, stale, later) = SCHEDULER.with(|s| {
                 s.borrow_mut()
                     .as_mut()
-                    .map(|s| (std::mem::take(&mut s.dirty), std::mem::take(&mut s.stale_images)))
+                    .map(|s| {
+                        (
+                            std::mem::take(&mut s.dirty),
+                            std::mem::take(&mut s.stale_images),
+                            std::mem::take(&mut s.later),
+                        )
+                    })
                     .unwrap_or_default()
             });
-            if dirty.is_empty() && stale.is_empty() {
+            if dirty.is_empty() && stale.is_empty() && later.is_empty() {
                 continue;
             }
             cx.update(|cx| {
+                for work in later {
+                    work(cx);
+                }
                 for image in stale {
                     cx.drop_image(image, None);
                     IMAGES_FREED.with(|n| n.set(n.get() + 1));
@@ -67,8 +82,14 @@ pub fn init(cx: &mut App) {
     let foreground = cx.foreground_executor().clone();
     let background = cx.background_executor().clone();
     SCHEDULER.with(|s| {
-        *s.borrow_mut() =
-            Some(Scheduler { dirty: HashSet::new(), stale_images: Vec::new(), wake, foreground, background })
+        *s.borrow_mut() = Some(Scheduler {
+            dirty: HashSet::new(),
+            stale_images: Vec::new(),
+            later: Vec::new(),
+            wake,
+            foreground,
+            background,
+        })
     });
 }
 
@@ -82,10 +103,23 @@ pub(crate) fn is_installed() -> bool {
 pub(crate) fn free_image_later(image: Arc<RenderImage>) {
     SCHEDULER.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {
-            if s.dirty.is_empty() && s.stale_images.is_empty() {
+            if s.dirty.is_empty() && s.stale_images.is_empty() && s.later.is_empty() {
                 let _ = s.wake.unbounded_send(());
             }
             s.stale_images.push(image);
+        }
+    });
+}
+
+/// Runs `f` with the app on the next tick: for code without `&mut App` at
+/// hand (signal handlers, channel handlers, cleanups).
+pub(crate) fn with_app_later(f: impl FnOnce(&mut App) + 'static) {
+    SCHEDULER.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            if s.dirty.is_empty() && s.stale_images.is_empty() && s.later.is_empty() {
+                let _ = s.wake.unbounded_send(());
+            }
+            s.later.push(Box::new(f));
         }
     });
 }
@@ -99,7 +133,7 @@ pub(crate) fn images_freed() -> usize {
 pub(crate) fn invalidate(id: EntityId) {
     SCHEDULER.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {
-            let was_idle = s.dirty.is_empty() && s.stale_images.is_empty();
+            let was_idle = s.dirty.is_empty() && s.stale_images.is_empty() && s.later.is_empty();
             if s.dirty.insert(id) && was_idle {
                 let _ = s.wake.unbounded_send(());
             }

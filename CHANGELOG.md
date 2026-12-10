@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `notify(Notification)`: system notifications with a tag, body, click handler and action buttons; no `cx` needed. `dismiss_notification(tag)`.
+- `App::run` sets the platform app identity (id and name), so notifications and taskbars show the app's name.
 - `set_app_menus(cx, Vec<AppMenu>)`: application menus, native on macOS; `menu_bar()` draws them in the window on Linux and Windows.
 - `open_window(cx, NewWindow, root)`: more windows, with the app's theme, font, toasts and focus handling; `NewWindow` sets title, size, minimum size and theme.
 - `MenuItem::with_app(label, |window, cx| ..)` for menu actions that need the window or app (clipboard, windows).

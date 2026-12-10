@@ -88,6 +88,8 @@ impl App {
         #[cfg(feature = "persist")]
         crate::persist::set_default_location(app_id.as_deref().unwrap_or(&title));
         gpui_platform::application().run(move |cx: &mut gpui::App| {
+            // Names the app in notifications (and Windows' taskbar grouping).
+            cx.set_app_identity(app_id.as_deref().unwrap_or(&title), &title);
             crate::init(cx);
             if !fonts.is_empty()
                 && let Err(e) =
