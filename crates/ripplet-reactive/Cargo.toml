@@ -4,6 +4,7 @@ description = "Fine-grained reactive core (signals, memos, effects, owners, cont
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
 

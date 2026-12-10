@@ -4,7 +4,7 @@
 
 Ripplet is to GPUI what Solid, React and Next.js are to the DOM: signals, components, context, async data and routing, without `cx.listener`, `cx.notify()` or entity plumbing.
 
-> Status: **0.1, experimental.** Built against `gpui 0.3`. Expect breaking changes as GPUI evolves.
+> Status: **0.2, experimental.** Built against `gpui 0.3`. Expect breaking changes as GPUI evolves.
 
 ## The same counter, two ways
 

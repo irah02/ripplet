@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
 ### Added
 - `app_data_dir()`: the running app's per-user data folder (named after its app id or title), for databases and caches; `data_dir_for(app)` for any app name.
 - `App::font_family(..)`: the window's default font family.
