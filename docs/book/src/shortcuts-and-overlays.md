@@ -44,3 +44,35 @@ toast::info("Copied");
 Call from anywhere: event handlers, effects, async tasks. Toasts stack in the
 bottom-right corner, dismiss themselves after four seconds, and close on click.
 `App` renders the toast layer; when embedding Ripplet, render `toaster()` once.
+
+## Tooltips, popovers and menus
+
+`tooltip(text)` plugs into GPUI's `.tooltip(..)` on any element with an id
+and uses the current theme:
+
+```rust
+div().id("save").child("💾").tooltip(tooltip("Save (Ctrl+S)"))
+```
+
+`popover(id, open, trigger, content)` floats `content` below `trigger`
+while `open` is true. Escape and clicks outside close it, and it stays
+inside the window. Toggle `open` yourself, usually from the trigger's click.
+
+`menu(id, open, trigger, items)` is a popover holding a list of
+`MenuItem`s. Up and Down move the highlight, skipping disabled items and
+separators; Enter or a click chooses an item and closes the menu.
+`context_menu(id, child, items)` opens the same list at the pointer when
+`child` is right-clicked.
+
+```rust
+let open = signal(false);
+let trigger = ui::button("more", "⋯", Variant::Ghost).on_click(move |_, _, _| open.update(|o| *o = !*o));
+menu("more", open, trigger, move || vec![
+    MenuItem::new("Rename", rename).hint("F2"),
+    MenuItem::new("Archive", archive).disabled(!can_archive.get()),
+    MenuItem::separator(),
+    MenuItem::new("Delete", delete).danger(),
+])
+```
+
+`items` is called on every render, so items can depend on signals.

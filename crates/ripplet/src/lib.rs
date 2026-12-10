@@ -46,6 +46,7 @@ pub mod focus;
 pub mod form;
 mod input;
 mod list;
+mod menu;
 mod overlay;
 pub mod paint;
 #[cfg(feature = "persist")]
@@ -67,6 +68,7 @@ pub use feed::{Feed, feed};
 pub use form::{Field, Form, form, rules};
 pub use input::{SelectableText, TextArea, TextInput, selectable_text, text_area, text_input};
 pub use list::{ForEach, ListSource, for_each, virtual_list};
+pub use menu::{MenuItem, context_menu, menu, popover, tooltip};
 #[cfg(feature = "persist")]
 pub use persist::{persisted, persisted_map};
 pub use resource::{AsyncState, Resource, resource};
@@ -101,6 +103,7 @@ pub mod prelude {
         Dispatch, Feed, ForEach, SignalMap, Store, feed, for_each, reducer, signal_map, store, virtual_list,
     };
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
+    pub use crate::{MenuItem, context_menu, menu, popover, tooltip};
     pub use crate::{SelectableText, selectable_text};
     pub use crate::{Sender, channel, listen};
     pub use crate::{modal, shortcut, shortcut_when, toast};
