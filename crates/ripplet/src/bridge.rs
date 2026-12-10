@@ -57,8 +57,7 @@ impl<T> Sender<T> {
 /// thread. Messages that arrive together are handled in one [`batch`], so
 /// a burst of a thousand updates re-renders once.
 ///
-/// Created in a component's setup, it closes when the component unmounts
-/// (once GPUI releases the removed view, at the end of the next frame):
+/// Created in a component's setup, it closes when the component unmounts:
 /// pending messages are dropped and [`Sender::send`] returns false.
 pub fn channel<T: Send + 'static>(handler: impl FnMut(T) + 'static) -> Sender<T> {
     let (tx, rx) = unbounded();

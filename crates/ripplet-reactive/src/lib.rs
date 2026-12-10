@@ -375,6 +375,31 @@ impl Root {
     pub fn id(&self) -> NodeId {
         self.id
     }
+
+    /// A guard that disposes this root's scope when it is dropped, even if
+    /// the `Root` itself lives on (dropping the root later is then a no-op).
+    /// Lets a host dispose a scope as soon as it knows the UI is gone, while
+    /// the object owning the `Root` is freed later.
+    pub fn dispose_guard(&self) -> DisposeGuard {
+        DisposeGuard(self.id)
+    }
+}
+
+/// See [`Root::dispose_guard`].
+#[must_use = "the scope is disposed when the guard is dropped"]
+pub struct DisposeGuard(NodeId);
+
+impl fmt::Debug for DisposeGuard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("DisposeGuard").finish()
+    }
+}
+
+impl Drop for DisposeGuard {
+    fn drop(&mut self) {
+        let id = self.0;
+        try_with_runtime(|rt| rt.dispose(id));
+    }
 }
 
 impl Drop for Root {

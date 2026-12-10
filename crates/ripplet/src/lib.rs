@@ -81,9 +81,9 @@ pub use store::{Dispatch, Store, reducer, store};
 pub use gpui;
 pub use ripplet_reactive as reactive;
 pub use ripplet_reactive::{
-    Effect, Memo, Prop, ReadSignal, Root, Signal, SignalMap, WriteSignal, batch, create_signal, derived,
-    effect, expect_context, memo, on_cleanup, provide_context, signal, signal_map, untrack, use_context,
-    watch,
+    DisposeGuard, Effect, Memo, Prop, ReadSignal, Root, Signal, SignalMap, WriteSignal, batch, create_signal,
+    derived, effect, expect_context, memo, on_cleanup, provide_context, signal, signal_map, untrack,
+    use_context, watch,
 };
 
 /// Everything you usually need: Ripplet plus GPUI's element and styling traits.

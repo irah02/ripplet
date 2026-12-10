@@ -65,9 +65,6 @@ fn channel_closes_when_its_component_unmounts(cx: &mut TestAppContext) {
     assert!(tx.send(()));
     show.get().unwrap().set(false);
     settle(cx);
-    // GPUI releases a removed child's view at the end of the next frame.
-    cx.update(|window, _| window.refresh());
-    settle(cx);
     assert!(tx.is_closed());
     assert!(!tx.send(()), "send reports the receiver is gone");
 }

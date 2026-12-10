@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `Root::dispose_guard()` / `DisposeGuard`: dispose a scope as soon as the host knows its UI is gone.
+
+### Fixed
+- A component removed from the tree is disposed in the frame that removed it. Before, its effects, `on_cleanup` callbacks and channels lived on until GPUI's next update cycle, which could be the user's next input.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

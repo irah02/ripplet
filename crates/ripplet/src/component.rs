@@ -180,19 +180,23 @@ impl RenderOnce for Component {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Component { key, parent, setup, cached, update } = self;
         let entity = window.with_global_id(key, |global_id, window| {
-            window.with_element_state::<Entity<Mounted>, _>(global_id, |existing, window| {
-                let entity = match existing {
-                    Some(entity) => {
+            window.with_element_state::<MountedSlot, _>(global_id, |existing, window| {
+                let slot = match existing {
+                    Some(slot) => {
                         if let Some(update) = update
-                            && let Some(props) = &entity.read(cx).props
+                            && let Some(props) = &slot.entity.read(cx).props
                         {
                             update(props.as_ref());
                         }
-                        entity
+                        slot
                     }
-                    None => cx.new(|cx| Mounted::new(parent, setup, window, cx)),
+                    None => {
+                        let entity = cx.new(|cx| Mounted::new(parent, setup, window, cx));
+                        let guard = entity.read(cx)._root.dispose_guard();
+                        MountedSlot { entity, _guard: guard }
+                    }
                 };
-                (entity.clone(), entity)
+                (slot.entity.clone(), slot)
             })
         });
         match cached {
@@ -200,6 +204,15 @@ impl RenderOnce for Component {
             None => entity.into_any_element(),
         }
     }
+}
+
+/// What a parent keeps for a child component between frames. GPUI drops
+/// element state the frame a child stops being rendered; the guard then
+/// disposes the child's reactive scope (effects, cleanups, channels) right
+/// away, instead of when GPUI later frees the view itself.
+struct MountedSlot {
+    entity: Entity<Mounted>,
+    _guard: ripplet_reactive::DisposeGuard,
 }
 
 /// The GPUI view behind every component: its reactive scope, the observer

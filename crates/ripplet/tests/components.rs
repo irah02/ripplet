@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui::TestAppContext;
 use ripplet::prelude::*;
-use ripplet::testing::{click, mount};
+use ripplet::testing::{click, mount, settle};
 
 fn renders() -> (Rc<Cell<u32>>, impl Fn() + Clone + 'static) {
     let n = Rc::new(Cell::new(0));
@@ -293,3 +293,42 @@ fn frame_images_reuse_unchanged_images_and_rerender_on_key_change(cx: &mut TestA
     cx.run_until_parked();
     assert_eq!(images.borrow_mut().take_stats().0, 1, "new key renders again");
 }
+
+#[gpui::test]
+fn unmounting_by_signal_disposes_the_child_in_the_same_frame(cx: &mut TestAppContext) {
+    let cleaned = Rc::new(Cell::new(0u32));
+    let effect_runs = Rc::new(Cell::new(0u32));
+    let handle: Rc<Cell<Option<ShowAndTick>>> = Rc::default();
+    let (c, e, h) = (cleaned.clone(), effect_runs.clone(), handle.clone());
+    let cx = mount(cx, move || {
+        component(move || {
+            let show = signal(true);
+            let tick = signal(0u32);
+            h.set(Some((show, tick)));
+            let (c, e) = (c.clone(), e.clone());
+            move |_, _| {
+                let (c, e) = (c.clone(), e.clone());
+                div().children(show.get().then(|| {
+                    component(move || {
+                        let (c, e) = (c.clone(), e.clone());
+                        on_cleanup(move || c.set(c.get() + 1));
+                        effect(move || {
+                            tick.track();
+                            e.set(e.get() + 1);
+                        });
+                        |_, _| div()
+                    })
+                }))
+            }
+        })
+    });
+    let (show, tick) = handle.get().unwrap();
+    assert_eq!(effect_runs.get(), 1);
+    show.set(false);
+    settle(cx);
+    assert_eq!(cleaned.get(), 1, "cleanup ran without waiting for another event");
+    tick.set(1);
+    assert_eq!(effect_runs.get(), 1, "the removed child's effects no longer run");
+}
+
+type ShowAndTick = (Signal<bool>, Signal<u32>);
