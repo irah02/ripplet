@@ -136,7 +136,9 @@ where
                 state.set(AsyncState::Loading);
             }
         });
-        let future = fetcher(input);
+        // Only `source` is a dependency: signals the fetcher reads while
+        // building its future must not trigger refetches.
+        let future = untrack(|| fetcher(input));
         let task = spawn_local(async move {
             let next = match future.await {
                 Ok(value) => AsyncState::Ready(value),

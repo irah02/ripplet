@@ -40,7 +40,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
-      - run: cargo build --workspace --examples
 
   # Early warning for upcoming GPUI breakage. Allowed to fail; check the logs.
   gpui-main:

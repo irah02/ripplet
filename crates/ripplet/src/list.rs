@@ -6,10 +6,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ElementId, IntoElement, ParentElement, StyleRefinement, Styled, UniformList, Window,
-    div, uniform_list,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, StyleRefinement, Styled,
+    UniformList, Window, div, uniform_list,
 };
-use ripplet_reactive::{Memo, Signal, derived, memo, untrack};
+use ripplet_reactive::{Memo, Signal, current_owner, derived, memo, untrack, with_owner};
 
 use crate::component::Component;
 
@@ -29,6 +29,8 @@ use crate::component::Component;
 /// })
 /// ```
 pub struct ForEach<T: 'static, K: 'static> {
+    /// Distinguishes this list's rows from another list's with the same keys.
+    list: gpui::SharedString,
     keys: Memo<Vec<K>>,
     index: Memo<Rc<HashMap<K, T>>>,
     render: Rc<dyn Fn(Memo<T>) -> Component>,
@@ -38,6 +40,7 @@ pub struct ForEach<T: 'static, K: 'static> {
 impl<T, K> Clone for ForEach<T, K> {
     fn clone(&self) -> Self {
         ForEach {
+            list: self.list.clone(),
             keys: self.keys,
             index: self.index,
             render: self.render.clone(),
@@ -63,7 +66,10 @@ where
         debug_assert!(index.len() == keys.len(), "for_each: duplicate keys in the list");
         Snapshot(keys, Rc::new(index))
     });
+    thread_local!(static NEXT_LIST: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+    let list = NEXT_LIST.with(|n| n.replace(n.get() + 1));
     ForEach {
+        list: format!("ripplet-for-{list}").into(),
         keys: derived(move || snapshot.with(|s| s.0.clone())),
         index: derived(move || snapshot.with(|s| s.1.clone())),
         render: Rc::new(render),
@@ -100,7 +106,7 @@ where
         let keys = self.keys.get();
         keys.into_iter()
             .map(|k| {
-                let id = ElementId::NamedInteger("ripplet-for".into(), hash_key(&k));
+                let id = ElementId::NamedInteger(self.list.clone(), hash_key(&k));
                 let (index, render) = (self.index, self.render.clone());
                 let row = Component::build(std::panic::Location::caller(), move |_, _| {
                     // The item's latest value; keeps the last one while it's being removed.
@@ -166,8 +172,13 @@ impl<T: PartialEq + 'static> ListSource<T> for Memo<Vec<T>> {
 
 /// A virtualized, scrollable list: only the visible rows are built, so it
 /// handles hundreds of thousands of rows. Rows must all have the same height
-/// (GPUI measures the first one); each row spans the list's width. Call in render; give it a height (e.g.
-/// `.h_full()` or `.flex_1()`).
+/// (GPUI measures the first one); each row spans the list's width. Call in
+/// render; give it a height (e.g. `.h_full()` or `.flex_1()`).
+///
+/// Rows see the context of the component that rendered the list, and may
+/// contain components. Row identity is the row's index: a component in row
+/// 3 keeps its state while row 3 exists, whatever item is shown there. For
+/// state that follows an item, keep it in the item or in a store.
 ///
 /// ```ignore
 /// virtual_list("log", lines, |i, line: &String| div().h_6().child(format!("{i}: {line}")))
@@ -184,12 +195,21 @@ where
 {
     rows.track();
     let count = rows.with_rows(<[T]>::len);
+    // Rows are built during layout, after this render returned: build them
+    // as if inside it (same context and owner), each row under its own
+    // element id so components in different rows don't share an instance.
+    let owner = current_owner();
     uniform_list(id, count, move |range, _window, _cx| {
-        rows.with_rows(|all| {
-            let end = range.end.min(all.len());
-            (range.start.min(end)..end)
-                .map(|i| div().w_full().child(render_row(i, &all[i])).into_any_element())
-                .collect::<Vec<AnyElement>>()
+        with_owner(owner, || {
+            rows.with_rows(|all| {
+                let end = range.end.min(all.len());
+                (range.start.min(end)..end)
+                    .map(|i| {
+                        let row = crate::component::key_scope(|| render_row(i, &all[i]).into_any_element());
+                        div().id(("ripplet-row", i)).w_full().child(row).into_any_element()
+                    })
+                    .collect::<Vec<AnyElement>>()
+            })
         })
     })
     .w_full()

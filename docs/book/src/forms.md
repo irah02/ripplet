@@ -21,7 +21,8 @@ div()
     .child(select("plan", plan, vec![(Plan::Free, "Free".into()), (Plan::Pro, "Pro".into())]))
 ```
 
-`text_input` supports selection, clipboard, IME composition, password masking
+All of them work from the keyboard and report their state to screen readers;
+see [Keyboard and accessibility](accessibility.md). `text_input` supports selection, clipboard, IME composition, password masking
 and `autofocus()`. `select` closes on outside click or Escape, and its option
 list can change while it's open.
 

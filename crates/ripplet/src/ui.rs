@@ -19,6 +19,8 @@ pub struct Theme {
     pub accent: Hsla,
     pub accent_text: Hsla,
     pub danger: Hsla,
+    /// The keyboard focus ring (see [`crate::focus::focus_ring`]).
+    pub focus: Hsla,
 }
 
 impl Theme {
@@ -33,6 +35,7 @@ impl Theme {
             accent: hsla(38. / 360., 0.74, 0.56, 1.),
             accent_text: hsla(38. / 360., 0.6, 0.06, 1.),
             danger: hsla(9. / 360., 0.72, 0.62, 1.),
+            focus: hsla(38. / 360., 0.74, 0.56, 1.),
         }
     }
 
@@ -47,6 +50,7 @@ impl Theme {
             accent: hsla(40. / 360., 0.06, 0.12, 1.),
             accent_text: hsla(42. / 360., 0.3, 0.96, 1.),
             danger: hsla(9. / 360., 0.68, 0.45, 1.),
+            focus: hsla(212. / 360., 0.85, 0.48, 1.),
         }
     }
 }
@@ -95,8 +99,14 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         Variant::Ghost => (clear, t.text, clear, t.border.opacity(0.6)),
         Variant::Danger => (clear, t.danger, t.danger.opacity(0.45), t.danger.opacity(0.1)),
     };
+    let label = label.into();
     div()
         .id(id.into())
+        .focusable()
+        .tab_stop(true)
+        .role(gpui::Role::Button)
+        .aria_label(label.clone())
+        .focus_visible(move |s| crate::focus::focus_ring(s, &t))
         .px_3()
         .h(px(30.))
         .flex()
@@ -112,7 +122,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
         .active(|s| s.opacity(0.8))
-        .child(label.into())
+        .child(label)
 }
 
 pub fn row() -> Div {

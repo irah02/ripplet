@@ -14,17 +14,18 @@
 //! [`crate::App`] renders the toast layer for you. If you embed Ripplet in an
 //! existing GPUI app, render [`toaster()`] once at the top of your window.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
+    AnyElement, App, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point, px,
 };
 use ripplet_reactive::{Root, Signal, signal};
 
 use crate::component::{Component, component};
+use crate::focus;
 use crate::shortcut::shortcut_when;
 use crate::ui::use_theme;
 
@@ -131,6 +132,7 @@ pub fn toaster() -> Component {
                     let id = toast.id;
                     div()
                         .id(("ripplet-toast", id))
+                        .role(gpui::Role::Alert)
                         .occlude()
                         .debug_selector(move || format!("toast-{id}"))
                         .flex()
@@ -165,10 +167,32 @@ pub fn modal<E: IntoElement>(
 ) -> Component {
     // Title and body are props: they stay current as the parent re-renders.
     let props = ModalProps { title: title.into(), body: Rc::new(move || body().into_any_element()) };
-    Component::with_props(std::panic::Location::caller(), props, move |props, _, _| {
+    Component::with_props(std::panic::Location::caller(), props, move |props, _, cx| {
         shortcut_when("escape", move || open.get(), move |_, _| open.set(false));
-        move |window: &mut Window, _: &mut App| -> AnyElement {
-            if !open.get() {
+        let card_focus = cx.focus_handle();
+        // Focus on the page when the dialog opened, given back when it closes.
+        let restore: Rc<RefCell<Option<FocusHandle>>> = Rc::default();
+        let was_open = Rc::new(Cell::new(false));
+        let needs_first_stop = Rc::new(Cell::new(false));
+        move |window: &mut Window, cx: &mut App| -> AnyElement {
+            let is_open = open.get();
+            if is_open != was_open.replace(is_open) {
+                if is_open {
+                    // Focus the card now; once it has been drawn (its Tab
+                    // stops exist), move on to its first stop below.
+                    *restore.borrow_mut() = window.focused(cx);
+                    needs_first_stop.set(true);
+                    let card_focus = card_focus.clone();
+                    window.defer(cx, move |window, cx| window.focus(&card_focus, cx));
+                } else if let Some(previous) = restore.borrow_mut().take() {
+                    window.defer(cx, move |window, cx| window.focus(&previous, cx));
+                }
+            } else if is_open && needs_first_stop.get() && card_focus.is_focused(window) {
+                needs_first_stop.set(false);
+                let card_focus = card_focus.clone();
+                window.defer(cx, move |window, cx| focus::focus_first_in(&card_focus, window, cx));
+            }
+            if !is_open {
                 return div().into_any_element();
             }
             let ModalProps { title, body } =
@@ -179,6 +203,9 @@ pub fn modal<E: IntoElement>(
                 .id("ripplet-modal")
                 .occlude()
                 .debug_selector(|| "modal".into())
+                .track_focus(&card_focus)
+                .role(gpui::Role::Dialog)
+                .aria_label(title.clone())
                 .min_w(px(320.))
                 .max_w(px(560.))
                 .p_5()
@@ -195,6 +222,7 @@ pub fn modal<E: IntoElement>(
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(div().text_lg().font_weight(gpui::FontWeight::SEMIBOLD).child(title.clone()))
                 .child(body());
+            let card = focus::trap_focus(card, card_focus.clone());
             deferred(
                 anchored().position(point(px(0.), px(0.))).child(
                     div()

@@ -257,6 +257,13 @@ impl Render for Mounted {
 
 struct PositionalKeys;
 
+/// Runs `f` in a fresh positional-key scope: the first `component(..)` at
+/// each call site inside gets index 0 again. For elements built outside a
+/// component's render (virtual list rows), each under its own element id.
+pub(crate) fn key_scope<R>(f: impl FnOnce() -> R) -> R {
+    PositionalKeys::scope(f)
+}
+
 thread_local! {
     static KEY_SCOPES: RefCell<Vec<HashMap<&'static Location<'static>, u64>>> =
         const { RefCell::new(Vec::new()) };

@@ -76,7 +76,28 @@ fn ensure_loaded(s: &mut Storage) {
     {
         match serde_json::from_str(&text) {
             Ok(values) => s.values = values,
-            Err(e) => eprintln!("ripplet: ignoring unreadable state file {}: {e}", path.display()),
+            Err(e) => {
+                // Start empty, but never overwrite what we couldn't read.
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                let backup = path.with_extension(format!("json.unreadable-{stamp}"));
+                match std::fs::rename(path, &backup) {
+                    Ok(()) => eprintln!(
+                        "ripplet: state file {} is unreadable ({e}); moved it to {}",
+                        path.display(),
+                        backup.display()
+                    ),
+                    Err(io) => {
+                        eprintln!(
+                            "ripplet: state file {} is unreadable ({e}) and can't be moved aside ({io}); \
+                             not saving to it",
+                            path.display()
+                        );
+                        s.path = None;
+                    }
+                }
+            }
         }
     }
 }
@@ -90,7 +111,17 @@ where
     let initial = STORAGE.with(|s| {
         let mut s = s.borrow_mut();
         ensure_loaded(&mut s);
-        s.values.get(key).and_then(|v| serde_json::from_value(v.clone()).ok())
+        let stored = s.values.get(key)?.clone();
+        match serde_json::from_value(stored.clone()) {
+            Ok(value) => Some(value),
+            Err(e) => {
+                // The type changed since it was saved: keep the old value
+                // in the file under another key instead of overwriting it.
+                eprintln!("ripplet: stored `{key}` doesn't fit its type ({e}); kept as `{key}~unreadable`");
+                s.values.insert(format!("{key}~unreadable"), stored);
+                None
+            }
+        }
     });
     let value = signal(initial.unwrap_or(default));
     let key = key.to_string();
@@ -168,6 +199,27 @@ mod tests {
         set_location(&file); // simulate a restart
         let (_root, again) = Root::new(|| persisted("todos", Vec::<String>::new()));
         assert_eq!(again.get(), vec!["a", "b"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unreadable_state_file_is_moved_aside_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!("ripplet-persist-bad-{}", std::process::id()));
+        let file = dir.join("state.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&file, "{ not json").unwrap();
+        set_location(&file);
+
+        let (_root, n) = Root::new(|| persisted("n", 1));
+        assert_eq!(n.get(), 1);
+        let backups: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains("unreadable"))
+            .collect();
+        assert_eq!(backups.len(), 1, "the bad file was kept");
+        assert_eq!(std::fs::read_to_string(backups[0].path()).unwrap(), "{ not json");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

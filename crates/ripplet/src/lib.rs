@@ -40,6 +40,7 @@ pub mod animation;
 pub(crate) mod app;
 mod component;
 pub mod controls;
+pub mod focus;
 pub mod form;
 mod input;
 mod list;

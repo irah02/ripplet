@@ -389,6 +389,14 @@ pub fn current_owner() -> Option<NodeId> {
     with_runtime(|rt| rt.current_owner())
 }
 
+/// Runs `f` with `owner` (from [`current_owner`]) as the current owner and
+/// nothing tracking. Use it for code that runs later on behalf of a scope,
+/// such as rows a virtual list builds during layout: they see the scope's
+/// context, and what they create is owned by it.
+pub fn with_owner<R>(owner: Option<NodeId>, f: impl FnOnce() -> R) -> R {
+    with_runtime(|rt| rt.scoped(None, owner, f))
+}
+
 /// A tracking scope driven from outside (e.g. a GPUI view's `render`).
 /// Each [`Observer::track`] call replaces the dependency set; when any
 /// dependency changes, `on_invalidate` is called.

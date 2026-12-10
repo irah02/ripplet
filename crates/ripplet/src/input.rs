@@ -17,8 +17,8 @@ use gpui::{
     App, AppContext, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
     Entity, EntityInputHandler, FocusHandle, GlobalElementId, Hsla, InteractiveElement, IntoElement,
     KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad,
-    ParentElement, Pixels, Point, ShapedLine, SharedString, Style, Styled, TextRun, UTF16Selection,
-    UnderlineStyle, Window, actions, div, fill, point, px, relative, size,
+    ParentElement, Pixels, Point, ShapedLine, SharedString, StatefulInteractiveElement, Style, Styled,
+    TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, px, relative, size,
 };
 use ripplet_reactive::{Signal, signal};
 use unicode_segmentation::UnicodeSegmentation;
@@ -132,7 +132,7 @@ impl TextInput {
                 let content = value.get_untracked();
                 let end = content.len();
                 InputState {
-                    focus_handle: cx.focus_handle(),
+                    focus_handle: cx.focus_handle().tab_stop(true),
                     content,
                     selected_range: end..end,
                     selection_reversed: false,
@@ -178,8 +178,12 @@ impl TextInput {
                 };
 
                 div()
+                    .id("ripplet-text-input")
                     .key_context(KEY_CONTEXT)
                     .track_focus(&focus_handle)
+                    .role(gpui::Role::TextInput)
+                    .when_aria(!placeholder.is_empty(), |d| d.aria_placeholder(placeholder.clone()))
+                    .when_aria(!masked, |d| d.aria_value(state.read(cx).content.clone()))
                     .cursor(CursorStyle::IBeam)
                     .on_action(act(&state, InputState::backspace))
                     .on_action(act(&state, InputState::delete))
@@ -791,3 +795,11 @@ impl Element for TextElement {
         });
     }
 }
+
+/// `FluentBuilder::when` without the import, for the accessibility chain.
+trait WhenAria: Sized {
+    fn when_aria(self, condition: bool, f: impl FnOnce(Self) -> Self) -> Self {
+        if condition { f(self) } else { self }
+    }
+}
+impl<T> WhenAria for T {}

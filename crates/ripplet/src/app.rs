@@ -4,7 +4,7 @@ use gpui::{
     AppContext, Bounds, SharedString, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
 
-use gpui::{Entity, IntoElement, ParentElement, Render, Styled, div};
+use gpui::{Entity, InteractiveElement, IntoElement, ParentElement, Render, Styled, div};
 
 use crate::component::{Component, Mounted};
 use crate::ui::Theme;
@@ -53,10 +53,6 @@ impl App {
         self
     }
 
-    /// The desktop application id (Wayland `app_id` / X11 `WM_CLASS`), for
-    /// example `"dev.ripplet.SolarExplorer"`. Linux launchers use it to match the
-    /// window to its `.desktop` entry, so the dock shows the right name and icon.
-    /// Name the `.desktop` file after it, or set `StartupWMClass` to it.
     /// Embeds a font (TTF/OTF bytes) and makes its family available to
     /// `.font_family("…")`, like `next/font`. Fonts ship inside the binary:
     /// `.font(include_bytes!("../assets/Inter.ttf"))`.
@@ -65,6 +61,10 @@ impl App {
         self
     }
 
+    /// The desktop application id (Wayland `app_id` / X11 `WM_CLASS`), for
+    /// example `"dev.ripplet.SolarExplorer"`. Linux launchers use it to match the
+    /// window to its `.desktop` entry, so the dock shows the right name and icon.
+    /// Name the `.desktop` file after it, or set `StartupWMClass` to it.
     pub fn app_id(mut self, id: impl Into<String>) -> Self {
         self.app_id = Some(id.into());
         self
@@ -126,20 +126,34 @@ impl App {
 pub(crate) struct Shell {
     pub(crate) root: Entity<Mounted>,
     toaster: Entity<Mounted>,
+    /// Keeps the window's key dispatch path rooted here while nothing else
+    /// has focus, so Tab and shortcuts work from the first key press.
+    focus: gpui::FocusHandle,
 }
 
 impl Shell {
     pub(crate) fn new(root: Component, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> Self {
         let toaster = crate::overlay::toaster();
-        Shell {
+        let focus = cx.focus_handle();
+        let shell = Shell {
             root: cx.new(|cx| Mounted::from_component(root, window, cx)),
             toaster: cx.new(|cx| Mounted::from_component(toaster, window, cx)),
+            focus: focus.clone(),
+        };
+        // Don't steal focus from an `autofocus` input created above.
+        if window.focused(cx).is_none() {
+            window.focus(&focus, cx);
         }
+        shell
     }
 }
 
 impl Render for Shell {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        div().size_full().relative().child(self.root.clone()).child(self.toaster.clone())
+        crate::focus::tab_navigation(div().track_focus(&self.focus))
+            .size_full()
+            .relative()
+            .child(self.root.clone())
+            .child(self.toaster.clone())
     }
 }

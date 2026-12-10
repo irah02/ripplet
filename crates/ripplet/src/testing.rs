@@ -55,9 +55,18 @@ pub fn type_text(cx: &mut VisualTestContext, text: &str) {
     cx.run_until_parked();
 }
 
-/// Presses keys, space-separated: `press(cx, "ctrl-a backspace enter")`.
+/// Presses and releases keys, space-separated: `press(cx, "ctrl-a backspace enter")`.
+///
+/// Each key is released before the next is pressed, as on a real keyboard,
+/// so Enter and Space activate a focused button (GPUI clicks on release).
 pub fn press(cx: &mut VisualTestContext, keys: &str) {
-    cx.simulate_keystrokes(keys);
+    let os = cx.read(|cx| cx.platform_info().os);
+    for key in keys.split_whitespace() {
+        cx.simulate_keystrokes(key);
+        if let Ok(keystroke) = gpui::Keystroke::parse_with_os(key, os) {
+            cx.simulate_event(gpui::KeyUpEvent { keystroke });
+        }
+    }
     cx.run_until_parked();
 }
 

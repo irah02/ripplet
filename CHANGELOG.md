@@ -7,12 +7,39 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Keyboard access and screen-reader support for every control:
+  - Tab and Shift-Tab move focus through the window (`focus::FocusNext`, `focus::FocusPrev`; `focus::tab_navigation` when embedding).
+  - Buttons, links, checkbox, switch and text input are Tab stops that report their role and state through AccessKit.
+  - `segmented` is one Tab stop driven by the arrow keys, Home and End.
+  - `select` steps its value with the arrows while closed and moves a highlight while open; Space or Enter picks.
+  - A keyboard-only focus ring (`focus::focus_ring`, `Theme::focus`).
+  - Dialogs move focus inside when they open, keep Tab inside (`focus::trap_focus`) and return focus when they close.
+- `ripplet_reactive::with_owner`, to run code later on behalf of a scope.
+
+### Changed
+- `testing::press` releases each key after pressing it, so Enter and Space activate focused controls in tests.
+- `Theme` has a new `focus` colour.
+
+### Fixed
+- `virtual_list` rows see the list's context, and components in different rows no longer share one instance.
+- Two `for_each` lists with overlapping keys no longer share row state.
+- `resource` refetches only when `source` changes, not when a signal its fetcher reads changes.
+- `persisted` moves an unreadable state file aside instead of overwriting it, and keeps a stored value that no longer fits its type.
+
+## [0.1.0]
+
+### Added
 - `ripplet-reactive`: signals, memos, effects, `watch`, `batch`, `untrack`, roots, observers, context, `Prop<T>`.
-- `ripplet`: components with positional and explicit keys, `.cached(style)`, the `cx.notify` scheduler,
-  `resource` for async data, `Router` with params, wildcards, query strings, layouts and history,
-  `link`, the `App` bootstrap, `Theme` and basic UI primitives.
-- `text_input(signal)`: single-line input with two-way binding, selection, clipboard, IME, password mode, `on_submit`.
+- `ripplet`: components with positional and explicit keys, `component_props`, `.cached(style)`, the `cx.notify` scheduler,
+  `resource` for async data with stale-while-revalidate, `Router` with params, wildcards, query strings, layouts and history,
+  `link`, the `App` bootstrap with embedded fonts and `app_id`, `Theme` and basic UI primitives.
+- Lists: keyed `for_each` with optional cached rows, and `virtual_list` over `uniform_list`.
+- State: `store` with selectors and two-way `field`s, `reducer` with `Dispatch`, and `persisted` signals saved to disk.
+- Forms: `text_input` (selection, clipboard, IME, password mode), `checkbox`, `switch`, `segmented`, `select`, `field`,
+  and `form` validation with built-in and custom `rules`.
+- Overlays and input: `modal`, `toast`, and component-scoped keyboard `shortcut`s.
 - `animation`: `Spring`, `Tween`, easing functions, `FrameClock`.
-- `paint::FrameImages`: paint CPU-rendered pixels; reuses images whose key is unchanged and frees stale GPU textures (`drop_image`) automatically. `PixelBuffer`, `paint::key`, `FloatKey`.
-- `App::app_id(...)`: Wayland `app_id` / X11 `WM_CLASS`, so Linux launchers match the window to its `.desktop` entry.
-- Examples: `counter`, `showcase`. Headless GPUI integration tests.
+- `paint::FrameImages`: paint CPU-rendered pixels; reuses images whose key is unchanged and frees stale GPU textures automatically.
+- `testing`: mount components in headless GPUI windows and drive them with `click`, `type_text` and `press`.
+- Debug builds warn when a component writes a signal it read in the same render.
+- Examples live in [ripplet-examples](https://github.com/irah02/ripplet-examples).

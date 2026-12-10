@@ -6,6 +6,17 @@
 //! tests by its id (`debug_selector`); dropdown items as `<id>-item-<n>` and
 //! segmented options as `<id>-opt-<n>`.
 //!
+//! Every control works from the keyboard and reports its role and state to
+//! screen readers:
+//!
+//! | Control | Keys |
+//! |---|---|
+//! | `checkbox`, `switch` | Tab to reach, Space or Enter to toggle |
+//! | `segmented` | One Tab stop; arrows move the selection, Home and End jump to the ends |
+//! | `select` | Arrows step the value while closed; Space or Enter opens, arrows move, Space or Enter picks, Escape closes |
+//!
+//! A `switch` has no visible label; give it one for screen readers with
+//! `.aria_label("…")`.
 //!
 //! ```ignore
 //! let agree = signal(false);
@@ -16,12 +27,14 @@
 //! ```
 
 use gpui::{
-    AnyElement, App, Div, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, anchored, deferred, div, px,
+    AnyElement, App, ClickEvent, Div, ElementId, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Toggled, Window,
+    anchored, deferred, div, px,
 };
 use ripplet_reactive::{Signal, signal};
 
 use crate::component::Component;
+use crate::focus::focus_ring;
 use crate::shortcut::shortcut_when;
 use crate::ui::use_theme;
 
@@ -35,9 +48,17 @@ pub fn checkbox(
     let on = checked.get();
     let id = id.into();
     let selector = id.to_string();
+    let label = label.into();
     div()
         .id(id)
         .debug_selector(move || selector.clone())
+        .focusable()
+        .tab_stop(true)
+        .role(Role::CheckBox)
+        .aria_label(label.clone())
+        .aria_toggled(toggled(on))
+        .focus_visible(move |s| focus_ring(s, &t))
+        .rounded_sm()
         .flex()
         .items_center()
         .gap_2()
@@ -58,7 +79,11 @@ pub fn checkbox(
                 .font_weight(FontWeight::BOLD)
                 .when_some_child(on.then_some("✓")),
         )
-        .child(label.into())
+        .child(label)
+}
+
+fn toggled(on: bool) -> Toggled {
+    if on { Toggled::True } else { Toggled::False }
 }
 
 /// An on/off toggle switch.
@@ -70,6 +95,11 @@ pub fn switch(id: impl Into<ElementId>, on: Signal<bool>) -> Stateful<Div> {
     div()
         .id(id)
         .debug_selector(move || selector.clone())
+        .focusable()
+        .tab_stop(true)
+        .role(Role::Switch)
+        .aria_toggled(toggled(value))
+        .focus_visible(move |s| focus_ring(s, &t))
         .w(px(38.))
         .h(px(22.))
         .p(px(2.))
@@ -82,7 +112,10 @@ pub fn switch(id: impl Into<ElementId>, on: Signal<bool>) -> Stateful<Div> {
         .child(div().size(px(18.)).rounded_full().bg(gpui::white()))
 }
 
-/// A row of mutually exclusive options (a radio group as buttons).
+/// A row of mutually exclusive options (a radio group drawn as buttons).
+///
+/// It is one Tab stop: the arrow keys move the selection, Home and End jump
+/// to the first and last option.
 pub fn segmented<T: Clone + PartialEq + 'static>(
     id: impl Into<ElementId>,
     value: Signal<T>,
@@ -91,8 +124,25 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
     let t = use_theme();
     let current = value.get();
     let id = id.into();
+    let options: Vec<(T, SharedString)> = options.into_iter().map(|(v, l)| (v, l.into())).collect();
+    let values: Vec<T> = options.iter().map(|(v, _)| v.clone()).collect();
+    let count = options.len();
+    let selector = id.to_string();
     div()
         .id(id.clone())
+        .debug_selector(move || selector.clone())
+        .focusable()
+        .tab_stop(true)
+        .role(Role::RadioGroup)
+        .focus_visible(move |s| focus_ring(s, &t))
+        .on_key_down(move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
+            let at = values.iter().position(|v| *v == value.get_untracked());
+            if let Some(next) = arrow_target(&event.keystroke.key, at, values.len(), false) {
+                value.set(values[next].clone());
+                window.prevent_default();
+                cx.stop_propagation();
+            }
+        })
         .flex()
         .p(px(2.))
         .gap(px(2.))
@@ -106,6 +156,11 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
             div()
                 .id(ElementId::NamedChild(id.clone().into(), format!("opt-{i}").into()))
                 .debug_selector(move || selector.clone())
+                .role(Role::RadioButton)
+                .aria_label(label.clone())
+                .aria_toggled(toggled(selected))
+                .aria_position_in_set(i + 1)
+                .aria_size_of_set(count)
                 .px_3()
                 .py_1()
                 .rounded_sm()
@@ -114,12 +169,36 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
                 .when_flag(selected, |d| d.bg(t.accent).text_color(t.accent_text))
                 .when_flag(!selected, |d| d.hover(move |s| s.bg(t.border)))
                 .on_click(move |_, _, _| value.set(option.clone()))
-                .child(label.into())
+                .child(label)
         }))
 }
 
-/// A dropdown. The popup floats above everything and closes on pick or
-/// outside click.
+/// The index an arrow, Home or End key moves to, if the key is one of
+/// them. `vertical` lists use only up and down.
+fn arrow_target(key: &str, at: Option<usize>, len: usize, vertical: bool) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    let last = len - 1;
+    match (key, at) {
+        ("home", _) => Some(0),
+        ("end", _) => Some(last),
+        ("down", None) | ("right", None) if !vertical || key == "down" => Some(0),
+        ("up", None) | ("left", None) if !vertical || key == "up" => Some(last),
+        ("down", Some(i)) => Some((i + 1).min(last)),
+        ("up", Some(i)) => Some(i.saturating_sub(1)),
+        ("right", Some(i)) if !vertical => Some((i + 1).min(last)),
+        ("left", Some(i)) if !vertical => Some(i.saturating_sub(1)),
+        _ => None,
+    }
+}
+
+/// A dropdown. The popup floats above everything and closes on pick,
+/// outside click or Escape.
+///
+/// From the keyboard: while closed, the arrows (and Home and End) step the
+/// value; Space or Enter opens it. While open, the arrows move the
+/// highlight, Space or Enter picks it, Escape closes without picking.
 #[track_caller]
 pub fn select<T: Clone + PartialEq + 'static>(
     id: impl Into<ElementId>,
@@ -131,13 +210,27 @@ pub fn select<T: Clone + PartialEq + 'static>(
     // Options are props: a parent re-render with a new list updates the dropdown.
     Component::with_props(std::panic::Location::caller(), options, move |options, _, _| {
         let open = signal(false);
+        // The option the keyboard (or pointer) is on while the list is open.
+        let highlight = signal(0usize);
+        let current_index =
+            move || options.with_untracked(|o| o.iter().position(|(v, _)| *v == value.get_untracked()));
+        let pick = move |i: usize| {
+            if let Some(v) = options.with_untracked(|o| o.get(i).map(|(v, _)| v.clone())) {
+                value.set(v);
+            }
+            open.set(false);
+        };
         shortcut_when("escape", move || open.get(), move |_, _| open.set(false));
+
         move |_: &mut Window, _: &mut App| {
             let t = use_theme();
             let options = options.get();
             let current = value.get();
+            let is_open = open.get();
+            let lit = highlight.get();
             let label =
                 options.iter().find(|(v, _)| *v == current).map(|(_, l)| l.clone()).unwrap_or_default();
+            let len = options.len();
             let mut root = div().relative().child(
                 div()
                     .id(id.clone())
@@ -145,6 +238,12 @@ pub fn select<T: Clone + PartialEq + 'static>(
                         let selector = id.to_string();
                         move || selector.clone()
                     })
+                    .focusable()
+                    .tab_stop(true)
+                    .role(Role::ComboBox)
+                    .aria_expanded(is_open)
+                    .aria_value(label.clone())
+                    .focus_visible(move |s| focus_ring(s, &t))
                     .flex()
                     .items_center()
                     .justify_between()
@@ -158,29 +257,72 @@ pub fn select<T: Clone + PartialEq + 'static>(
                     .bg(t.surface)
                     .text_sm()
                     .cursor_pointer()
-                    .on_click(move |_, _, _| open.update(|o| *o = !*o))
+                    .on_click(move |event: &ClickEvent, _, _| {
+                        if !open.get_untracked() {
+                            highlight.set(current_index().unwrap_or(0));
+                            open.set(true);
+                        } else if event.is_keyboard() {
+                            pick(highlight.get_untracked());
+                        } else {
+                            open.set(false);
+                        }
+                    })
+                    .on_key_down(move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
+                        let key = event.keystroke.key.as_str();
+                        let handled = if open.get_untracked() {
+                            match arrow_target(key, Some(highlight.get_untracked()), len, true) {
+                                Some(i) => {
+                                    highlight.set(i);
+                                    true
+                                }
+                                None => false,
+                            }
+                        } else if event.keystroke.modifiers.alt && key == "down" {
+                            highlight.set(current_index().unwrap_or(0));
+                            open.set(true);
+                            true
+                        } else {
+                            match arrow_target(key, current_index(), len, false) {
+                                Some(i) => {
+                                    pick(i);
+                                    true
+                                }
+                                None => false,
+                            }
+                        };
+                        if handled {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    })
                     .child(label)
-                    .child(div().text_color(t.muted).child(if open.get() { "▴" } else { "▾" })),
+                    .child(div().text_color(t.muted).child(if is_open { "▴" } else { "▾" })),
             );
-            if open.get() {
+            if is_open {
                 let items = options.iter().enumerate().map(|(i, (option, label))| {
-                    let option = option.clone();
-                    let selected = option == current;
+                    let selected = *option == current;
                     let selector = format!("{id}-item-{i}");
                     div()
                         .id(ElementId::NamedChild(id.clone().into(), format!("item-{i}").into()))
                         .debug_selector(move || selector.clone())
+                        .role(Role::ListBoxOption)
+                        .aria_label(label.clone())
+                        .aria_selected(selected)
+                        .aria_position_in_set(i + 1)
+                        .aria_size_of_set(len)
                         .px_3()
                         .py_1p5()
                         .rounded_sm()
                         .text_sm()
                         .cursor_pointer()
                         .when_flag(selected, |d| d.text_color(t.accent))
-                        .hover(move |s| s.bg(t.border))
-                        .on_click(move |_, _, _| {
-                            value.set(option.clone());
-                            open.set(false);
+                        .when_flag(i == lit, |d| d.bg(t.border))
+                        .on_hover(move |hovered, _, _| {
+                            if *hovered {
+                                highlight.set(i);
+                            }
                         })
+                        .on_click(move |_, _, _| pick(i))
                         .child(label.clone())
                         .into_any_element()
                 });
@@ -188,6 +330,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
                     anchored().child(
                         div()
                             .id(ElementId::NamedChild(id.clone().into(), "popup".into()))
+                            .role(Role::ListBox)
                             .occlude()
                             .mt_1()
                             .min_w(px(160.))

@@ -332,9 +332,14 @@ impl Router {
 pub fn link(href: impl Into<String>) -> gpui::Stateful<gpui::Div> {
     let href = href.into();
     let nav = use_navigator();
+    let theme = crate::ui::use_theme();
     let site = ElementId::CodeLocation(*Location::caller());
     div()
         .id(ElementId::NamedChild(std::sync::Arc::new(site), format!("ripplet-link:{href}").into()))
+        .focusable()
+        .tab_stop(true)
+        .role(gpui::Role::Link)
+        .focus_visible(move |s| crate::focus::focus_ring(s, &theme))
         .cursor_pointer()
         .on_click(move |_, _, _| nav.push(href.clone()))
 }

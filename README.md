@@ -72,7 +72,8 @@ Signals are `Copy`, so they move straight into handlers, effects, async tasks an
 | Forms | React Hook Form | `text_input`, `checkbox`, `switch`, `segmented`, `select`, `form` + `rules` |
 | Async | `createResource`, React Query | `resource` with cancellation and stale-while-revalidate |
 | Routing | Next.js, React Router | `Router`, `:params`, `*rest`, layouts, `link`, `use_navigator` |
-| Overlays | | `modal`, `toast::success(..)` |
+| Overlays | | `modal` (with focus trap), `toast::success(..)` |
+| Accessibility | | Tab order, keyboard-operable controls, AccessKit roles and states, focus rings |
 | Shortcuts | | `shortcut("mod-k", ..)`, scoped to the component |
 | Persistence | `localStorage` | `persisted("key", default)` |
 | Fonts | `next/font` | `App::font(include_bytes!(..))` |
@@ -143,7 +144,7 @@ let view = cx.new(|cx| ripplet::Mounted::from_component(settings_page(), window,
 
 ## Roadmap
 
-- [ ] Keyboard focus and screen-reader support for the controls
+- [x] Keyboard focus and screen-reader support for the controls
 - [ ] Error boundaries and coordinated loading (`Suspense` across resources)
 - [ ] Multi-line text area, undo, long-line scrolling in `text_input`
 - [ ] Field-level stores (`#[derive(Store)]`)

@@ -41,7 +41,9 @@ virtual_list("people", people, |index, person: &Person| {
 .h_full()
 ```
 
-Rows must share one height (GPUI measures the first). The list re-renders when
+Rows must share one height (GPUI measures the first). Rows see the list's
+context and may contain components; a row's identity is its index, so state
+that should follow an item belongs in the item or a store. The list re-renders when
 the signal or memo changes; each row spans the list's width. The
 [big list example](https://github.com/irah02/ripplet-examples) filters
 100,000 rows as you type.

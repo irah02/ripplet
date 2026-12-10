@@ -21,6 +21,7 @@
 - [Async data](async.md)
 - [Routing](routing.md)
 - [Shortcuts, dialogs and toasts](shortcuts-and-overlays.md)
+- [Keyboard and accessibility](accessibility.md)
 - [Persisted state](persistence.md)
 - [Fonts, theming and the app shell](app-shell.md)
 - [Animation and custom pixels](animation-and-painting.md)

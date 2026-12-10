@@ -359,3 +359,99 @@ fn refetch_keeps_showing_old_data_while_refreshing(cx: &mut TestAppContext) {
     assert_eq!(data.state(), AsyncState::Ready(2));
     assert!(!data.refreshing());
 }
+
+#[derive(Clone)]
+struct Tag(&'static str);
+
+/// A row component with its own state that reads context, as a real row would.
+fn counter_row(name: String) -> Component {
+    component(move || {
+        let tag = expect_context::<Tag>();
+        let n = signal(0);
+        move |_, _| {
+            let shown = sel(format!("{name}-{}-{}", tag.0, n.get()));
+            let inc = sel(format!("{name}-inc"));
+            div().h(px(24.)).debug_selector(move || shown.into()).child(
+                div()
+                    .id(inc)
+                    .debug_selector(move || inc.into())
+                    .child("+")
+                    .on_click(move |_, _, _| n.update(|n| *n += 1)),
+            )
+        }
+    })
+}
+
+#[gpui::test]
+fn virtual_list_rows_get_their_own_components_and_see_context(cx: &mut TestAppContext) {
+    let cx = mount(cx, || {
+        component(|| {
+            provide_context(Tag("ctx"));
+            let rows = signal(vec![0u32, 1, 2]);
+            move |_, _| {
+                div()
+                    .size_full()
+                    .child(virtual_list("rows", rows, |i, _| counter_row(format!("v{i}"))).h(px(200.)))
+            }
+        })
+    });
+    assert!(exists(cx, "v0-ctx-0") && exists(cx, "v1-ctx-0") && exists(cx, "v2-ctx-0"));
+    click(cx, "v1-inc");
+    assert!(exists(cx, "v1-ctx-1"), "the clicked row counts");
+    assert!(exists(cx, "v0-ctx-0") && exists(cx, "v2-ctx-0"), "other rows keep their own state");
+}
+
+#[gpui::test]
+fn two_for_each_lists_with_the_same_keys_keep_separate_rows(cx: &mut TestAppContext) {
+    let cx = mount(cx, || {
+        component(|| {
+            provide_context(Tag("ctx"));
+            let a = for_each(
+                || vec![1u32, 2],
+                |k| *k,
+                |k: Memo<u32>| counter_row(format!("a{}", k.get_untracked())),
+            );
+            let b = for_each(
+                || vec![1u32, 2],
+                |k| *k,
+                |k: Memo<u32>| counter_row(format!("b{}", k.get_untracked())),
+            );
+            move |_, _| div().size_full().children(a.render()).children(b.render())
+        })
+    });
+    assert!(exists(cx, "a1-ctx-0") && exists(cx, "b1-ctx-0"), "both lists render their own rows");
+    click(cx, "a1-inc");
+    assert!(exists(cx, "a1-ctx-1") && exists(cx, "b1-ctx-0"));
+}
+
+#[gpui::test]
+fn resource_refetches_on_source_only(cx: &mut TestAppContext) {
+    let fetches: Rc<Cell<u32>> = Rc::default();
+    let handle: Rc<Cell<Option<(Signal<u32>, Signal<u32>)>>> = Rc::default();
+    let (fetches2, handle2) = (fetches.clone(), handle.clone());
+    let cx = mount(cx, move || {
+        component(move || {
+            let id = signal(1u32);
+            let other = signal(0u32);
+            handle2.set(Some((id, other)));
+            let fetches = fetches2.clone();
+            let data = resource(
+                move || id.get(),
+                move |id| {
+                    fetches.set(fetches.get() + 1);
+                    let extra = other.get(); // read while building the future
+                    async move { Ok::<_, String>(id + extra) }
+                },
+            );
+            move |_, _| div().child(data.view(|| div().child("…"), |v| div().child(v.to_string())))
+        })
+    });
+    let (id, other) = handle.get().unwrap();
+    assert_eq!(fetches.get(), 1);
+    other.set(5);
+    ripplet::testing::settle(cx);
+    assert_eq!(fetches.get(), 1, "a signal read by the fetcher isn't a dependency");
+    id.set(2);
+    ripplet::testing::settle(cx);
+    assert_eq!(fetches.get(), 2, "a change of source refetches");
+}
