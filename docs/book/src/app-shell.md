@@ -31,3 +31,22 @@ provide_context(Theme { accent: rgb(0x1f6feb).into(), ..Theme::light() });
 The helpers return plain GPUI elements, so keep chaining style methods to
 adjust them, or skip them and style everything yourself; nothing in Ripplet
 depends on them.
+
+## Default font
+
+`App::font_family("Inter")` sets the font every text inherits. Without it,
+macOS and Windows use the system UI font; on Linux, where GPUI's system font
+often doesn't resolve, Ripplet picks the first installed of Inter, Noto Sans,
+Cantarell, Ubuntu, DejaVu Sans, Liberation Sans, Roboto and Open Sans.
+
+## Where to keep files
+
+`ripplet::app_data_dir()` returns the app's per-user data folder, creating
+it if needed: `~/.local/share/<app id>` on Linux,
+`~/Library/Application Support/<app id>` on macOS and `%APPDATA%\<app id>` on
+Windows. `persisted` state lives there too, in `state.json`. Keep
+databases, caches and downloads next to it:
+
+```rust
+let db = ripplet::app_data_dir().expect("no home folder").join("app.db");
+```

@@ -57,7 +57,7 @@ mod shortcut;
 mod store;
 pub mod ui;
 
-pub use app::App;
+pub use app::{App, app_data_dir, data_dir_for};
 pub use bridge::{Sender, channel, listen};
 #[cfg(feature = "tokio")]
 pub use bridge::{set_tokio_handle, spawn_tokio, tokio_handle};

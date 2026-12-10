@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `app_data_dir()`: the running app's per-user data folder (named after its app id or title), for databases and caches; `data_dir_for(app)` for any app name.
+- `App::font_family(..)`: the window's default font family.
 - `SignalMap` / `signal_map()`: a reactive map where each key is its own signal. Reading a key tracks that key only; reading `keys()`/`len()` tracks inserts and removals only. Removed entries are freed.
 - `channel(handler) -> Sender<T>` and `listen(stream, handler)`: deliver data from other threads and async runtimes to the UI thread, batching bursts into one update and closing when the owning component unmounts.
 - `tokio` feature: `spawn_tokio(future)` runs a future on a tokio runtime and lets UI code await it; `set_tokio_handle` / `tokio_handle` to share a runtime.
@@ -29,6 +31,7 @@ All notable changes to this project are documented here. The format follows
 - `Theme` has a new `focus` colour.
 
 ### Fixed
+- On Linux, apps no longer log `.SystemUIFont` warnings: the default font is the first installed of a few common UI families (Inter, Noto Sans, Cantarell, Ubuntu, DejaVu Sans…).
 - `virtual_list` rows see the list's context, and components in different rows no longer share one instance.
 - Two `for_each` lists with overlapping keys no longer share row state.
 - `resource` refetches only when `source` changes, not when a signal its fetcher reads changes.

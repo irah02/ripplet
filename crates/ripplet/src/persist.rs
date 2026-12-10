@@ -44,19 +44,10 @@ pub fn set_location(path: impl Into<PathBuf>) {
     });
 }
 
-/// The default state file for an app name, per platform conventions.
+/// The default state file for an app name: `state.json` in its
+/// [`crate::data_dir_for`] folder.
 pub fn default_location(app: &str) -> Option<PathBuf> {
-    let app: String =
-        app.chars().map(|c| if c.is_alphanumeric() || "._-".contains(c) { c } else { '-' }).collect();
-    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let base = if cfg!(target_os = "windows") {
-        env("APPDATA")
-    } else if cfg!(target_os = "macos") {
-        env("HOME").map(|h| h.join("Library/Application Support"))
-    } else {
-        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))
-    }?;
-    Some(base.join(app).join("state.json"))
+    Some(crate::app::data_dir_for(app)?.join("state.json"))
 }
 
 pub(crate) fn set_default_location(app: &str) {

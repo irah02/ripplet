@@ -22,6 +22,7 @@ pub struct App {
     quit_on_close: bool,
     app_id: Option<String>,
     fonts: Vec<&'static [u8]>,
+    font_family: Option<SharedString>,
 }
 
 impl App {
@@ -34,6 +35,7 @@ impl App {
             quit_on_close: true,
             app_id: None,
             fonts: Vec::new(),
+            font_family: None,
         }
     }
 
@@ -61,6 +63,14 @@ impl App {
         self
     }
 
+    /// The window's default font family, inherited by all text. Defaults to
+    /// the platform UI font; on Linux, the first installed of a few common
+    /// UI families (Inter, Noto Sans, Cantarell, Ubuntu, DejaVu Sans…).
+    pub fn font_family(mut self, family: impl Into<SharedString>) -> Self {
+        self.font_family = Some(family.into());
+        self
+    }
+
     /// The desktop application id (Wayland `app_id` / X11 `WM_CLASS`), for
     /// example `"dev.ripplet.SolarExplorer"`. Linux launchers use it to match the
     /// window to its `.desktop` entry, so the dock shows the right name and icon.
@@ -73,7 +83,8 @@ impl App {
     /// Starts GPUI, installs Ripplet and mounts `root()` in a window. Never
     /// returns on desktop platforms.
     pub fn run(self, root: impl FnOnce() -> Component + 'static) {
-        let App { title, width, height, theme, quit_on_close, app_id, fonts } = self;
+        let App { title, width, height, theme, quit_on_close, app_id, fonts, font_family } = self;
+        set_app_name(app_id.as_deref().unwrap_or(&title));
         #[cfg(feature = "persist")]
         crate::persist::set_default_location(app_id.as_deref().unwrap_or(&title));
         gpui_platform::application().run(move |cx: &mut gpui::App| {
@@ -98,6 +109,7 @@ impl App {
                 })
                 .detach();
             }
+            let font_family = font_family.or_else(|| default_font_family(cx));
             let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -111,7 +123,7 @@ impl App {
                     ripplet_reactive::provide_context(theme);
                     root()
                 });
-                let shell = cx.new(|cx| Shell::new(root, window, cx));
+                let shell = cx.new(|cx| Shell::new(root, font_family, window, cx));
                 // Keep the theme scope alive as long as the window's root view.
                 shell.update(cx, |shell, cx| shell.root.update(cx, |root, _| root.retain(theme_root)));
                 shell
@@ -129,16 +141,23 @@ pub(crate) struct Shell {
     /// Keeps the window's key dispatch path rooted here while nothing else
     /// has focus, so Tab and shortcuts work from the first key press.
     focus: gpui::FocusHandle,
+    font_family: Option<SharedString>,
 }
 
 impl Shell {
-    pub(crate) fn new(root: Component, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> Self {
+    pub(crate) fn new(
+        root: Component,
+        font_family: Option<SharedString>,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> Self {
         let toaster = crate::overlay::toaster();
         let focus = cx.focus_handle();
         let shell = Shell {
             root: cx.new(|cx| Mounted::from_component(root, window, cx)),
             toaster: cx.new(|cx| Mounted::from_component(toaster, window, cx)),
             focus: focus.clone(),
+            font_family,
         };
         // Don't steal focus from an `autofocus` input created above.
         if window.focused(cx).is_none() {
@@ -150,10 +169,71 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        crate::focus::tab_navigation(div().track_focus(&self.focus))
+        let root = div().track_focus(&self.focus);
+        let root = match &self.font_family {
+            Some(family) => root.font_family(family.clone()),
+            None => root,
+        };
+        crate::focus::tab_navigation(root)
             .size_full()
             .relative()
             .child(self.root.clone())
             .child(self.toaster.clone())
     }
+}
+
+/// On Linux GPUI's system UI font often doesn't resolve; pick an installed
+/// UI family instead. Elsewhere, keep the platform font.
+fn default_font_family(cx: &gpui::App) -> Option<SharedString> {
+    if !cfg!(any(target_os = "linux", target_os = "freebsd")) {
+        return None;
+    }
+    const CANDIDATES: &[&str] = &[
+        "Inter",
+        "Noto Sans",
+        "Cantarell",
+        "Ubuntu",
+        "DejaVu Sans",
+        "Liberation Sans",
+        "Roboto",
+        "Open Sans",
+    ];
+    let installed = cx.text_system().all_font_names();
+    CANDIDATES.iter().find(|c| installed.iter().any(|f| f == *c)).map(|c| SharedString::from(*c))
+}
+
+thread_local! {
+    static APP_NAME: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+fn set_app_name(name: &str) {
+    APP_NAME.with(|n| *n.borrow_mut() = Some(name.to_string()));
+}
+
+/// The per-user data folder for `app` (an app id or name), per platform
+/// conventions: `$XDG_DATA_HOME/<app>` (`~/.local/share/<app>`) on Linux,
+/// `~/Library/Application Support/<app>` on macOS, `%APPDATA%\<app>` on Windows.
+pub fn data_dir_for(app: &str) -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let app: String =
+        app.chars().map(|c| if c.is_alphanumeric() || "._-".contains(c) { c } else { '-' }).collect();
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let base = if cfg!(target_os = "windows") {
+        env("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))
+    }?;
+    Some(base.join(app))
+}
+
+/// The running app's data folder (see [`data_dir_for`]), named after its
+/// [`App::app_id`] or title, created if missing. Put databases, caches and
+/// downloads here. `None` before [`App::run`] or if no home folder is known.
+pub fn app_data_dir() -> Option<std::path::PathBuf> {
+    let name = APP_NAME.with(|n| n.borrow().clone())?;
+    let dir = data_dir_for(&name)?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
 }

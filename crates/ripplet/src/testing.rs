@@ -31,7 +31,7 @@ pub fn mount_app(
     root: impl FnOnce() -> Component + 'static,
 ) -> &mut VisualTestContext {
     cx.update(crate::init);
-    let (_view, vcx) = cx.add_window_view(move |window, cx| crate::app::Shell::new(root(), window, cx));
+    let (_view, vcx) = cx.add_window_view(move |window, cx| crate::app::Shell::new(root(), None, window, cx));
     vcx.run_until_parked();
     vcx
 }
