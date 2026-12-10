@@ -53,3 +53,25 @@ ui::button("clear", "Clear done", Variant::Ghost)
 ```
 
 `Dispatch` is `Copy`, so it drops into any handler.
+
+## Collections keyed by id: `signal_map`
+
+A `Signal<HashMap<K, V>>` notifies every reader when any value changes. For
+state keyed by id (messages per chat, documents by path, users by id), use a
+`SignalMap`: each key is its own signal.
+
+```rust
+let unread = signal_map::<ChatId, u32>();
+
+unread.insert(chat, 0);
+unread.update(&chat, |n| *n += 1);   // re-renders only readers of `chat`
+unread.upsert(other, || 0, |n| *n += 1);
+unread.remove(&chat);                 // frees the entry's signal
+
+// In render:
+let n = unread.get(&chat);            // tracks `chat` only
+let ids = unread.keys();              // tracks inserts and removals only
+```
+
+Pass `unread.signal(&chat)` to a row component and the row reads and writes
+its own entry directly. Keys keep insertion order.

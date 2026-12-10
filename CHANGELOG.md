@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `SignalMap` / `signal_map()`: a reactive map where each key is its own signal. Reading a key tracks that key only; reading `keys()`/`len()` tracks inserts and removals only. Removed entries are freed.
 - `channel(handler) -> Sender<T>` and `listen(stream, handler)`: deliver data from other threads and async runtimes to the UI thread, batching bursts into one update and closing when the owning component unmounts.
 - `tokio` feature: `spawn_tokio(future)` runs a future on a tokio runtime and lets UI code await it; `set_tokio_handle` / `tokio_handle` to share a runtime.
 - `text_area`: multi-line, wrapping text field that grows from `min` to `max` rows (`rows(min, max)`) and then scrolls. Enter inserts a newline and Ctrl/⌘+Enter submits, or `submit_on_enter()` for chat composers (Shift+Enter for a newline).

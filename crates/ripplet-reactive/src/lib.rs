@@ -15,6 +15,7 @@
 //! Everything is single-threaded (one runtime per thread), which matches
 //! GPUI, where all UI state lives on the main thread.
 
+pub mod collections;
 mod runtime;
 
 use std::any::{Any, TypeId};
@@ -23,6 +24,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::rc::Rc;
 
+pub use collections::{SignalMap, signal_map};
 pub use runtime::NodeId;
 #[cfg(debug_assertions)]
 pub use runtime::take_warnings;

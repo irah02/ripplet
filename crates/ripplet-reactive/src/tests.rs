@@ -219,3 +219,80 @@ fn writing_a_signal_read_in_the_same_render_warns() {
     });
     assert!(take_warnings().is_empty());
 }
+
+// ----- SignalMap ----------------------------------------------------------
+
+#[test]
+fn signal_map_notifies_only_readers_of_the_changed_key() {
+    let (a_runs, bump_a) = counter();
+    let (b_runs, bump_b) = counter();
+    let (keys_runs, bump_keys) = counter();
+    let (_root, map) = Root::new(|| {
+        let map = signal_map::<&'static str, u32>();
+        map.insert("a", 1);
+        map.insert("b", 1);
+        effect(move || {
+            bump_a();
+            map.get(&"a");
+        });
+        effect(move || {
+            bump_b();
+            map.get(&"b");
+        });
+        effect(move || {
+            bump_keys();
+            map.keys();
+        });
+        map
+    });
+    assert_eq!((a_runs.get(), b_runs.get(), keys_runs.get()), (1, 1, 1));
+
+    map.update(&"a", |v| *v += 1);
+    assert_eq!((a_runs.get(), b_runs.get(), keys_runs.get()), (2, 1, 1), "only a's reader");
+    assert_eq!(map.get_untracked(&"a"), Some(2));
+
+    map.insert("b", 5);
+    assert_eq!((a_runs.get(), b_runs.get(), keys_runs.get()), (2, 2, 1), "replacing b: only b's reader");
+
+    map.insert("c", 1);
+    assert_eq!(keys_runs.get(), 2, "a new key notifies key readers");
+    assert_eq!(map.keys(), vec!["a", "b", "c"], "insertion order");
+}
+
+#[test]
+fn signal_map_readers_see_inserts_and_removals_of_their_key() {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let s = seen.clone();
+    let (_root, map) = Root::new(|| {
+        let map = signal_map::<u32, String>();
+        effect(move || s.borrow_mut().push(map.get(&7)));
+        map
+    });
+    map.insert(7, "seven".into());
+    map.update(&7, |v| v.push('!'));
+    map.remove(&7);
+    map.upsert(7, || "new".into(), |v| v.push('?'));
+    assert_eq!(
+        *seen.borrow(),
+        vec![None, Some("seven".into()), Some("seven!".into()), None, Some("new?".into())]
+    );
+    assert!(!map.remove(&8));
+    assert_eq!(map.len(), 1);
+}
+
+#[test]
+fn signal_map_disposes_removed_entries() {
+    let (_root, map) = Root::new(signal_map::<u32, u32>);
+    map.insert(1, 1);
+    let entry = untrack(|| map.signal(&1)).unwrap();
+    assert!(entry.is_alive());
+    map.remove(&1);
+    assert!(!entry.is_alive(), "the entry's signal is freed");
+
+    map.insert(2, 2);
+    map.insert(3, 3);
+    map.retain(|k, _| *k == 3);
+    assert_eq!(map.keys(), vec![3]);
+    map.clear();
+    assert!(map.is_empty());
+}

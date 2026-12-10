@@ -81,8 +81,9 @@ pub use store::{Dispatch, Store, reducer, store};
 pub use gpui;
 pub use ripplet_reactive as reactive;
 pub use ripplet_reactive::{
-    Effect, Memo, Prop, ReadSignal, Root, Signal, WriteSignal, batch, create_signal, derived, effect,
-    expect_context, memo, on_cleanup, provide_context, signal, untrack, use_context, watch,
+    Effect, Memo, Prop, ReadSignal, Root, Signal, SignalMap, WriteSignal, batch, create_signal, derived,
+    effect, expect_context, memo, on_cleanup, provide_context, signal, signal_map, untrack, use_context,
+    watch,
 };
 
 /// Everything you usually need: Ripplet plus GPUI's element and styling traits.
@@ -98,7 +99,9 @@ pub mod prelude {
         memo, on_cleanup, provide_context, resource, signal, sleep, spawn_background, spawn_local, text_area,
         text_input, untrack, use_context, use_navigator, watch,
     };
-    pub use crate::{Dispatch, Feed, ForEach, Store, feed, for_each, reducer, store, virtual_list};
+    pub use crate::{
+        Dispatch, Feed, ForEach, SignalMap, Store, feed, for_each, reducer, signal_map, store, virtual_list,
+    };
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
     pub use crate::{Sender, channel, listen};
     pub use crate::{modal, shortcut, shortcut_when, toast};
