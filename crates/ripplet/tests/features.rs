@@ -427,7 +427,7 @@ fn two_for_each_lists_with_the_same_keys_keep_separate_rows(cx: &mut TestAppCont
 #[gpui::test]
 fn resource_refetches_on_source_only(cx: &mut TestAppContext) {
     let fetches: Rc<Cell<u32>> = Rc::default();
-    let handle: Rc<Cell<Option<(Signal<u32>, Signal<u32>)>>> = Rc::default();
+    let handle: Rc<Cell<Option<SignalPair>>> = Rc::default();
     let (fetches2, handle2) = (fetches.clone(), handle.clone());
     let cx = mount(cx, move || {
         component(move || {
@@ -455,3 +455,5 @@ fn resource_refetches_on_source_only(cx: &mut TestAppContext) {
     ripplet::testing::settle(cx);
     assert_eq!(fetches.get(), 2, "a change of source refetches");
 }
+
+type SignalPair = (Signal<u32>, Signal<u32>);

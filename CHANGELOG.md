@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `feed`: a virtualized list whose rows may have any height, for chat logs and timelines. Keyed diffing re-measures only changed rows; `align_bottom`, `follow_tail`, `on_reach_start` for loading older pages, and `scroll_to_key`/`reveal_key`/`scroll_to_end`.
 - Keyboard access and screen-reader support for every control:
   - Tab and Shift-Tab move focus through the window (`focus::FocusNext`, `focus::FocusPrev`; `focus::tab_navigation` when embedding).
   - Buttons, links, checkbox, switch and text input are Tab stops that report their role and state through AccessKit.

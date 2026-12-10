@@ -40,6 +40,7 @@ pub mod animation;
 pub(crate) mod app;
 mod component;
 pub mod controls;
+mod feed;
 pub mod focus;
 pub mod form;
 mod input;
@@ -58,6 +59,7 @@ pub mod ui;
 pub use app::App;
 pub use component::{Component, Mounted, component, component_props, component_with};
 pub use controls::{checkbox, field, segmented, select, switch};
+pub use feed::{Feed, feed};
 pub use form::{Field, Form, form, rules};
 pub use input::{TextInput, text_input};
 pub use list::{ForEach, ListSource, for_each, virtual_list};
@@ -90,7 +92,7 @@ pub mod prelude {
         on_cleanup, provide_context, resource, signal, sleep, spawn_background, spawn_local, text_input,
         untrack, use_context, use_navigator, watch,
     };
-    pub use crate::{Dispatch, ForEach, Store, for_each, reducer, store, virtual_list};
+    pub use crate::{Dispatch, Feed, ForEach, Store, feed, for_each, reducer, store, virtual_list};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
     pub use crate::{modal, shortcut, shortcut_when, toast};
     pub use gpui::prelude::*;

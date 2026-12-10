@@ -138,7 +138,7 @@ where
     }
 }
 
-fn hash_key(k: &impl Hash) -> u64 {
+pub(crate) fn hash_key(k: &impl Hash) -> u64 {
     let mut h = DefaultHasher::new();
     k.hash(&mut h);
     h.finish()
