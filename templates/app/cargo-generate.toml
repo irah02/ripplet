@@ -1,0 +1,7 @@
+[template]
+cargo_generate_version = ">=0.21"
+
+[placeholders.app_title]
+type = "string"
+prompt = "Window title?"
+default = "My App"

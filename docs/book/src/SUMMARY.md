@@ -31,3 +31,4 @@
 - [Testing](testing.md)
 - [Performance and the cost model](performance.md)
 - [Embedding in an existing GPUI app](embedding.md)
+- [Packaging and shipping](packaging.md)

@@ -6,7 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- `ui::button` exposes its id as a test selector, like the other controls.
+
 ### Added
+- A `cargo generate` app template (`templates/app`) and a packaging chapter in the book.
 - Devtools: `App::devtools(true)` or `RIPPLET_DEVTOOLS=1`, then Ctrl+Shift+D shows live reactive-node counts and per-component render stats. `ripplet::devtools::snapshot()` for tests; `reactive::node_stats()`.
 - `notify(Notification)`: system notifications with a tag, body, click handler and action buttons; no `cx` needed. `dismiss_notification(tag)`.
 - `App::run` sets the platform app identity (id and name), so notifications and taskbars show the app's name.

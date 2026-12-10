@@ -12,9 +12,19 @@
 
 ## A new app
 
+The quickest start is the template, with a menu, a saved counter and a UI
+test already wired up:
+
+```sh
+cargo install cargo-generate
+cargo generate --git https://github.com/irah02/ripplet templates/app
+```
+
+Or by hand:
+
 ```sh
 cargo new hello && cd hello
-cargo add ripplet --git https://github.com/irah02/ripplet
+cargo add ripplet
 ```
 
 GPUI is heavy to compile without optimisation. Add this to `Cargo.toml` so

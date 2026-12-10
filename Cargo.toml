@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/ripplet-reactive", "crates/ripplet"]
+# Copied out by `cargo generate`, not built here.
+exclude = ["templates"]
 
 [workspace.package]
 version = "0.3.0"
