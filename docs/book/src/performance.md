@@ -48,3 +48,24 @@ The core is also checked by a seeded fuzz test (`tests/fuzz.rs`) that
 compares random graphs of signals, memos and effects against a
 from-scratch reference: no stale values, no glitches, no missed or extra
 effect runs, and no leaked nodes after disposal.
+
+## Devtools
+
+Run your app with `RIPPLET_DEVTOOLS=1` (or call `App::devtools(true)`)
+and press Ctrl+Shift+D (Cmd+Shift+D on macOS) to show the devtools panel.
+`RIPPLET_DEVTOOLS=open` starts with it shown. It lists:
+
+- live signals, memos and effects, plus scopes and mounted components.
+  If these keep growing while you use the app, something isn't being
+  disposed;
+- each component by where it was created (`file:line`): live instances,
+  renders since start, and renders in the last second. Busy components
+  turn red.
+
+A component re-renders when something it reads changes, and also when
+GPUI redraws the path above a changed view: if a component next to a
+fast-changing one shows the same render rate, wrap the busy part with
+`.cached(..)` (see above).
+
+`ripplet::devtools::snapshot()` returns the same numbers, so you can
+assert on them in tests (call `ripplet::devtools::enable()` first).

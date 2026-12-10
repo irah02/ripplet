@@ -50,3 +50,46 @@ databases, caches and downloads next to it:
 ```rust
 let db = ripplet::app_data_dir().expect("no home folder").join("app.db");
 ```
+
+## More windows
+
+`open_window(cx, NewWindow::new(title), root)` opens another window from
+any event handler. It gets the app's theme (or `.theme(..)` for its own),
+font, toasts and focus handling, and runs `root()` like the main window.
+
+```rust
+ui::button("prefs", "Settings…", Variant::Ghost).on_click(move |_, _, cx| {
+    open_window(cx, NewWindow::new("Settings").size(480., 360.).min_size(360., 280.), move || settings(state));
+})
+```
+
+A new window doesn't inherit context from the component that opened it:
+capture the state it needs (Ripplet state is `Copy`). Closing the window
+disposes everything it created; a component inside can close its own
+window with `window.remove_window()`. With `quit_on_close` (the default),
+the app quits when the last window closes.
+
+## Application menus
+
+`set_app_menus(cx, menus)` sets the app's menus from `AppMenu`s of the
+same `MenuItem`s as `menu` and `context_menu`. On macOS they become the
+native menu bar. Linux and Windows have no native application menu bar,
+so put `menu_bar()` at the top of your window: it draws the same menus
+there, and nothing on macOS.
+
+```rust
+component_with(move |_, cx| {
+    set_app_menus(cx, vec![
+        AppMenu::new("File", vec![
+            MenuItem::new("New chat", move || state.new_chat()).hint("Ctrl+N"),
+            MenuItem::separator(),
+            MenuItem::with_app("Quit", |_, cx| cx.quit()),
+        ]),
+    ]);
+    move |_, _| div().size_full().flex().flex_col().child(menu_bar()).child(body())
+})
+```
+
+Native menus don't follow signals by themselves: call `set_app_menus`
+again when labels or `disabled` states should change. `hint` text is shown
+in `menu_bar`; it doesn't bind the key (use `shortcut` for that).

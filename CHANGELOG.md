@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
+### Fixed
+- `ui::button` exposes its id as a test selector, like the other controls.
+
+### Added
+- A `cargo generate` app template (`templates/app`) and a packaging chapter in the book.
+- Devtools: `App::devtools(true)` or `RIPPLET_DEVTOOLS=1`, then Ctrl+Shift+D shows live reactive-node counts and per-component render stats. `ripplet::devtools::snapshot()` for tests; `reactive::node_stats()`.
+- `notify(Notification)`: system notifications with a tag, body, click handler and action buttons; no `cx` needed. `dismiss_notification(tag)`.
+- `App::run` sets the platform app identity (id and name), so notifications and taskbars show the app's name.
+- `set_app_menus(cx, Vec<AppMenu>)`: application menus, native on macOS; `menu_bar()` draws them in the window on Linux and Windows.
+- `open_window(cx, NewWindow, root)`: more windows, with the app's theme, font, toasts and focus handling; `NewWindow` sets title, size, minimum size and theme.
+- `MenuItem::with_app(label, |window, cx| ..)` for menu actions that need the window or app (clipboard, windows).
+- `context_menu(..)` returns a `ContextMenu` builder with `.fill()`, `.target_style(..)` and `.key(..)`, so it can wrap absolutely positioned content.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

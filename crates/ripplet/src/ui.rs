@@ -100,8 +100,11 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         Variant::Danger => (clear, t.danger, t.danger.opacity(0.45), t.danger.opacity(0.1)),
     };
     let label = label.into();
+    let id = id.into();
+    let selector = id.to_string();
     div()
-        .id(id.into())
+        .id(id)
+        .debug_selector(move || selector.clone())
         .focusable()
         .tab_stop(true)
         .role(gpui::Role::Button)

@@ -121,6 +121,20 @@ const DISPOSED: &str = "ripplet: accessed a reactive value after its owner was d
 impl Runtime {
     // ----- node storage ---------------------------------------------------
 
+    pub(crate) fn node_stats(&self) -> crate::NodeStats {
+        let mut stats = crate::NodeStats::default();
+        for n in self.nodes.borrow().iter().filter(|n| n.alive) {
+            match n.kind {
+                Kind::Root => stats.scopes += 1,
+                Kind::Signal => stats.signals += 1,
+                Kind::Memo(_) => stats.memos += 1,
+                Kind::Effect(_) => stats.effects += 1,
+                Kind::Observer(_) => stats.renders += 1,
+            }
+        }
+        stats
+    }
+
     pub(crate) fn live_nodes(&self) -> usize {
         self.nodes.borrow().len() - self.free.borrow().len()
     }

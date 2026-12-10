@@ -42,6 +42,7 @@ type UpdateFn = Box<dyn FnOnce(&dyn Any)>;
 #[derive(IntoElement)]
 pub struct Component {
     key: ElementId,
+    location: &'static Location<'static>,
     parent: Option<NodeId>,
     setup: SetupFn,
     cached: Option<StyleRefinement>,
@@ -148,6 +149,7 @@ impl Component {
         });
         Component {
             key: positional_key(location),
+            location,
             parent: current_owner(),
             setup,
             cached: None,
@@ -178,7 +180,7 @@ impl Component {
 
 impl RenderOnce for Component {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Component { key, parent, setup, cached, update } = self;
+        let Component { key, location, parent, setup, cached, update } = self;
         let entity = window.with_global_id(key, |global_id, window| {
             window.with_element_state::<MountedSlot, _>(global_id, |existing, window| {
                 let slot = match existing {
@@ -191,7 +193,7 @@ impl RenderOnce for Component {
                         slot
                     }
                     None => {
-                        let entity = cx.new(|cx| Mounted::new(parent, setup, window, cx));
+                        let entity = cx.new(|cx| Mounted::new(location, parent, setup, window, cx));
                         let guard = entity.read(cx)._root.dispose_guard();
                         MountedSlot { entity, _guard: guard }
                     }
@@ -219,6 +221,8 @@ struct MountedSlot {
 /// that tracks what `render` reads, and the render closure itself.
 pub struct Mounted {
     render: RenderFn,
+    /// Where the component was created, for devtools.
+    location: &'static Location<'static>,
     /// The nearest error boundary, which catches panics in setup and render.
     boundary: Option<crate::boundary::Boundary>,
     /// The instance's props signal (`Signal<P>`), for [`component_props`].
@@ -231,6 +235,7 @@ pub struct Mounted {
 
 impl Mounted {
     pub(crate) fn new(
+        location: &'static Location<'static>,
         parent: Option<NodeId>,
         setup: SetupFn,
         window: &mut Window,
@@ -238,6 +243,10 @@ impl Mounted {
     ) -> Self {
         let entity_id = cx.entity_id();
         let (root, (boundary, render)) = Root::with_parent(parent, || {
+            // Counted when the scope is disposed: that's the unmount, even
+            // when GPUI drops the view itself later.
+            crate::devtools::mounted(location);
+            ripplet_reactive::on_cleanup(move || crate::devtools::unmounted(location));
             let boundary = crate::boundary::Boundary::current();
             let render = crate::boundary::catch(boundary, || setup(window, cx));
             (boundary, render)
@@ -247,13 +256,13 @@ impl Mounted {
             render.unwrap_or_else(|| Box::new(|_: &mut Window, _: &mut App| gpui::Empty.into_any_element()));
         let props = PENDING_PROPS.with(|p| p.borrow_mut().take());
         let observer = root.run(|| Observer::new(move || scheduler::invalidate(entity_id)));
-        Mounted { render, boundary, props, observer, retained: Vec::new(), _root: root }
+        Mounted { render, location, boundary, props, observer, retained: Vec::new(), _root: root }
     }
 
     /// Mounts a component as a standalone GPUI view, e.g. as a window root
     /// or inside an existing GPUI app: `cx.new(|cx| Mounted::from_component(c, window, cx))`.
     pub fn from_component(component: Component, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::new(component.parent, component.setup, window, cx)
+        Self::new(component.location, component.parent, component.setup, window, cx)
     }
 
     /// Keeps an extra reactive scope alive as long as this view.
@@ -264,6 +273,7 @@ impl Mounted {
 
 impl Render for Mounted {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::devtools::rendered(self.location);
         let render = &mut self.render;
         let boundary = self.boundary;
         PositionalKeys::scope(|| {

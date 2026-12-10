@@ -23,6 +23,7 @@ pub struct App {
     app_id: Option<String>,
     fonts: Vec<&'static [u8]>,
     font_family: Option<SharedString>,
+    devtools: bool,
 }
 
 impl App {
@@ -36,7 +37,16 @@ impl App {
             app_id: None,
             fonts: Vec::new(),
             font_family: None,
+            devtools: std::env::var_os("RIPPLET_DEVTOOLS").is_some_and(|v| v != "0"),
         }
+    }
+
+    /// Enables devtools: Ctrl+Shift+D (Cmd+Shift+D on macOS) toggles a
+    /// panel of reactive-node counts and component render stats. Also on
+    /// when the app runs with `RIPPLET_DEVTOOLS=1`. See [`crate::devtools`].
+    pub fn devtools(mut self, on: bool) -> Self {
+        self.devtools = on;
+        self
     }
 
     pub fn size(mut self, width: f32, height: f32) -> Self {
@@ -83,11 +93,16 @@ impl App {
     /// Starts GPUI, installs Ripplet and mounts `root()` in a window. Never
     /// returns on desktop platforms.
     pub fn run(self, root: impl FnOnce() -> Component + 'static) {
-        let App { title, width, height, theme, quit_on_close, app_id, fonts, font_family } = self;
+        let App { title, width, height, theme, quit_on_close, app_id, fonts, font_family, devtools } = self;
+        if devtools {
+            crate::devtools::enable();
+        }
         set_app_name(app_id.as_deref().unwrap_or(&title));
         #[cfg(feature = "persist")]
         crate::persist::set_default_location(app_id.as_deref().unwrap_or(&title));
         gpui_platform::application().run(move |cx: &mut gpui::App| {
+            // Names the app in notifications (and Windows' taskbar grouping).
+            cx.set_app_identity(app_id.as_deref().unwrap_or(&title), &title);
             crate::init(cx);
             if !fonts.is_empty()
                 && let Err(e) =
@@ -110,34 +125,107 @@ impl App {
                 .detach();
             }
             let font_family = font_family.or_else(|| default_font_family(cx));
-            let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions { title: Some(title), ..Default::default() }),
-                app_id,
-                ..Default::default()
-            };
-            cx.open_window(options, move |window, cx| {
-                // The app-level root provides the theme to every component.
-                let (theme_root, root) = ripplet_reactive::Root::new(|| {
-                    ripplet_reactive::provide_context(theme);
-                    root()
-                });
-                let shell = cx.new(|cx| Shell::new(root, font_family, window, cx));
-                // Keep the theme scope alive as long as the window's root view.
-                shell.update(cx, |shell, cx| shell.root.update(cx, |root, _| root.retain(theme_root)));
-                shell
-            })
-            .detach_and_log_err(cx);
+            WINDOW_DEFAULTS.with(|d| *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id }));
+            open_window(cx, NewWindow::new(title).size(width, height), root);
             cx.activate(true);
         });
     }
+}
+
+/// What every window inherits from [`App`]: set once by [`App::run`].
+#[derive(Clone)]
+struct WindowDefaults {
+    theme: Theme,
+    font_family: Option<SharedString>,
+    app_id: Option<String>,
+}
+
+thread_local! {
+    static WINDOW_DEFAULTS: std::cell::RefCell<Option<WindowDefaults>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A window to open with [`open_window`].
+pub struct NewWindow {
+    title: SharedString,
+    width: f32,
+    height: f32,
+    min_size: Option<(f32, f32)>,
+    theme: Option<Theme>,
+}
+
+impl NewWindow {
+    pub fn new(title: impl Into<SharedString>) -> Self {
+        NewWindow { title: title.into(), width: 640.0, height: 480.0, min_size: None, theme: None }
+    }
+
+    /// Initial size in logical pixels. Defaults to 640×480.
+    pub fn size(mut self, width: f32, height: f32) -> Self {
+        (self.width, self.height) = (width, height);
+        self
+    }
+
+    /// The smallest size the user can resize the window to.
+    pub fn min_size(mut self, width: f32, height: f32) -> Self {
+        self.min_size = Some((width, height));
+        self
+    }
+
+    /// A theme for this window only. Defaults to the app's.
+    pub fn theme(mut self, theme: Theme) -> Self {
+        self.theme = Some(theme);
+        self
+    }
+}
+
+/// Opens another window running `root()`, from any event handler:
+///
+/// ```ignore
+/// ui::button("prefs", "Settings…", Variant::Ghost).on_click(move |_, _, cx| {
+///     ripplet::open_window(cx, NewWindow::new("Settings").size(480., 360.), move || settings(state));
+/// })
+/// ```
+///
+/// The window gets the app's theme, font, toasts and focus handling. It
+/// does not inherit context from the component that opened it: pass the
+/// state it needs into `root` (Ripplet state is `Copy`). Closing it
+/// disposes everything it created. A component inside it can close it
+/// with `window.remove_window()`.
+pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Component + 'static) {
+    let defaults = WINDOW_DEFAULTS.with(|d| d.borrow().clone()).unwrap_or(WindowDefaults {
+        theme: Theme::dark(),
+        font_family: None,
+        app_id: None,
+    });
+    let NewWindow { title, width, height, min_size, theme } = new;
+    let theme = theme.unwrap_or(defaults.theme);
+    let font_family = defaults.font_family;
+    let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: min_size.map(|(w, h)| size(px(w), px(h))),
+        titlebar: Some(TitlebarOptions { title: Some(title), ..Default::default() }),
+        app_id: defaults.app_id,
+        ..Default::default()
+    };
+    cx.open_window(options, move |window, cx| {
+        // The window's root scope provides the theme to every component.
+        let (theme_root, root) = ripplet_reactive::Root::new(|| {
+            ripplet_reactive::provide_context(theme);
+            root()
+        });
+        let shell = cx.new(|cx| Shell::new(root, font_family, window, cx));
+        // Keep the theme scope alive as long as the window's root view.
+        shell.update(cx, |shell, cx| shell.root.update(cx, |root, _| root.retain(theme_root)));
+        shell
+    })
+    .detach_and_log_err(cx);
 }
 
 /// The window's root view: the app plus the overlay layer (toasts) above it.
 pub(crate) struct Shell {
     pub(crate) root: Entity<Mounted>,
     toaster: Entity<Mounted>,
+    devtools: Option<Entity<Mounted>>,
     /// Keeps the window's key dispatch path rooted here while nothing else
     /// has focus, so Tab and shortcuts work from the first key press.
     focus: gpui::FocusHandle,
@@ -156,6 +244,8 @@ impl Shell {
         let shell = Shell {
             root: cx.new(|cx| Mounted::from_component(root, window, cx)),
             toaster: cx.new(|cx| Mounted::from_component(toaster, window, cx)),
+            devtools: crate::devtools::is_enabled()
+                .then(|| cx.new(|cx| Mounted::from_component(crate::devtools::panel(), window, cx))),
             focus: focus.clone(),
             font_family,
         };
@@ -175,10 +265,12 @@ impl Render for Shell {
             None => root,
         };
         crate::focus::tab_navigation(root)
+            .on_action(crate::app_menu::run_menu_item)
             .size_full()
             .relative()
             .child(self.root.clone())
             .child(self.toaster.clone())
+            .children(self.devtools.clone())
     }
 }
 
