@@ -50,3 +50,21 @@ databases, caches and downloads next to it:
 ```rust
 let db = ripplet::app_data_dir().expect("no home folder").join("app.db");
 ```
+
+## More windows
+
+`open_window(cx, NewWindow::new(title), root)` opens another window from
+any event handler. It gets the app's theme (or `.theme(..)` for its own),
+font, toasts and focus handling, and runs `root()` like the main window.
+
+```rust
+ui::button("prefs", "Settings…", Variant::Ghost).on_click(move |_, _, cx| {
+    open_window(cx, NewWindow::new("Settings").size(480., 360.).min_size(360., 280.), move || settings(state));
+})
+```
+
+A new window doesn't inherit context from the component that opened it:
+capture the state it needs (Ripplet state is `Copy`). Closing the window
+disposes everything it created; a component inside can close its own
+window with `window.remove_window()`. With `quit_on_close` (the default),
+the app quits when the last window closes.

@@ -60,7 +60,7 @@ mod shortcut;
 mod store;
 pub mod ui;
 
-pub use app::{App, app_data_dir, data_dir_for};
+pub use app::{App, NewWindow, app_data_dir, data_dir_for, open_window};
 pub use boundary::{ErrorReset, error_boundary, suspense};
 pub use bridge::{Sender, channel, listen};
 #[cfg(feature = "tokio")]
@@ -109,8 +109,8 @@ pub mod prelude {
     };
     pub use crate::{ErrorReset, error_boundary, suspense};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
+    pub use crate::{NewWindow, Sender, channel, listen, open_window};
     pub use crate::{SelectableText, selectable_text};
-    pub use crate::{Sender, channel, listen};
     pub use crate::{modal, shortcut, shortcut_when, toast};
     #[cfg(feature = "persist")]
     pub use crate::{persisted, persisted_map};
