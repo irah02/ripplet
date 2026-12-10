@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `persisted_map(key)`: a `SignalMap` saved to the state file, with keys of any serializable type.
 - `Root::dispose_guard()` / `DisposeGuard`: dispose a scope as soon as the host knows its UI is gone.
 
 ### Fixed

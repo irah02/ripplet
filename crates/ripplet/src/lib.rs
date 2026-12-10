@@ -68,7 +68,7 @@ pub use form::{Field, Form, form, rules};
 pub use input::{TextArea, TextInput, text_area, text_input};
 pub use list::{ForEach, ListSource, for_each, virtual_list};
 #[cfg(feature = "persist")]
-pub use persist::persisted;
+pub use persist::{persisted, persisted_map};
 pub use resource::{AsyncState, Resource, resource};
 #[cfg(feature = "test-support")]
 pub mod testing;
@@ -88,8 +88,6 @@ pub use ripplet_reactive::{
 
 /// Everything you usually need: Ripplet plus GPUI's element and styling traits.
 pub mod prelude {
-    #[cfg(feature = "persist")]
-    pub use crate::persisted;
     #[cfg(feature = "tokio")]
     pub use crate::spawn_tokio;
     pub use crate::ui::{self, Theme, Variant, use_theme};
@@ -105,6 +103,8 @@ pub mod prelude {
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
     pub use crate::{Sender, channel, listen};
     pub use crate::{modal, shortcut, shortcut_when, toast};
+    #[cfg(feature = "persist")]
+    pub use crate::{persisted, persisted_map};
     pub use gpui::prelude::*;
     pub use gpui::{
         AnyElement, Div, ElementId, Hsla, SharedString, StyleRefinement, Window, div, hsla, px, rems,

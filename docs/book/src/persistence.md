@@ -21,3 +21,18 @@ Use `persist::set_location(path)` to choose the file yourself.
 
 The feature is on by default; disable default features to drop the `serde`
 dependency.
+
+## Persisted maps
+
+`persisted_map(key)` is a [`SignalMap`](stores.md#collections-keyed-by-id-signal_map)
+that is loaded from and saved to the same state file:
+
+```rust
+let drafts = persisted_map::<ChatId, String>("drafts");
+drafts.insert(chat, "half-written reply".into());   // saved (batched)
+let draft = drafts.get(&chat);                       // tracks `chat` only
+```
+
+Keys don't have to be strings: the map is stored as a list of
+`[key, value]` pairs. Reads stay fine-grained; saving serializes the whole
+map, batched with other writes.

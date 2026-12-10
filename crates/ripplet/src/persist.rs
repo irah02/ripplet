@@ -17,7 +17,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ripplet_reactive::{Signal, effect, signal, untrack};
+use std::hash::Hash;
+
+use ripplet_reactive::{Signal, SignalMap, effect, signal, untrack};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -99,7 +101,36 @@ pub fn persisted<T>(key: &str, default: T) -> Signal<T>
 where
     T: Serialize + DeserializeOwned + 'static,
 {
-    let initial = STORAGE.with(|s| {
+    let value = signal(load(key).unwrap_or(default));
+    save_on_change(key, move || value.with(|v| serde_json::to_value(v)));
+    value
+}
+
+/// A [`SignalMap`] initialised from storage and saved on every change, like
+/// [`persisted`]. Stored as a list of `[key, value]` pairs, so keys needn't
+/// be strings. Reading a key still tracks that key only; saving reads them
+/// all, batched like every other write.
+pub fn persisted_map<K, V>(key: &str) -> SignalMap<K, V>
+where
+    K: Clone + Eq + Hash + Serialize + DeserializeOwned + 'static,
+    V: Serialize + DeserializeOwned + 'static,
+{
+    let map = SignalMap::from_iter_untracked(load::<Vec<(K, V)>>(key).unwrap_or_default());
+    save_on_change(key, move || {
+        let pairs = map
+            .keys()
+            .into_iter()
+            .filter_map(|k| map.with(&k, |v| v.map(|v| (serde_json::to_value(&k), serde_json::to_value(v)))))
+            .map(|(k, v)| Ok(Value::Array(vec![k?, v?])))
+            .collect::<Result<Vec<_>, serde_json::Error>>()?;
+        Ok(Value::Array(pairs))
+    });
+    map
+}
+
+/// The stored value for `key`, if there is one and it fits `T`.
+fn load<T: DeserializeOwned>(key: &str) -> Option<T> {
+    STORAGE.with(|s| {
         let mut s = s.borrow_mut();
         ensure_loaded(&mut s);
         let stored = s.values.get(key)?.clone();
@@ -113,21 +144,24 @@ where
                 None
             }
         }
-    });
-    let value = signal(initial.unwrap_or(default));
+    })
+}
+
+/// Saves `to_json()` under `key` whenever what it reads changes (not on the
+/// first run, so loading doesn't rewrite the file).
+fn save_on_change(key: &str, to_json: impl Fn() -> Result<Value, serde_json::Error> + 'static) {
     let key = key.to_string();
     let mut first = true;
     effect(move || {
-        let json = value.with(|v| serde_json::to_value(v));
+        let json = to_json();
         if std::mem::take(&mut first) {
-            return; // don't rewrite what we just loaded
+            return;
         }
         match json {
             Ok(json) => untrack(|| store(&key, json)),
             Err(e) => eprintln!("ripplet: can't persist `{key}`: {e}"),
         }
     });
-    value
 }
 
 fn store(key: &str, json: Value) {
@@ -190,6 +224,28 @@ mod tests {
         set_location(&file); // simulate a restart
         let (_root, again) = Root::new(|| persisted("todos", Vec::<String>::new()));
         assert_eq!(again.get(), vec!["a", "b"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn maps_round_trip_with_non_string_keys() {
+        let dir = std::env::temp_dir().join(format!("ripplet-persist-map-{}", std::process::id()));
+        let file = dir.join("state.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        set_location(&file);
+
+        let (root, unread) = Root::new(|| persisted_map::<u32, Vec<String>>("unread"));
+        assert!(unread.is_empty());
+        unread.insert(7, vec!["hi".into()]);
+        unread.update(&7, |v| v.push("there".into()));
+        unread.insert(9, vec![]);
+        unread.remove(&9);
+        drop(root);
+
+        set_location(&file);
+        let (_root, again) = Root::new(|| persisted_map::<u32, Vec<String>>("unread"));
+        assert_eq!(again.keys(), vec![7]);
+        assert_eq!(again.get(&7), Some(vec!["hi".to_string(), "there".to_string()]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
