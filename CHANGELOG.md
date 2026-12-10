@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
 ### Added
 - `live_nodes()` for leak tests; a seeded fuzz test of the reactive core against a reference model; criterion benchmarks (`cargo bench -p ripplet-reactive`).
 - `error_boundary(fallback, children)`: catches panics in component setup and render, with a reset. `suspense(fallback, children)`: waits for the resources created inside it.

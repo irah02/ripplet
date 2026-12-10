@@ -4,7 +4,7 @@
 
 Ripplet is to GPUI what Solid, React and Next.js are to the DOM: signals, components, context, async data and routing, without `cx.listener`, `cx.notify()` or entity plumbing.
 
-> Status: **0.2, experimental.** Built against `gpui 0.3`. Expect breaking changes as GPUI evolves.
+> Status: **0.3, experimental.** Built against `gpui 0.3`. Expect breaking changes as GPUI evolves.
 
 ## The same counter, two ways
 
@@ -87,7 +87,7 @@ signal it read in the same render) and point at the line.
 
 ```toml
 [dependencies]
-ripplet = { git = "https://github.com/irah02/ripplet" }
+ripplet = "0.3"
 
 # GPUI is slow unoptimised; this keeps debug builds smooth.
 [profile.dev.package."*"]
@@ -145,7 +145,8 @@ let view = cx.new(|cx| ripplet::Mounted::from_component(settings_page(), window,
 ## Roadmap
 
 - [x] Keyboard focus and screen-reader support for the controls
-- [ ] Error boundaries and coordinated loading (`Suspense` across resources)
+- [x] Error boundaries and coordinated loading (`Suspense` across resources)
+- [x] Menus, context menus, popovers, tooltips; selectable text; images that free GPU memory
 - [x] Multi-line text area, undo, long-line scrolling in `text_input`
 - [ ] Field-level stores (`#[derive(Store)]`)
 - [ ] Multi-window apps, native menus

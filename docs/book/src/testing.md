@@ -4,7 +4,7 @@ Enable the test helpers in `Cargo.toml`:
 
 ```toml
 [dev-dependencies]
-ripplet = { git = "https://github.com/irah02/ripplet", features = ["test-support"] }
+ripplet = { version = "0.3", features = ["test-support"] }
 gpui = { version = "0.3", features = ["test-support"] }
 ```
 
