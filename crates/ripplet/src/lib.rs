@@ -43,6 +43,7 @@ mod boundary;
 mod bridge;
 mod component;
 pub mod controls;
+pub mod devtools;
 mod feed;
 pub mod focus;
 pub mod form;

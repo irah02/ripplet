@@ -454,7 +454,6 @@ impl Drop for Observer {
 // Context
 // ===========================================================================
 
-/// Makes `value` available to this scope and every descendant scope.
 /// How many reactive nodes (signals, memos, effects, owners) are alive on
 /// this thread. For leak tests: it should return to its old value once the
 /// roots created since are disposed.
@@ -462,6 +461,23 @@ pub fn live_nodes() -> usize {
     with_runtime(|rt| rt.live_nodes())
 }
 
+/// Live reactive nodes on this thread, by kind. For devtools.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NodeStats {
+    /// Scopes: component and `Root` owners.
+    pub scopes: usize,
+    pub signals: usize,
+    pub memos: usize,
+    pub effects: usize,
+    /// Render observers, one per mounted component.
+    pub renders: usize,
+}
+
+pub fn node_stats() -> NodeStats {
+    with_runtime(|rt| rt.node_stats())
+}
+
+/// Makes `value` available to this scope and every descendant scope.
 pub fn provide_context<T: 'static>(value: T) {
     with_runtime(|rt| rt.provide_context(TypeId::of::<T>(), Rc::new(value)));
 }

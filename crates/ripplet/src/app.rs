@@ -23,6 +23,7 @@ pub struct App {
     app_id: Option<String>,
     fonts: Vec<&'static [u8]>,
     font_family: Option<SharedString>,
+    devtools: bool,
 }
 
 impl App {
@@ -36,7 +37,16 @@ impl App {
             app_id: None,
             fonts: Vec::new(),
             font_family: None,
+            devtools: std::env::var_os("RIPPLET_DEVTOOLS").is_some_and(|v| v != "0"),
         }
+    }
+
+    /// Enables devtools: Ctrl+Shift+D (Cmd+Shift+D on macOS) toggles a
+    /// panel of reactive-node counts and component render stats. Also on
+    /// when the app runs with `RIPPLET_DEVTOOLS=1`. See [`crate::devtools`].
+    pub fn devtools(mut self, on: bool) -> Self {
+        self.devtools = on;
+        self
     }
 
     pub fn size(mut self, width: f32, height: f32) -> Self {
@@ -83,7 +93,10 @@ impl App {
     /// Starts GPUI, installs Ripplet and mounts `root()` in a window. Never
     /// returns on desktop platforms.
     pub fn run(self, root: impl FnOnce() -> Component + 'static) {
-        let App { title, width, height, theme, quit_on_close, app_id, fonts, font_family } = self;
+        let App { title, width, height, theme, quit_on_close, app_id, fonts, font_family, devtools } = self;
+        if devtools {
+            crate::devtools::enable();
+        }
         set_app_name(app_id.as_deref().unwrap_or(&title));
         #[cfg(feature = "persist")]
         crate::persist::set_default_location(app_id.as_deref().unwrap_or(&title));
@@ -212,6 +225,7 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
 pub(crate) struct Shell {
     pub(crate) root: Entity<Mounted>,
     toaster: Entity<Mounted>,
+    devtools: Option<Entity<Mounted>>,
     /// Keeps the window's key dispatch path rooted here while nothing else
     /// has focus, so Tab and shortcuts work from the first key press.
     focus: gpui::FocusHandle,
@@ -230,6 +244,8 @@ impl Shell {
         let shell = Shell {
             root: cx.new(|cx| Mounted::from_component(root, window, cx)),
             toaster: cx.new(|cx| Mounted::from_component(toaster, window, cx)),
+            devtools: crate::devtools::is_enabled()
+                .then(|| cx.new(|cx| Mounted::from_component(crate::devtools::panel(), window, cx))),
             focus: focus.clone(),
             font_family,
         };
@@ -254,6 +270,7 @@ impl Render for Shell {
             .relative()
             .child(self.root.clone())
             .child(self.toaster.clone())
+            .children(self.devtools.clone())
     }
 }
 

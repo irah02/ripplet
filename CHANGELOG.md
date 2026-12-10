@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Devtools: `App::devtools(true)` or `RIPPLET_DEVTOOLS=1`, then Ctrl+Shift+D shows live reactive-node counts and per-component render stats. `ripplet::devtools::snapshot()` for tests; `reactive::node_stats()`.
 - `notify(Notification)`: system notifications with a tag, body, click handler and action buttons; no `cx` needed. `dismiss_notification(tag)`.
 - `App::run` sets the platform app identity (id and name), so notifications and taskbars show the app's name.
 - `set_app_menus(cx, Vec<AppMenu>)`: application menus, native on macOS; `menu_bar()` draws them in the window on Linux and Windows.
