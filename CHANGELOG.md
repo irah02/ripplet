@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `channel(handler) -> Sender<T>` and `listen(stream, handler)`: deliver data from other threads and async runtimes to the UI thread, batching bursts into one update and closing when the owning component unmounts.
+- `tokio` feature: `spawn_tokio(future)` runs a future on a tokio runtime and lets UI code await it; `set_tokio_handle` / `tokio_handle` to share a runtime.
 - `text_area`: multi-line, wrapping text field that grows from `min` to `max` rows (`rows(min, max)`) and then scrolls. Enter inserts a newline and Ctrl/⌘+Enter submits, or `submit_on_enter()` for chat composers (Shift+Enter for a newline).
 - Undo and redo (Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, Ctrl+Y) in `text_input` and `text_area`, merging typing into one step per word.
 - Word motions and deletion (Ctrl or ⌥ with ←/→/Backspace/Delete), Shift+Home/End, Ctrl/⌘+Home/End, and double-click to select a word.

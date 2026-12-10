@@ -38,6 +38,7 @@
 
 pub mod animation;
 pub(crate) mod app;
+mod bridge;
 mod component;
 pub mod controls;
 mod feed;
@@ -57,6 +58,9 @@ mod store;
 pub mod ui;
 
 pub use app::App;
+pub use bridge::{Sender, channel, listen};
+#[cfg(feature = "tokio")]
+pub use bridge::{set_tokio_handle, spawn_tokio, tokio_handle};
 pub use component::{Component, Mounted, component, component_props, component_with};
 pub use controls::{checkbox, field, segmented, select, switch};
 pub use feed::{Feed, feed};
@@ -85,6 +89,8 @@ pub use ripplet_reactive::{
 pub mod prelude {
     #[cfg(feature = "persist")]
     pub use crate::persisted;
+    #[cfg(feature = "tokio")]
+    pub use crate::spawn_tokio;
     pub use crate::ui::{self, Theme, Variant, use_theme};
     pub use crate::{
         App, AsyncState, Component, Memo, Navigator, Params, Prop, Resource, Router, Signal, TextArea,
@@ -94,6 +100,7 @@ pub mod prelude {
     };
     pub use crate::{Dispatch, Feed, ForEach, Store, feed, for_each, reducer, store, virtual_list};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
+    pub use crate::{Sender, channel, listen};
     pub use crate::{modal, shortcut, shortcut_when, toast};
     pub use gpui::prelude::*;
     pub use gpui::{

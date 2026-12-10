@@ -45,3 +45,53 @@ let textures = resource(|| (), |_| async {
 `spawn_local(future)` runs a future on the UI thread (it may read and write
 signals), and `sleep(duration)` is a timer. Keep the returned task alive, or
 `.detach()` it, or drop it in `on_cleanup` to cancel.
+
+## Data from other threads: `channel` and `listen`
+
+Signals live on the UI thread. When data comes from somewhere else (a
+worker thread, a tokio-based library, a socket), give that code a
+`Sender` and handle what it sends on the UI thread:
+
+```rust
+component(|| {
+    let messages = signal(Vec::<Message>::new());
+    let inbox = channel(move |msg: Message| messages.update(|m| m.push(msg)));
+
+    // `Sender` is Send + Clone: move it into any thread or async task.
+    std::thread::spawn(move || {
+        while let Some(msg) = socket.recv() {
+            if !inbox.send(msg) { break } // the component is gone
+        }
+    });
+
+    move |_, _| render_messages(messages)
+})
+```
+
+Messages that arrive together are handled in one `batch`, so a burst of a
+thousand updates re-renders once. A channel created in a component's setup
+closes when the component unmounts; `send` then returns `false`, which
+tells producers to stop.
+
+`listen(stream, handler)` does the same for any `futures::Stream`.
+
+## Tokio: `spawn_tokio`
+
+Many Rust libraries need a tokio runtime, which GPUI's executor is not.
+Enable the `tokio` feature and run such futures with `spawn_tokio`; the
+result can be awaited from UI code, including a resource fetcher:
+
+```toml
+ripplet = { version = "…", features = ["tokio"] }
+```
+
+```rust
+let page = resource(move || url.get(), |url| {
+    spawn_tokio(async move { reqwest::get(url).await?.text().await })
+});
+```
+
+Ripplet starts a small runtime on first use. To use your own, call
+`ripplet::set_tokio_handle(handle)` at startup. For long-lived connections,
+combine the two: spawn the connection with `tokio_handle().spawn(...)` and
+send what it receives through a `channel`.
