@@ -296,3 +296,16 @@ fn signal_map_disposes_removed_entries() {
     map.clear();
     assert!(map.is_empty());
 }
+
+#[test]
+fn cleanups_can_read_signals_of_their_own_scope() {
+    let seen = Rc::new(Cell::new(0));
+    let s = seen.clone();
+    let (root, ()) = Root::new(move || {
+        let count = signal(41);
+        count.set(42);
+        on_cleanup(move || s.set(count.get_untracked()));
+    });
+    drop(root);
+    assert_eq!(seen.get(), 42);
+}

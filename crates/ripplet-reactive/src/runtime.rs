@@ -392,11 +392,12 @@ impl Runtime {
             (std::mem::take(&mut n.owned), std::mem::take(&mut n.cleanups), std::mem::take(&mut n.sources))
         });
         let Some((owned, cleanups, sources)) = taken else { return };
-        for child in owned.into_iter().rev() {
-            self.dispose(child);
-        }
+        // Cleanups first, so they can still read the signals of their scope.
         for cleanup in cleanups.into_iter().rev() {
             self.untracked(cleanup);
+        }
+        for child in owned.into_iter().rev() {
+            self.dispose(child);
         }
         for source in sources {
             self.with_node(source, |n| n.subscribers.retain(|s| *s != id));
