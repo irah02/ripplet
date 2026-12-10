@@ -72,7 +72,7 @@ pub use form::{Field, Form, form, rules};
 pub use image::{Image, ImageData, image};
 pub use input::{SelectableText, TextArea, TextInput, selectable_text, text_area, text_input};
 pub use list::{ForEach, ListSource, for_each, virtual_list};
-pub use menu::{MenuItem, context_menu, menu, popover, tooltip};
+pub use menu::{ContextMenu, MenuItem, context_menu, menu, popover, tooltip};
 #[cfg(feature = "persist")]
 pub use persist::{persisted, persisted_map};
 pub use resource::{AsyncState, Resource, resource};
@@ -103,12 +103,12 @@ pub mod prelude {
         memo, on_cleanup, provide_context, resource, signal, sleep, spawn_background, spawn_local, text_area,
         text_input, untrack, use_context, use_navigator, watch,
     };
+    pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{
         Dispatch, Feed, ForEach, SignalMap, Store, feed, for_each, reducer, signal_map, store, virtual_list,
     };
     pub use crate::{ErrorReset, error_boundary, suspense};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
-    pub use crate::{Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{SelectableText, selectable_text};
     pub use crate::{Sender, channel, listen};
     pub use crate::{modal, shortcut, shortcut_when, toast};

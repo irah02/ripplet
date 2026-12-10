@@ -20,8 +20,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, AnyView, App, AppContext, ElementId, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, Point, Render, SharedString, StatefulInteractiveElement, Styled, Window, anchored,
-    deferred, div, px,
+    ParentElement, Pixels, Point, Refineable, Render, SharedString, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, anchored, deferred, div, px,
 };
 use ripplet_reactive::{Signal, signal, untrack};
 
@@ -145,12 +145,14 @@ impl<T: ParentElement> WhenOpen for T {}
 // Menus
 // ===========================================================================
 
+type Action = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// One entry of a [`menu`] or [`context_menu`].
 #[derive(Clone)]
 pub struct MenuItem {
     label: SharedString,
     hint: Option<SharedString>,
-    action: Option<Rc<dyn Fn()>>,
+    action: Option<Action>,
     disabled: bool,
     danger: bool,
 }
@@ -158,6 +160,19 @@ pub struct MenuItem {
 impl MenuItem {
     /// An item that runs `action` and closes the menu when chosen.
     pub fn new(label: impl Into<SharedString>, action: impl Fn() + 'static) -> Self {
+        Self::with_app(label, move |_, _| action())
+    }
+
+    /// Like [`new`](Self::new), for actions that need the window or app,
+    /// such as copying to the clipboard:
+    ///
+    /// ```ignore
+    /// MenuItem::with_app("Copy", move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
+    /// ```
+    pub fn with_app(
+        label: impl Into<SharedString>,
+        action: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
         MenuItem {
             label: label.into(),
             hint: None,
@@ -217,59 +232,131 @@ pub fn menu<T: IntoElement>(
 }
 
 /// Shows a menu at the pointer when `child` is right-clicked.
+///
+/// The right-click target is a block around `child`, sized by it. When
+/// `child` is absolutely positioned (and so has no size of its own in
+/// the flow), size the target with [`ContextMenu::fill`] or
+/// [`ContextMenu::target_style`].
 #[track_caller]
 pub fn context_menu(
     id: impl Into<ElementId>,
     child: impl IntoElement,
     items: impl Fn() -> Vec<MenuItem> + 'static,
-) -> Component {
-    let props = Panel {
-        trigger: Rc::new(std::cell::RefCell::new(Some(child.into_any_element()))),
-        content: Rc::new(|| div().into_any_element()),
-    };
-    let id = id.into();
-    let items: Rc<dyn Fn() -> Vec<MenuItem>> = Rc::new(items);
-    Component::with_props(std::panic::Location::caller(), props, move |props, _, _| {
-        let at: Signal<Option<Point<Pixels>>> = signal(None);
-        let open = signal(false);
-        let highlight = MenuHighlight::new();
-        highlight.install_keys(open, items.clone());
-        // Keep `open` and `at` in step: closing from the list clears the position.
-        ripplet_reactive::watch(
-            move || open.get(),
-            move |o, _| {
-                if !*o {
-                    at.set(None)
-                }
-            },
-            false,
-        );
-        move |_: &mut Window, _: &mut App| {
-            let child = props.with(|p| p.trigger.borrow_mut().take());
-            let t = use_theme();
-            let menu = at.get().map(|position| {
-                let list = untrack(|| menu_list(open, highlight, &items()));
-                deferred(
-                    anchored().position(position).snap_to_window_with_margin(px(8.)).child(
-                        panel(&t)
-                            .id(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "menu".into()))
-                            .on_mouse_down_out(move |_, _, _| open.set(false))
-                            .child(list),
-                    ),
-                )
-                .with_priority(1)
-            });
-            div()
-                .id(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "target".into()))
-                .on_mouse_down(MouseButton::Right, move |event, _, _| {
-                    highlight.reset();
-                    at.set(Some(event.position));
-                    open.set(true);
-                })
-                .children(child)
-                .children(menu)
+) -> ContextMenu {
+    ContextMenu {
+        id: id.into(),
+        child: child.into_any_element(),
+        items: Rc::new(items),
+        style: StyleRefinement::default(),
+        key: None,
+        location: std::panic::Location::caller(),
+    }
+}
+
+/// Builder returned by [`context_menu`]. Usable directly as a child element.
+pub struct ContextMenu {
+    id: ElementId,
+    child: AnyElement,
+    items: Rc<dyn Fn() -> Vec<MenuItem>>,
+    style: StyleRefinement,
+    key: Option<ElementId>,
+    location: &'static std::panic::Location<'static>,
+}
+
+impl ContextMenu {
+    /// Makes the right-click target fill its parent: for wrapping
+    /// absolutely positioned content such as a full-window canvas.
+    pub fn fill(mut self) -> Self {
+        self.style.refine(&StyleRefinement::default().size_full());
+        self
+    }
+
+    /// Styles the right-click target (size, position, flex).
+    pub fn target_style(mut self, style: StyleRefinement) -> Self {
+        self.style.refine(&style);
+        self
+    }
+
+    /// Explicit identity, for context menus rendered in a list.
+    pub fn key(mut self, key: impl Into<ElementId>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    /// Converts the builder into a [`Component`].
+    pub fn into_component(self) -> Component {
+        let ContextMenu { id, child, items, style, key, location } = self;
+        let props = Target { child: Rc::new(std::cell::RefCell::new(Some(child))), style };
+        let component = Component::with_props(location, props, move |props, _, _| {
+            let at: Signal<Option<Point<Pixels>>> = signal(None);
+            let open = signal(false);
+            let highlight = MenuHighlight::new();
+            highlight.install_keys(open, items.clone());
+            // Keep `open` and `at` in step: closing from the list clears the position.
+            ripplet_reactive::watch(
+                move || open.get(),
+                move |o, _| {
+                    if !*o {
+                        at.set(None)
+                    }
+                },
+                false,
+            );
+            move |_: &mut Window, _: &mut App| {
+                let (child, target_style) = props.with(|p| (p.child.borrow_mut().take(), p.style.clone()));
+                let t = use_theme();
+                let menu = at.get().map(|position| {
+                    let list = untrack(|| menu_list(open, highlight, &items()));
+                    deferred(
+                        anchored().position(position).snap_to_window_with_margin(px(8.)).child(
+                            panel(&t)
+                                .id(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "menu".into()))
+                                .on_mouse_down_out(move |_, _, _| open.set(false))
+                                .child(list),
+                        ),
+                    )
+                    .with_priority(1)
+                });
+                let mut target = div();
+                target.style().refine(&target_style);
+                target
+                    .id(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "target".into()))
+                    .on_mouse_down(MouseButton::Right, move |event, _, _| {
+                        highlight.reset();
+                        at.set(Some(event.position));
+                        open.set(true);
+                    })
+                    .children(child)
+                    .children(menu)
+            }
+        });
+        match key {
+            Some(key) => component.key(key),
+            None => component,
         }
-    })
+    }
+}
+
+impl IntoElement for ContextMenu {
+    type Element = <Component as IntoElement>::Element;
+
+    fn into_element(self) -> Self::Element {
+        self.into_component().into_element()
+    }
+}
+
+/// Context-menu props: the child (taken once per render) and the target's
+/// style. The child can't be compared, so they always report "equal" (see
+/// `Panel`): the menu re-renders with its parent anyway.
+struct Target {
+    child: Rc<std::cell::RefCell<Option<AnyElement>>>,
+    style: StyleRefinement,
+}
+
+impl PartialEq for Target {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// The highlighted row of an open menu, driven by the arrow keys.
@@ -308,12 +395,12 @@ impl MenuHighlight {
         shortcut_when(
             "enter",
             move || open.get() && self.0.get_untracked().is_some(),
-            move |_, _| {
+            move |window, cx| {
                 let list = items();
                 let chosen = self.0.get_untracked().and_then(|i| list.get(i)).filter(|i| i.selectable());
                 if let Some(action) = chosen.and_then(|i| i.action.clone()) {
                     open.set(false);
-                    action();
+                    action(window, cx);
                 }
             },
         );
@@ -375,10 +462,10 @@ fn menu_list(open: Signal<bool>, highlight: MenuHighlight, items: &[MenuItem]) -
                                 highlight.0.set(Some(i));
                             }
                         })
-                        .on_click(move |_, _, _| {
+                        .on_click(move |_, window, cx| {
                             open.set(false);
                             if let Some(action) = &action {
-                                action();
+                                action(window, cx);
                             }
                         })
                 })

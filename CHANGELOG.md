@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `MenuItem::with_app(label, |window, cx| ..)` for menu actions that need the window or app (clipboard, windows).
+- `context_menu(..)` returns a `ContextMenu` builder with `.fill()`, `.target_style(..)` and `.key(..)`, so it can wrap absolutely positioned content.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

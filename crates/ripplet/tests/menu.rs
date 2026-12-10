@@ -124,3 +124,58 @@ fn tooltip_builds_a_view(cx: &mut TestAppContext) {
     cx.executor().advance_clock(std::time::Duration::from_secs(1));
     settle(cx);
 }
+
+fn right_click(cx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>) {
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Right,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        button: MouseButton::Right,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+    });
+    settle(cx);
+}
+
+#[gpui::test]
+fn context_menu_fill_covers_absolutely_positioned_content(cx: &mut TestAppContext) {
+    let cx = mount(cx, || {
+        component(|| {
+            move |_, _| {
+                // A full-window canvas-like child: absolutely positioned.
+                let layer = div().absolute().inset_0().debug_selector(|| "layer".into());
+                div().size(px(300.)).relative().child(
+                    context_menu("canvas-menu", layer, || vec![MenuItem::new("Reset view", || {})]).fill(),
+                )
+            }
+        })
+    });
+    let at = cx.debug_bounds("layer").unwrap().center();
+    right_click(cx, at);
+    assert!(exists(cx, "menu-item-Reset view"), "the filled target receives the right-click");
+}
+
+#[gpui::test]
+fn with_app_actions_can_use_the_clipboard(cx: &mut TestAppContext) {
+    let cx = mount(cx, || {
+        component(|| {
+            move |_, _| {
+                let row = div().debug_selector(|| "row".into()).size(px(100.));
+                div().size_full().child(context_menu("row-menu", row, || {
+                    vec![MenuItem::with_app("Copy", |_, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string("copied!".into()))
+                    })]
+                }))
+            }
+        })
+    });
+    let at = cx.debug_bounds("row").unwrap().center();
+    right_click(cx, at);
+    click(cx, "menu-item-Copy");
+    assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("copied!"));
+}

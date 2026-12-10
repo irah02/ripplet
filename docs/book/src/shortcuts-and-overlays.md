@@ -76,3 +76,19 @@ menu("more", open, trigger, move || vec![
 ```
 
 `items` is called on every render, so items can depend on signals.
+
+Menu actions are plain closures. When one needs the window or the app,
+for example to copy to the clipboard, use `MenuItem::with_app`:
+
+```rust
+MenuItem::with_app("Copy text", move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
+```
+
+`context_menu`'s right-click target is a block sized by its child. An
+absolutely positioned child (a full-window canvas, an overlay) gives it no
+size, so make the target fill its parent with `.fill()`, or style it with
+`.target_style(..)`:
+
+```rust
+div().relative().size_full().child(context_menu("scene", canvas_layer, scene_items).fill())
+```
