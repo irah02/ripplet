@@ -561,7 +561,7 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
             };
             let field = field
                 .text_color(theme.text)
-                .text_sm()
+                .text_size(theme.scaled(14.))
                 .when_some(text_size, |f, size| f.text_size(size))
                 .child(text);
             if mode.multiline() {
@@ -569,9 +569,9 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
             } else {
                 let field = field.items_center();
                 match text_size {
-                    None => field.h(px(36.)),
+                    None => field.h(use_theme().scaled(36.)),
                     // At least 36px; taller when the text is larger.
-                    Some(_) => field.min_h(px(36.)).py(px(6.)),
+                    Some(_) => field.min_h(use_theme().scaled(36.)).py(px(6.)),
                 }
                 .into_any_element()
             }

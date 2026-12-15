@@ -41,6 +41,7 @@ pub fn tab_bar<T: Clone + PartialEq + 'static>(
         document: false,
         on_close: None,
         trailing: None,
+        theme: use_theme(),
     }
 }
 
@@ -53,6 +54,8 @@ pub struct TabBar<T: Clone + PartialEq + 'static> {
     document: bool,
     on_close: Option<Rc<dyn Fn(T)>>,
     trailing: Option<AnyElement>,
+    /// Read when built: `render` runs later, outside the component.
+    theme: crate::ui::Theme,
 }
 
 impl<T: Clone + PartialEq + 'static> TabBar<T> {
@@ -76,8 +79,7 @@ impl<T: Clone + PartialEq + 'static> TabBar<T> {
 
 impl<T: Clone + PartialEq + 'static> gpui::RenderOnce for TabBar<T> {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let t = use_theme();
-        let TabBar { id, value, tabs, document, on_close, trailing } = self;
+        let TabBar { id, value, tabs, document, on_close, trailing, theme: t } = self;
         let current = value.get();
         let values: Vec<T> = tabs.iter().map(|(v, _)| v.clone()).collect();
         let selector = id.to_string();
@@ -106,7 +108,7 @@ impl<T: Clone + PartialEq + 'static> gpui::RenderOnce for TabBar<T> {
             .flex()
             .items_end()
             .flex_none()
-            .h(px(if document { 34. } else { 32. }))
+            .h(t.scaled(if document { 34. } else { 32. }))
             .border_b_1()
             .border_color(t.border)
             .when(document, |d| d.bg(t.background))

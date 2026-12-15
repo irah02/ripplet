@@ -32,6 +32,9 @@ pub struct Theme {
     pub danger: Hsla,
     /// The keyboard focus ring (see [`crate::focus::focus_ring`]).
     pub focus: Hsla,
+    /// How compact controls are: text and control heights are multiplied
+    /// by it. 1.0 is the default; below 1 suits tools with many panels.
+    pub density: f32,
 }
 
 impl Theme {
@@ -47,6 +50,7 @@ impl Theme {
             accent_text: hsla(38. / 360., 0.6, 0.06, 1.),
             danger: hsla(9. / 360., 0.72, 0.62, 1.),
             focus: hsla(38. / 360., 0.74, 0.56, 1.),
+            density: 1.,
         }
     }
 
@@ -62,6 +66,7 @@ impl Theme {
             accent_text: hsla(42. / 360., 0.3, 0.96, 1.),
             danger: hsla(9. / 360., 0.68, 0.45, 1.),
             focus: hsla(212. / 360., 0.85, 0.48, 1.),
+            density: 1.,
         }
     }
 
@@ -78,7 +83,16 @@ impl Theme {
             accent_text: hsla(0., 0., 1., 1.),
             danger: hsla(4. / 360., 0.8, 0.62, 1.),
             focus: hsla(217. / 360., 0.91, 0.62, 1.),
+            density: 0.86,
         }
+    }
+}
+
+impl Theme {
+    /// `size` scaled by [`density`](Self::density), for text and control
+    /// sizes that should follow it.
+    pub fn scaled(&self, size: f32) -> gpui::Pixels {
+        px((size * self.density).round())
     }
 }
 
@@ -104,7 +118,7 @@ pub fn heading(text: impl Into<SharedString>) -> Div {
 }
 
 pub fn muted(text: impl Into<SharedString>) -> Div {
-    div().text_sm().text_color(use_theme().muted).child(text.into())
+    div().text_size(use_theme().scaled(14.)).text_color(use_theme().muted).child(text.into())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -139,7 +153,7 @@ pub fn icon_button(
         .aria_selected(selected)
         .focus_visible(move |s| crate::focus::focus_ring(s, &t))
         .tooltip(crate::menu::tooltip(tip))
-        .size(px(28.))
+        .size(t.scaled(28.))
         .flex_none()
         .flex()
         .items_center()
@@ -180,7 +194,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         .aria_label(label.clone())
         .focus_visible(move |s| crate::focus::focus_ring(s, &t))
         .px_3()
-        .h(px(30.))
+        .h(t.scaled(30.))
         .flex()
         .items_center()
         .justify_center()
@@ -189,7 +203,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         .border_color(border)
         .bg(bg)
         .text_color(fg)
-        .text_sm()
+        .text_size(t.scaled(14.))
         .font_weight(gpui::FontWeight::MEDIUM)
         .cursor_pointer()
         .hover(move |s| s.bg(hover))

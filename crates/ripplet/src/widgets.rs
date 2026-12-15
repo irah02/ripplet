@@ -61,7 +61,7 @@ fn snap(v: f32, step: f32, range: &RangeInclusive<f32>) -> f32 {
 /// A horizontal slider for `value` in `range`. Drag the track, or focus it
 /// and use the arrow keys (Shift for bigger steps), Home and End.
 pub fn slider(id: impl Into<SharedString>, value: Signal<f32>, range: RangeInclusive<f32>) -> Slider {
-    Slider { id: id.into(), value, range, step: 0., recorder: Recorder(None) }
+    Slider { id: id.into(), value, range, step: 0., recorder: Recorder(None), theme: use_theme() }
 }
 
 /// Builder returned by [`slider`].
@@ -72,6 +72,8 @@ pub struct Slider {
     range: RangeInclusive<f32>,
     step: f32,
     recorder: Recorder,
+    /// Read when built: `render` runs later, outside the component.
+    theme: crate::ui::Theme,
 }
 
 impl Slider {
@@ -89,8 +91,7 @@ impl Slider {
 
 impl gpui::RenderOnce for Slider {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let t = use_theme();
-        let Slider { id, value, range, step, recorder } = self;
+        let Slider { id, value, range, step, recorder, theme: t } = self;
         let (lo, hi) = (*range.start(), *range.end());
         let fraction = ((value.get() - lo) / (hi - lo).max(f32::EPSILON)).clamp(0., 1.);
         let key_step = if step > 0. { step } else { (hi - lo) / 100. };
@@ -309,7 +310,7 @@ impl IntoElement for NumberField {
                     })
                     .flex()
                     .items_center()
-                    .h(px(36.))
+                    .h(use_theme().scaled(36.))
                     .rounded_md()
                     .border_1()
                     .border_color(t.border)
@@ -659,7 +660,7 @@ pub fn curve_eval(points: &[(f32, f32)], x: f32) -> f32 {
 /// on the curve to add one; drag an inner point out of the box to remove
 /// it. The end points move only vertically.
 pub fn curves(id: impl Into<SharedString>, points: Signal<Vec<(f32, f32)>>) -> Curves {
-    Curves { id: id.into(), points, recorder: Recorder(None), color: None }
+    Curves { id: id.into(), points, recorder: Recorder(None), color: None, histogram: None, size: 220. }
 }
 
 /// Builder returned by [`curves`].
@@ -668,9 +669,22 @@ pub struct Curves {
     points: Signal<Vec<(f32, f32)>>,
     recorder: Recorder,
     color: Option<Hsla>,
+    histogram: Option<Rc<dyn Fn() -> Vec<u32>>>,
+    size: f32,
 }
 
 impl Curves {
+    /// Shows a histogram behind the curve: `bins` (usually 256 counts, dark
+    /// to light) is called on each render, so it can read signals.
+    pub fn histogram(mut self, bins: impl Fn() -> Vec<u32> + 'static) -> Self {
+        self.histogram = Some(Rc::new(bins));
+        self
+    }
+    /// The editor's width and height in pixels (default 220).
+    pub fn size(mut self, size: f32) -> Self {
+        self.size = size;
+        self
+    }
     pub fn history(mut self, history: UndoHistory, label: impl Into<SharedString>) -> Self {
         self.recorder = Recorder(Some((history, label.into())));
         self
@@ -686,7 +700,7 @@ impl IntoElement for Curves {
     type Element = <Component as IntoElement>::Element;
 
     fn into_element(self) -> Self::Element {
-        let Curves { id, points, recorder, color } = self;
+        let Curves { id, points, recorder, color, histogram, size: side } = self;
         let key = id.clone();
         component(move || {
             let dragging = signal(None::<usize>);
@@ -747,11 +761,13 @@ impl IntoElement for Curves {
                 });
                 let curve_pts = pts.clone();
                 let grid = t.border;
+                let bins = histogram.as_ref().map(|h| h()).unwrap_or_default();
+                let bars = t.muted.opacity(0.35);
                 area.debug_selector({
                     let s = format!("{id}-curves");
                     move || s.clone()
                 })
-                .size(px(220.))
+                .size(px(side))
                 .rounded_md()
                 .bg(t.surface)
                 .border_1()
@@ -763,6 +779,19 @@ impl IntoElement for Curves {
                         move |bounds, (), window, _| {
                             let o = bounds.origin;
                             let (w, h) = (bounds.size.width, bounds.size.height);
+                            // Square root keeps small counts visible next to peaks.
+                            let peak = bins.iter().copied().max().unwrap_or(0).max(1) as f32;
+                            let bar_w = w / bins.len().max(1) as f32;
+                            for (i, n) in bins.iter().enumerate() {
+                                let bar_h = h * (*n as f32 / peak).sqrt();
+                                window.paint_quad(fill(
+                                    gpui::Bounds::new(
+                                        point(o.x + bar_w * i as f32, o.y + h - bar_h),
+                                        size(bar_w + px(0.5), bar_h),
+                                    ),
+                                    bars,
+                                ));
+                            }
                             for q in 1..4 {
                                 let f = q as f32 / 4.;
                                 window.paint_quad(fill(

@@ -164,7 +164,7 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
                 .px_3()
                 .py_1()
                 .rounded_sm()
-                .text_sm()
+                .text_size(use_theme().scaled(14.))
                 .cursor_pointer()
                 .when_flag(selected, |d| d.bg(t.accent).text_color(t.accent_text))
                 .when_flag(!selected, |d| d.hover(move |s| s.bg(t.border)))
@@ -255,7 +255,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
                     .border_1()
                     .border_color(t.border)
                     .bg(t.surface)
-                    .text_sm()
+                    .text_size(use_theme().scaled(14.))
                     .cursor_pointer()
                     .on_click(move |event: &ClickEvent, _, _| {
                         if !open.get_untracked() {
@@ -313,7 +313,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
                         .px_3()
                         .py_1p5()
                         .rounded_sm()
-                        .text_sm()
+                        .text_size(use_theme().scaled(14.))
                         .cursor_pointer()
                         .when_flag(selected, |d| d.text_color(t.accent))
                         .when_flag(i == lit, |d| d.bg(t.border))
@@ -363,7 +363,9 @@ pub fn field(label: impl Into<SharedString>, control: impl IntoElement, error: O
         .flex_col()
         .gap_1()
         .when_some_child(
-            (!label.is_empty()).then(|| div().text_sm().font_weight(FontWeight::MEDIUM).child(label)),
+            (!label.is_empty()).then(|| {
+                div().text_size(use_theme().scaled(14.)).font_weight(FontWeight::MEDIUM).child(label)
+            }),
         )
         .child(control)
         .when_some_child(error.map(|e| div().text_xs().text_color(t.danger).child(e)))

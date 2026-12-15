@@ -5,15 +5,15 @@ use std::rc::Rc;
 
 use ripplet::gpui::{self, FontWeight, canvas, fill, point, size};
 use ripplet::prelude::*;
-use ripplet::ui::{Variant, button, icon_button};
+use ripplet::ui::icon_button;
 use ripplet_prism::engine::Blend;
 use ripplet_prism::filters::{Adjustment, histogram};
 
 use crate::canvas::thumbnail;
-use crate::doc::{Doc, Layer, Workspace, from_color};
+use crate::doc::{Doc, Layer, Workspace};
 
 pub fn muted_label(text: impl Into<SharedString>) -> Div {
-    div().text_xs().text_color(use_theme().muted).child(text.into())
+    div().text_size(use_theme().scaled(13.)).text_color(use_theme().muted).child(text.into())
 }
 
 /// A panel group: a tab bar over the selected panel.
@@ -42,243 +42,6 @@ pub fn row_label(label: &'static str, control: impl IntoElement) -> Div {
         .gap_2()
         .child(div().w(px(76.)).flex_none().text_xs().text_color(use_theme().muted).child(label))
         .child(div().flex_1().min_w_0().child(control))
-}
-
-// ===========================================================================
-// Properties
-// ===========================================================================
-
-/// The selected layer's properties: an adjustment layer's settings, or a
-/// pixel layer's summary.
-pub fn properties(ws: Workspace, doc: Doc) -> impl IntoElement {
-    let t = use_theme();
-    let layer = doc.active_layer();
-    let body: AnyElement = match &layer {
-        Some(l) if l.is_adjustment() => {
-            adjustment_editor(doc, l.id, l.adjust.as_ref().unwrap().adjustment.clone()).into_any_element()
-        }
-        Some(l) => {
-            let (w, h) = doc.size.get();
-            let (transparent, _, mean) = l.raster.stats();
-            let painted = (w as usize * h as usize).saturating_sub(transparent);
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(div().flex().items_center().gap_2().child(icon(Icon::Image)).child(div().font_weight(FontWeight::MEDIUM).child(l.name.clone())))
-                .child(row_label("Kind", div().text_sm().child("Pixel layer")))
-                .child(row_label("Size", div().text_sm().child(format!("{w} × {h} px"))))
-                .child(row_label("Painted", div().text_sm().child(format!("{:.1}% of pixels", painted as f32 * 100. / (w * h).max(1) as f32))))
-                .child(row_label(
-                    "Mean colour",
-                    div().flex().items_center().gap_2().child(div().size(px(14.)).rounded_sm().bg(from_color(mean))).child(div().text_sm().child(crate::doc::color_hex(mean))),
-                ))
-                .child(muted_label("Add an adjustment layer from the Adjustments tab to change colours without touching pixels."))
-                .into_any_element()
-        }
-        None => muted_label("No layer selected").into_any_element(),
-    };
-    let _ = ws;
-    div().p_3().flex().flex_col().gap_2().text_color(t.text).child(body)
-}
-
-/// Editors for an adjustment layer's settings. Each control edits a local
-/// signal; changes become the layer's new settings, one undo step per
-/// control while you keep adjusting it.
-fn adjustment_editor(doc: Doc, id: u64, adjustment: Adjustment) -> Component {
-    let kind = adjustment.label();
-    component(move || {
-        let f = |v: f32| signal(v);
-        let current = adjustment.clone();
-        // Local copies of every field (only the ones of this kind are used).
-        let (a, b, c, d, e) = match &current {
-            Adjustment::Levels { in_black, in_white, gamma, out_black, out_white } => (
-                f(*in_black as f32),
-                f(*in_white as f32),
-                f(*gamma),
-                f(*out_black as f32),
-                f(*out_white as f32),
-            ),
-            Adjustment::HueSaturation { hue, saturation, lightness } => {
-                (f(*hue), f(*saturation), f(*lightness), f(0.), f(0.))
-            }
-            Adjustment::BrightnessContrast { brightness, contrast } => {
-                (f(*brightness), f(*contrast), f(0.), f(0.), f(0.))
-            }
-            Adjustment::Vibrance { vibrance, saturation } => {
-                (f(*vibrance), f(*saturation), f(0.), f(0.), f(0.))
-            }
-            Adjustment::Posterize { levels } => (f(*levels as f32), f(0.), f(0.), f(0.), f(0.)),
-            Adjustment::Threshold { level } => (f(*level as f32), f(0.), f(0.), f(0.), f(0.)),
-            _ => (f(0.), f(0.), f(0.), f(0.), f(0.)),
-        };
-        let curve = signal(match &current {
-            Adjustment::Curves { points } => points.clone(),
-            _ => vec![(0., 0.), (1., 1.)],
-        });
-        let balance = signal(match &current {
-            Adjustment::ColorBalance { shadows, midtones, highlights } => [*shadows, *midtones, *highlights],
-            _ => [[0.; 3]; 3],
-        });
-        let shades: [[Signal<f32>; 3]; 3] =
-            std::array::from_fn(|i| std::array::from_fn(|j| signal(balance.get_untracked()[i][j])));
-        let build = move || -> Adjustment {
-            let u = |s: Signal<f32>| s.get().round().clamp(0., 255.) as u8;
-            match &current {
-                Adjustment::Curves { .. } => Adjustment::Curves { points: curve.get() },
-                Adjustment::Levels { .. } => Adjustment::Levels {
-                    in_black: u(a),
-                    in_white: u(b).max(u(a).saturating_add(1)),
-                    gamma: c.get().clamp(0.1, 9.99),
-                    out_black: u(d),
-                    out_white: u(e),
-                },
-                Adjustment::HueSaturation { .. } => {
-                    Adjustment::HueSaturation { hue: a.get(), saturation: b.get(), lightness: c.get() }
-                }
-                Adjustment::BrightnessContrast { .. } => {
-                    Adjustment::BrightnessContrast { brightness: a.get(), contrast: b.get() }
-                }
-                Adjustment::Vibrance { .. } => {
-                    Adjustment::Vibrance { vibrance: a.get(), saturation: b.get() }
-                }
-                Adjustment::Posterize { .. } => Adjustment::Posterize { levels: u(a).max(2) },
-                Adjustment::Threshold { .. } => Adjustment::Threshold { level: u(a) },
-                Adjustment::ColorBalance { .. } => {
-                    let v = |i: usize| [shades[i][0].get(), shades[i][1].get(), shades[i][2].get()];
-                    Adjustment::ColorBalance { shadows: v(0), midtones: v(1), highlights: v(2) }
-                }
-                other => other.clone(),
-            }
-        };
-        effect(move || {
-            let next = build();
-            untrack(|| {
-                let same =
-                    doc.find(id).ok().and_then(|l| l.adjust.map(|a| a.adjustment == next)).unwrap_or(true);
-                if !same {
-                    doc.history.transact_merging(format!("adjust-{id}"), format!("Edit {kind}"), || {
-                        doc.set_adjustment(id, next)
-                    });
-                }
-            });
-        });
-        move |_, _| {
-            let sliders = |rows: Vec<(&'static str, Signal<f32>, std::ops::RangeInclusive<f32>, f32)>| {
-                div().flex().flex_col().gap_3().children(rows.into_iter().map(|(label, s, range, step)| {
-                    let shown = s.get();
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(div().flex().justify_between().child(muted_label(label)).child(
-                            div().text_xs().child(if step >= 1. {
-                                format!("{shown:.0}")
-                            } else {
-                                format!("{shown:.2}")
-                            }),
-                        ))
-                        .child(slider(SharedString::from(format!("adj-{id}-{label}")), s, range).step(step))
-                }))
-            };
-            let editor: AnyElement = match &adjustment {
-                Adjustment::Curves { .. } => div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(curves(SharedString::from(format!("adj-curve-{id}")), curve))
-                    .child(muted_label(
-                        "Drag points; click the line to add one; drag a point out to remove it.",
-                    ))
-                    .into_any_element(),
-                Adjustment::Levels { .. } => sliders(vec![
-                    ("Input black", a, 0.0..=254.0, 1.),
-                    ("Input white", b, 1.0..=255.0, 1.),
-                    ("Gamma", c, 0.1..=4.0, 0.01),
-                    ("Output black", d, 0.0..=255.0, 1.),
-                    ("Output white", e, 0.0..=255.0, 1.),
-                ])
-                .into_any_element(),
-                Adjustment::HueSaturation { .. } => sliders(vec![
-                    ("Hue", a, -180.0..=180.0, 1.),
-                    ("Saturation", b, -1.0..=1.0, 0.01),
-                    ("Lightness", c, -1.0..=1.0, 0.01),
-                ])
-                .into_any_element(),
-                Adjustment::BrightnessContrast { .. } => {
-                    sliders(vec![("Brightness", a, -1.0..=1.0, 0.01), ("Contrast", b, -1.0..=1.0, 0.01)])
-                        .into_any_element()
-                }
-                Adjustment::Vibrance { .. } => {
-                    sliders(vec![("Vibrance", a, -1.0..=1.0, 0.01), ("Saturation", b, -1.0..=1.0, 0.01)])
-                        .into_any_element()
-                }
-                Adjustment::Posterize { .. } => {
-                    sliders(vec![("Levels", a, 2.0..=32.0, 1.)]).into_any_element()
-                }
-                Adjustment::Threshold { .. } => {
-                    sliders(vec![("Level", a, 0.0..=255.0, 1.)]).into_any_element()
-                }
-                Adjustment::ColorBalance { .. } => div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .children(["Shadows", "Midtones", "Highlights"].into_iter().enumerate().map(
-                        |(i, tone)| {
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_2()
-                                .child(div().text_xs().font_weight(FontWeight::MEDIUM).child(tone))
-                                .children(
-                                    [("Cyan – Red", 0), ("Magenta – Green", 1), ("Yellow – Blue", 2)]
-                                        .into_iter()
-                                        .map(|(label, j)| {
-                                            row_label(
-                                                label,
-                                                slider(
-                                                    SharedString::from(format!("adj-{id}-cb-{i}-{j}")),
-                                                    shades[i][j],
-                                                    -1.0..=1.0,
-                                                )
-                                                .step(0.01),
-                                            )
-                                        }),
-                                )
-                        },
-                    ))
-                    .into_any_element(),
-                _ => muted_label("This adjustment has no settings.").into_any_element(),
-            };
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(icon(Icon::SlidersHorizontal))
-                        .child(div().font_weight(FontWeight::MEDIUM).child(kind)),
-                )
-                .child(editor)
-                .child(
-                    button(
-                        SharedString::from(format!("adj-reset-{id}")),
-                        "Reset to defaults",
-                        Variant::Ghost,
-                    )
-                    .on_click(move |_, _, _| {
-                        if let Some(default) = Adjustment::defaults().into_iter().find(|x| x.label() == kind)
-                        {
-                            doc.history.transact(format!("Reset {kind}"), || doc.set_adjustment(id, default));
-                        }
-                    }),
-                )
-        }
-    })
-    .key(("adjust-editor", id as usize))
 }
 
 /// Buttons that add an adjustment layer.
@@ -773,7 +536,7 @@ fn layer_row(
     let (visible, locked) = (l.visible, l.locked);
     let is_adj = l.is_adjustment();
     let kind = l.kind();
-    let row_h = 44.;
+    let row_h = 38.;
     let picture: AnyElement = if is_adj {
         div()
             .size(px(34.))
@@ -785,7 +548,7 @@ fn layer_row(
             .items_center()
             .justify_center()
             .text_color(t.muted)
-            .child(icon(Icon::SlidersHorizontal))
+            .child(icon(Icon::Contrast))
             .into_any_element()
     } else {
         div()
@@ -793,7 +556,7 @@ fn layer_row(
             .h(px(32.))
             .flex_none()
             .border_1()
-            .border_color(if on { t.accent } else { t.border })
+            .border_color(if on { hsla(0., 0., 1., 0.85) } else { t.border })
             .child(thumbnail(all.to_vec(), preview, 40., Some(id)).size_full())
             .into_any_element()
     };
@@ -817,7 +580,7 @@ fn layer_row(
             .child(
                 div()
                     .truncate()
-                    .text_sm()
+                    .when(index == 0 && !is_adj, |d| d.italic())
                     .when(on, |d| d.font_weight(FontWeight::MEDIUM))
                     .child(l.name.clone()),
             )
@@ -859,8 +622,8 @@ fn layer_row(
     .px_1()
     .h(px(row_h))
     .rounded_md()
-    .when(on, |d| d.bg(t.accent.opacity(0.18)))
-    .when(!on, |d| d.hover(move |s| s.bg(t.border.opacity(0.6))))
+    .when(on, |d| d.bg(hsla(0., 0., 1., 0.08)))
+    .when(!on, |d| d.hover(|s| s.bg(hsla(0., 0., 1., 0.04))))
     .child(
         icon_button(
             SharedString::from(format!("eye-{id}")),

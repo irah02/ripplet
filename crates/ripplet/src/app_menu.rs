@@ -198,7 +198,7 @@ pub fn menu_bar() -> Component {
             }
             div()
                 .w_full()
-                .h(px(30.))
+                .h(use_theme().scaled(30.))
                 .px_1()
                 .flex()
                 .items_center()
@@ -206,7 +206,7 @@ pub fn menu_bar() -> Component {
                 .border_b_1()
                 .border_color(t.border)
                 .bg(t.surface)
-                .text_sm()
+                .text_size(use_theme().scaled(14.))
                 .children(menus.into_iter().enumerate().map(|(i, m)| {
                     let open = opens[i];
                     let trigger = div()
@@ -216,7 +216,7 @@ pub fn menu_bar() -> Component {
                             move || format!("menubar-{name}")
                         })
                         .px_2()
-                        .h(px(24.))
+                        .h(use_theme().scaled(24.))
                         .flex()
                         .items_center()
                         .rounded(px(4.))

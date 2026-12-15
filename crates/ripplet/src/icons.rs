@@ -134,6 +134,11 @@ pub enum Icon {
     CircleDashed,
     Scissors,
     Stamp,
+    ArrowLeftRight,
+    ChartColumn,
+    Compass,
+    PanelRight,
+    ListFilter,
 }
 
 impl Icon {
@@ -255,6 +260,11 @@ impl Icon {
         Icon::CircleDashed,
         Icon::Scissors,
         Icon::Stamp,
+        Icon::ArrowLeftRight,
+        Icon::ChartColumn,
+        Icon::Compass,
+        Icon::PanelRight,
+        Icon::ListFilter,
     ];
 
     /// The icon's Lucide name, such as `"paint-bucket"`.
@@ -376,6 +386,11 @@ impl Icon {
             Icon::CircleDashed => "circle-dashed",
             Icon::Scissors => "scissors",
             Icon::Stamp => "stamp",
+            Icon::ArrowLeftRight => "arrow-left-right",
+            Icon::ChartColumn => "chart-column",
+            Icon::Compass => "compass",
+            Icon::PanelRight => "panel-right",
+            Icon::ListFilter => "list-filter",
         }
     }
 
@@ -534,6 +549,11 @@ fn file(name: &str) -> Option<&'static [u8]> {
         "circle-dashed" => include_bytes!("../assets/icons/circle-dashed.svg"),
         "scissors" => include_bytes!("../assets/icons/scissors.svg"),
         "stamp" => include_bytes!("../assets/icons/stamp.svg"),
+        "arrow-left-right" => include_bytes!("../assets/icons/arrow-left-right.svg"),
+        "chart-column" => include_bytes!("../assets/icons/chart-column.svg"),
+        "compass" => include_bytes!("../assets/icons/compass.svg"),
+        "panel-right" => include_bytes!("../assets/icons/panel-right.svg"),
+        "list-filter" => include_bytes!("../assets/icons/list-filter.svg"),
         _ => return None,
     })
 }

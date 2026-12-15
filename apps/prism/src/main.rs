@@ -21,6 +21,7 @@ mod dialogs;
 mod doc;
 mod format;
 mod panels;
+mod properties;
 
 use canvas::{CanvasState, canvas_view, finish_thumbnails};
 use dialogs::Dialog;
@@ -128,7 +129,7 @@ fn app(ws: Workspace) -> Component {
                 .flex_col()
                 .bg(t.background)
                 .text_color(t.text)
-                .text_sm()
+                .text_size(t.scaled(14.))
                 .child(title_bar(ws))
                 .child(options_bar(ws, canvas))
                 .child(
@@ -526,7 +527,7 @@ fn panel_top(ws: Workspace, panels: Panels) -> impl IntoElement {
                 .id("props-scroll")
                 .size_full()
                 .overflow_y_scroll()
-                .child(panels::properties(ws, doc))
+                .child(properties::properties(doc))
                 .into_any_element(),
         },
     };

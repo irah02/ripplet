@@ -39,6 +39,7 @@ pub fn split(
         min: 80.,
         max: f32::MAX,
         reset: None,
+        theme: use_theme(),
     }
 }
 
@@ -54,6 +55,8 @@ pub struct Split {
     min: f32,
     max: f32,
     reset: Option<f32>,
+    /// Read when built: `render` runs later, outside the component.
+    theme: crate::ui::Theme,
 }
 
 impl Split {
@@ -86,8 +89,7 @@ impl Split {
 
 impl gpui::RenderOnce for Split {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let t = use_theme();
-        let Split { id, size, first, second, vertical, second_sized, min, max, reset } = self;
+        let Split { id, size, first, second, vertical, second_sized, min, max, reset, theme: t } = self;
         let current = size.get().clamp(min, max.max(min));
         let sized = |el: AnyElement| {
             let pane = div().flex_none().overflow_hidden().child(el);
