@@ -4616,13 +4616,14 @@ dependencies = [
 
 [[package]]
 name = "ripplet"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "futures",
  "gpui",
  "gpui_platform",
  "image",
  "ripplet",
+ "ripplet-macros",
  "ripplet-reactive",
  "serde",
  "serde_json",
@@ -4639,6 +4640,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ripplet-macros"
+version = "1.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "ripplet-notes"
 version = "0.1.0"
 dependencies = [
@@ -4648,8 +4658,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ripplet-prism"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "image",
+ "ripplet",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ripplet-reactive"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "criterion 0.5.1",
 ]

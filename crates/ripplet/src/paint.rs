@@ -133,6 +133,32 @@ impl FrameImages {
         self.current.insert(key, entry);
     }
 
+    /// Like [`paint`](Self::paint), but the cached pixels don't depend on
+    /// where they go: `render` runs only when `key` is new, and the image is
+    /// painted into `bounds` (scaled to fit) every time. Use it for content
+    /// that pans and zooms, such as the tiles of a canvas.
+    pub fn paint_in(
+        &mut self,
+        window: &mut Window,
+        key: u64,
+        bounds: Bounds<Pixels>,
+        render: impl FnOnce() -> Option<PixelBuffer>,
+    ) {
+        let image = match self.current.remove(&key).or_else(|| self.previous.remove(&key)) {
+            Some(entry) => {
+                self.reused += 1;
+                entry.image
+            }
+            None => {
+                let Some(pixels) = render() else { return };
+                self.rendered += 1;
+                pixels.into_image()
+            }
+        };
+        let _ = window.paint_image(bounds, bounds, Corners::default(), image.clone(), 0, false);
+        self.current.insert(key, Entry { image, bounds });
+    }
+
     /// Ends the frame: frees every image that wasn't painted this frame.
     /// Call it once, after the last [`paint`](Self::paint) of the frame.
     pub fn finish(&mut self, window: &mut Window) {

@@ -1,0 +1,18 @@
+[package]
+name = "ripplet-macros"
+description = "Derive macros for Ripplet (#[derive(Store)], #[derive(Inspect)])"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }

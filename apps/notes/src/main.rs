@@ -13,7 +13,7 @@ use ripplet::gpui::FontWeight;
 use ripplet::prelude::*;
 
 fn main() {
-    App::new("Notes").app_id("dev.ripplet.Notes").size(960., 640.).run(|| {
+    App::new("Notes").app_id("dev.ripplet.Notes").size(960., 640.).automation(true).run(|| {
         component(|| {
             // Saved to the app's data folder on every change.
             let notes = Notes::new(persisted("notes", model::welcome()));
@@ -28,82 +28,178 @@ struct Notes {
     all: Signal<Vec<Note>>,
     selected: Signal<Option<u64>>,
     query: Signal<String>,
-    /// The note the delete dialog asks about.
-    pending_delete: Signal<Option<u64>>,
-    delete_open: Signal<bool>,
+    /// Undo covers the notes themselves: creating, editing through
+    /// commands, deleting.
+    history: UndoHistory,
 }
 
 impl Notes {
     fn new(all: Signal<Vec<Note>>) -> Self {
         let first = all.with_untracked(|n| model::rows(n, "").first().map(|r| r.id));
-        Notes {
-            all,
-            selected: signal(first),
-            query: signal(String::new()),
-            pending_delete: signal(None),
-            delete_open: signal(false),
-        }
+        let history = UndoHistory::new();
+        Notes { all: history.track(all), selected: signal(first), query: signal(String::new()), history }
     }
 
-    fn create(&self) {
+    fn exists(&self, id: u64) -> bool {
+        self.all.with(|n| n.iter().any(|x| x.id == id))
+    }
+
+    fn create(&self, title: &str, body: &str) -> u64 {
         let mut id = 0;
-        self.all.update(|n| id = model::create(n));
+        self.all.update(|n| {
+            id = model::create(n);
+            model::edit(n, id, title, body);
+        });
         batch(|| {
             // Clear the search so the new note is visible.
             self.query.set(String::new());
             self.selected.set(Some(id));
         });
+        id
     }
 
-    fn ask_delete(&self, id: u64) {
-        batch(|| {
-            self.pending_delete.set(Some(id));
-            self.delete_open.set(true);
-        });
-    }
-
-    fn confirm_delete(&self) {
-        let Some(id) = self.pending_delete.get_untracked() else { return };
+    fn delete(&self, id: u64) {
         let mut next = None;
         self.all.update(|n| next = model::delete(n, id));
-        batch(|| {
-            if self.selected.get_untracked() == Some(id) {
-                self.selected.set(next);
-            }
-            self.pending_delete.set(None);
-            self.delete_open.set(false);
-        });
-        toast::info("Note deleted");
+        if self.selected.get_untracked() == Some(id) {
+            self.selected.set(next);
+        }
     }
+}
+
+/// Everything Notes can do, as commands: each one is a menu item, a
+/// shortcut, a palette entry and an MCP tool for agents (`notes --mcp`).
+fn register_commands(notes: Notes) {
+    use ripplet::command::Value;
+    let h = notes.history;
+    let note_json = |n: &Note| command::json!({ "id": n.id, "title": n.title, "body": n.body });
+    let find = move |id: u64| -> Result<Note, String> {
+        notes.all.with_untracked(|n| n.iter().find(|x| x.id == id).cloned()).ok_or(format!("no note {id}"))
+    };
+
+    command::register(
+        Command::new("note.new", "New note")
+            .category("Note")
+            .keys("mod-n")
+            .description("Creates a note, optionally with a title and text, and opens it. Returns its id.")
+            .param(Param::string("title", "Title").optional())
+            .param(Param::string("body", "Text").optional())
+            .undoable(h)
+            .run_with(move |args| {
+                let title: Option<String> = args.opt("title")?;
+                let body: Option<String> = args.opt("body")?;
+                let id = notes.create(title.as_deref().unwrap_or(""), body.as_deref().unwrap_or(""));
+                Ok(command::json!({ "id": id }))
+            }),
+    );
+    command::register(
+        Command::new("note.delete", "Delete note")
+            .category("Note")
+            .keys("mod-shift-backspace")
+            .description("Deletes a note (the open one if no id is given). Undoable.")
+            .param(Param::integer("id", "Which note").optional())
+            .enabled_when(move || notes.selected.get().is_some_and(|id| notes.exists(id)))
+            .undoable(h)
+            .run_with(move |args| {
+                let id = match args.opt::<u64>("id")? {
+                    Some(id) => id,
+                    None => notes.selected.get_untracked().ok_or("no note is open")?,
+                };
+                let title = find(id)?.display_title().to_owned();
+                notes.delete(id);
+                toast::info(format!("Deleted “{title}”. {} to undo.", command::format_keys("mod-z")));
+                Ok(Value::Null)
+            }),
+    );
+    command::register(
+        Command::new("note.list", "List notes")
+            .description(
+                "Lists notes (id, title, first line), most recently edited first, optionally filtered.",
+            )
+            .param(Param::string("query", "Search text").optional())
+            .hide_from_palette()
+            .run_with(move |args| {
+                let query: String = args.opt("query")?.unwrap_or_default();
+                let rows = notes.all.with_untracked(|n| model::rows(n, &query));
+                Ok(rows
+                    .iter()
+                    .map(|r| command::json!({ "id": r.id, "title": r.title, "snippet": r.snippet }))
+                    .collect())
+            }),
+    );
+    command::register(
+        Command::new("note.read", "Read note")
+            .description("Returns a note's title and full text.")
+            .param(Param::integer("id", "Which note"))
+            .hide_from_palette()
+            .run_with(move |args| Ok(note_json(&find(args.get("id")?)?))),
+    );
+    command::register(
+        Command::new("note.write", "Write note")
+            .description("Replaces a note's title and/or text. Undoable.")
+            .param(Param::integer("id", "Which note"))
+            .param(Param::string("title", "New title").optional())
+            .param(Param::string("body", "New text").optional())
+            .hide_from_palette()
+            .undoable(h)
+            .run_with(move |args| {
+                let note = find(args.get("id")?)?;
+                let title: String = args.opt("title")?.unwrap_or(note.title);
+                let body: String = args.opt("body")?.unwrap_or(note.body);
+                notes.all.update(|n| _ = model::edit(n, note.id, &title, &body));
+                Ok(Value::Null)
+            }),
+    );
+    command::register(
+        Command::new("note.open", "Open note")
+            .description("Shows a note in the editor.")
+            .param(Param::integer("id", "Which note"))
+            .hide_from_palette()
+            .run_with(move |args| {
+                let id = find(args.get("id")?)?.id;
+                notes.selected.set(Some(id));
+                Ok(Value::Null)
+            }),
+    );
+    command::register(
+        Command::new("note.search", "Search notes")
+            .category("Note")
+            .description("Filters the sidebar.")
+            .param(Param::string("query", "Search text"))
+            .run_with(move |args| {
+                notes.query.set(args.get("query")?);
+                Ok(Value::Null)
+            }),
+    );
+    h.commands();
 }
 
 fn app(notes: Notes) -> Component {
     component_with(move |_, cx| {
-        set_app_menus(
-            cx,
+        register_commands(notes);
+        // Rebuilt when commands come and go or change state.
+        app_menus(cx, move || {
             vec![
                 AppMenu::new(
                     "File",
                     vec![
-                        MenuItem::new("New note", move || notes.create()).hint("Ctrl+N"),
+                        command::menu_item("note.new"),
                         MenuItem::separator(),
-                        MenuItem::with_app("Quit", |_, cx| cx.quit()).hint("Ctrl+Q"),
+                        MenuItem::with_app("Quit", |_, cx| cx.quit()).hint(command::format_keys("mod-q")),
                     ],
                 ),
                 AppMenu::new(
                     "Edit",
                     vec![
-                        MenuItem::new("Delete note", move || {
-                            if let Some(id) = notes.selected.get_untracked() {
-                                notes.ask_delete(id);
-                            }
-                        })
-                        .danger(),
+                        command::menu_item("edit.undo"),
+                        command::menu_item("edit.redo"),
+                        MenuItem::separator(),
+                        command::menu_item("note.delete").danger(),
                     ],
                 ),
-            ],
-        );
-        shortcut("mod-n", move |_, _| notes.create());
+                AppMenu::new("View", vec![command::menu_item("palette.open")]),
+            ]
+        });
         shortcut("mod-q", |_, cx| cx.quit());
         move |_, _| {
             let t = use_theme();
@@ -115,7 +211,7 @@ fn app(notes: Notes) -> Component {
                 .text_color(t.text)
                 .child(menu_bar())
                 .child(div().flex_1().min_h_0().flex().child(sidebar(notes)).child(editor_pane(notes)))
-                .child(delete_dialog(notes))
+                .child(command_palette())
         }
     })
 }
@@ -148,7 +244,7 @@ fn sidebar(notes: Notes) -> Component {
                         .child(div().flex_1().child(text_input(notes.query).placeholder("Search notes")))
                         .child(
                             ui::button("new-note", "New", Variant::Primary)
-                                .on_click(move |_, _, _| notes.create()),
+                                .on_click(move |_, _, _| command::trigger("note.new", Args::new())),
                         ),
                 )
                 .child(list)
@@ -179,7 +275,8 @@ fn note_row(notes: Notes, row: &Row) -> ContextMenu {
         vec![
             MenuItem::new("Open", move || notes.selected.set(Some(id))),
             MenuItem::separator(),
-            MenuItem::new("Delete", move || notes.ask_delete(id)).danger(),
+            MenuItem::new("Delete", move || command::trigger("note.delete", Args::new().with("id", id)))
+                .danger(),
         ]
     })
     .key(("note-menu", id))
@@ -210,15 +307,30 @@ fn editor(notes: Notes, id: u64) -> Component {
         let is_new = note.title.is_empty() && note.body.is_empty();
         let title = signal(note.title);
         let body = signal(note.body);
-        // Write edits back into the list (and so to disk).
+        // Write edits back into the list (and so to disk)...
         effect(move || {
             let (title, body) = (title.get(), body.get());
             untrack(|| notes.all.update(|n| _ = model::edit(n, id, &title, &body)));
         });
+        // ...and show changes made elsewhere (undo, an agent's `note.write`).
+        effect(move || {
+            let stored =
+                notes.all.with(|n| n.iter().find(|x| x.id == id).map(|x| (x.title.clone(), x.body.clone())));
+            if let Some((t, b)) = stored {
+                untrack(|| {
+                    if title.get() != t {
+                        title.set(t);
+                    }
+                    if body.get() != b {
+                        body.set(b);
+                    }
+                });
+            }
+        });
         let words =
             derived(move || Note { title: title.get(), body: body.get(), ..Note::default() }.word_count());
         move |_, _| {
-            let title_input = text_input(title).placeholder("Title");
+            let title_input = text_input(title).placeholder("Title").text_size(px(22.));
             let title_input = if is_new { title_input.autofocus() } else { title_input };
             div()
                 .size_full()
@@ -226,7 +338,7 @@ fn editor(notes: Notes, id: u64) -> Component {
                 .flex_col()
                 .gap_3()
                 .p_6()
-                .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(title_input))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title_input))
                 .child(
                     div()
                         .flex_1()
@@ -240,41 +352,13 @@ fn editor(notes: Notes, id: u64) -> Component {
                             1 => "1 word".to_owned(),
                             n => format!("{n} words"),
                         }))
-                        .child(
-                            ui::button("delete-note", "Delete", Variant::Danger)
-                                .on_click(move |_, _, _| notes.ask_delete(id)),
-                        ),
+                        .child(ui::button("delete-note", "Delete", Variant::Danger).on_click(
+                            move |_, _, _| command::trigger("note.delete", Args::new().with("id", id)),
+                        )),
                 )
         }
     })
     .key(("editor", id))
-}
-
-fn delete_dialog(notes: Notes) -> Component {
-    modal(notes.delete_open, "Delete this note?", move || {
-        let name = notes
-            .pending_delete
-            .get()
-            .and_then(|id| {
-                notes.all.with(|n| n.iter().find(|x| x.id == id).map(|x| x.display_title().to_owned()))
-            })
-            .unwrap_or_default();
-        ui::column()
-            .gap_4()
-            .child(ui::muted(format!("“{name}” will be deleted. This can't be undone.")))
-            .child(
-                ui::row()
-                    .justify_end()
-                    .child(
-                        ui::button("cancel-delete", "Cancel", Variant::Ghost)
-                            .on_click(move |_, _, _| notes.delete_open.set(false)),
-                    )
-                    .child(
-                        ui::button("confirm-delete", "Delete", Variant::Danger)
-                            .on_click(move |_, _, _| notes.confirm_delete()),
-                    ),
-            )
-    })
 }
 
 #[cfg(test)]
@@ -319,21 +403,47 @@ mod tests {
     }
 
     #[gpui::test]
-    fn delete_asks_first_then_selects_the_next_note(cx: &mut gpui::TestAppContext) {
+    fn delete_selects_the_next_note_and_undo_brings_it_back(cx: &mut gpui::TestAppContext) {
         let notes = state();
         let cx = mount_app(cx, move || app(notes));
         click(cx, "new-note");
         type_text(cx, "Doomed");
 
         click(cx, "delete-note");
-        click(cx, "cancel-delete");
-        assert_eq!(notes.all.with_untracked(Vec::len), 2, "cancel keeps it");
-
-        click(cx, "delete-note");
-        click(cx, "confirm-delete");
         assert_eq!(titles(notes), ["Welcome to Notes"]);
         assert_eq!(notes.selected.get_untracked(), Some(1));
         assert!(!exists(cx, "note-2"));
+
+        command::run("edit.undo", Args::new()).unwrap();
+        assert_eq!(titles(notes), ["Doomed", "Welcome to Notes"], "the deleted note, with its text");
+        assert!(exists(cx, "note-2"));
+    }
+
+    #[gpui::test]
+    fn agents_can_list_read_and_write_notes(cx: &mut gpui::TestAppContext) {
+        use ripplet::automation::handle_mcp;
+        let notes = state();
+        let cx = mount_app(cx, move || app(notes));
+        let call = |name: &str, args: command::Value| {
+            let reply = handle_mcp(&command::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": name, "arguments": args}}))
+            .unwrap();
+            assert_eq!(reply["result"]["isError"], false, "{reply}");
+            reply["result"]["content"][0]["text"].as_str().unwrap().to_owned()
+        };
+        let made = call("note_new", command::json!({"title": "From agent", "body": "Hello"}));
+        assert_eq!(made, r#"{"id":2}"#);
+        assert!(call("note_list", command::json!({"query": "agent"})).contains("From agent"));
+
+        // The open editor shows an agent's edit, and keeps it.
+        call("note_write", command::json!({"id": 2, "body": "Rewritten"}));
+        ripplet::testing::settle(cx);
+        assert!(call("note_read", command::json!({"id": 2})).contains("Rewritten"));
+        command::run("edit.undo", Args::new()).unwrap();
+        assert!(
+            call("note_read", command::json!({"id": 2})).contains("Hello"),
+            "undo reverts the agent's write"
+        );
     }
 
     #[gpui::test]

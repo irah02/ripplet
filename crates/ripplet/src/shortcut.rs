@@ -24,7 +24,7 @@ use std::rc::Rc;
 use gpui::{App, Keystroke, Window};
 use ripplet_reactive::on_cleanup;
 
-type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
+pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub(crate) struct Chord {
@@ -93,10 +93,22 @@ impl Chord {
     }
 }
 
+/// How a shortcut behaves while a text field has focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextPolicy {
+    /// Plain keys (`?`, `j`, `enter`) go to the field; chords with modifiers run.
+    Default,
+    /// Always goes to the field (`mod-z` undoes typing, not the app).
+    Yield,
+    /// Runs even over the field: list navigation inside a palette.
+    Override,
+}
+
 struct Entry {
     id: u64,
     chord: Chord,
     enabled: Option<Rc<dyn Fn() -> bool>>,
+    text: TextPolicy,
     handler: Handler,
 }
 
@@ -107,11 +119,20 @@ thread_local! {
 
 fn register(keys: &str, enabled: Option<Rc<dyn Fn() -> bool>>, handler: Handler) {
     let chord = Chord::parse(keys).unwrap_or_else(|e| panic!("ripplet: {e}"));
+    register_entry(chord, enabled, TextPolicy::Default, handler)
+}
+
+pub(crate) fn register_entry(
+    chord: Chord,
+    enabled: Option<Rc<dyn Fn() -> bool>>,
+    text: TextPolicy,
+    handler: Handler,
+) {
     let id = NEXT_ID.with(|n| {
         n.set(n.get() + 1);
         n.get()
     });
-    REGISTRY.with(|r| r.borrow_mut().push(Entry { id, chord, enabled, handler }));
+    REGISTRY.with(|r| r.borrow_mut().push(Entry { id, chord, enabled, text, handler }));
     on_cleanup(move || {
         let _ = REGISTRY.try_with(|r| r.borrow_mut().retain(|e| e.id != id));
     });
@@ -141,7 +162,14 @@ pub(crate) fn install(cx: &mut App) {
             r.borrow()
                 .iter()
                 .rev()
-                .filter(|e| !(typing && e.chord.is_plain() && e.chord.key != "escape"))
+                .filter(|e| {
+                    !typing
+                        || match e.text {
+                            TextPolicy::Override => true,
+                            TextPolicy::Yield => false,
+                            TextPolicy::Default => !e.chord.is_plain() || e.chord.key == "escape",
+                        }
+                })
                 .filter(|e| e.chord.matches(&event.keystroke))
                 .find(|e| ripplet_reactive::untrack(|| e.enabled.as_ref().is_none_or(|f| f())))
                 .map(|e| e.handler.clone())

@@ -39,55 +39,80 @@
 pub mod animation;
 pub(crate) mod app;
 mod app_menu;
+pub mod automation;
 mod boundary;
 mod bridge;
+pub mod command;
 mod component;
 pub mod controls;
 pub mod devtools;
+pub mod dialogs;
 mod feed;
+mod field_store;
 pub mod focus;
 pub mod form;
+pub mod history;
+pub mod icons;
 mod image;
 mod input;
+pub mod inspector;
 mod list;
 mod menu;
 mod notify;
 mod overlay;
 pub mod paint;
+mod palette;
 #[cfg(feature = "persist")]
 pub mod persist;
+pub mod pointer;
 mod resource;
 mod router;
 mod scheduler;
 mod shortcut;
+mod split;
 mod store;
+mod tabs;
+mod tree;
 pub mod ui;
+pub mod widgets;
 
 pub use app::{App, NewWindow, app_data_dir, data_dir_for, open_window};
-pub use app_menu::{AppMenu, menu_bar, set_app_menus};
+pub use app_menu::{AppMenu, app_menus, menu_bar, set_app_menus};
 pub use boundary::{ErrorReset, error_boundary, suspense};
 pub use bridge::{Sender, channel, listen};
 #[cfg(feature = "tokio")]
 pub use bridge::{set_tokio_handle, spawn_tokio, tokio_handle};
+pub use command::{Args, Command, CommandInfo, Param, ParamKind};
 pub use component::{Component, Mounted, component, component_props, component_with};
 pub use controls::{checkbox, field, segmented, select, switch};
 pub use feed::{Feed, feed};
+pub use field_store::{FieldStore, FieldStoreOps, field_store};
 pub use form::{Field, Form, form, rules};
+pub use history::UndoHistory;
+pub use icons::{Icon, icon};
 pub use image::{Image, ImageData, image};
 pub use input::{SelectableText, TextArea, TextInput, selectable_text, text_area, text_input};
 pub use list::{ForEach, ListSource, for_each, virtual_list};
 pub use menu::{ContextMenu, MenuItem, context_menu, menu, popover, tooltip};
 pub use notify::{Notification, dismiss_notification, notify};
+pub use palette::command_palette;
 #[cfg(feature = "persist")]
 pub use persist::{persisted, persisted_map};
+pub use pointer::{DragEvent, DragPhase, drag_area};
 pub use resource::{AsyncState, Resource, resource};
+/// `#[derive(Store)]`: a field-level store (see [`FieldStore`]).
+pub use ripplet_macros::{Inspect, Store};
+pub use widgets::{GradientStop, color_picker, curves, gradient_editor, number_field, slider};
 #[cfg(feature = "test-support")]
 pub mod testing;
 pub use overlay::{Toast, ToastKind, modal, toast, toaster};
 pub use router::{Navigator, Params, Router, link, use_navigator};
 pub use scheduler::{init, sleep, spawn_background, spawn_local};
 pub use shortcut::{shortcut, shortcut_when};
+pub use split::{Split, split};
 pub use store::{Dispatch, Store, reducer, store};
+pub use tabs::{TabBar, tab_bar};
+pub use tree::{TreeItem, TreeView, tree_view};
 
 pub use gpui;
 pub use ripplet_reactive as reactive;
@@ -99,6 +124,8 @@ pub use ripplet_reactive::{
 
 /// Everything you usually need: Ripplet plus GPUI's element and styling traits.
 pub mod prelude {
+    pub use crate::command::{self, Args, Command, Param};
+    pub use crate::inspector::{Choices, inspector};
     #[cfg(feature = "tokio")]
     pub use crate::spawn_tokio;
     pub use crate::ui::{self, Theme, Variant, use_theme};
@@ -108,16 +135,24 @@ pub mod prelude {
         memo, on_cleanup, provide_context, resource, signal, sleep, spawn_background, spawn_local, text_area,
         text_input, untrack, use_context, use_navigator, watch,
     };
-    pub use crate::{AppMenu, Notification, dismiss_notification, menu_bar, notify, set_app_menus};
+    pub use crate::{
+        AppMenu, Notification, app_menus, dismiss_notification, menu_bar, notify, set_app_menus,
+    };
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{
-        Dispatch, Feed, ForEach, SignalMap, Store, feed, for_each, reducer, signal_map, store, virtual_list,
+        Dispatch, Feed, FieldStore, FieldStoreOps, ForEach, SignalMap, Store, feed, field_store, for_each,
+        reducer, signal_map, store, virtual_list,
     };
-    pub use crate::{ErrorReset, error_boundary, suspense};
+    pub use crate::{
+        DragEvent, DragPhase, GradientStop, color_picker, curves, drag_area, gradient_editor, number_field,
+        slider,
+    };
+    pub use crate::{ErrorReset, UndoHistory, command_palette, error_boundary, suspense};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
+    pub use crate::{Icon, Inspect, TabBar, TreeItem, icon, tab_bar, tree_view};
     pub use crate::{NewWindow, Sender, channel, listen, open_window};
     pub use crate::{SelectableText, selectable_text};
-    pub use crate::{modal, shortcut, shortcut_when, toast};
+    pub use crate::{modal, shortcut, shortcut_when, split, toast};
     #[cfg(feature = "persist")]
     pub use crate::{persisted, persisted_map};
     pub use gpui::prelude::*;

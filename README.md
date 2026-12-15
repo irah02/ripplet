@@ -116,9 +116,20 @@ fn main() {
 In this repository, under [`apps/`](apps), built only on Ripplet's public API and tested
 headlessly:
 
+* **Prism** (`cargo run --release -p ripplet-prism [image]`): a layered image editor in the
+  style of pro suites. Documents in tabs, each with its own undo history; a tiled canvas where
+  only changed tiles are recomposited; pixel layers with blend modes, opacity and locks;
+  non-destructive adjustment layers (curves, levels, hue/saturation and more); marquee,
+  ellipse and lasso selections that confine painting and filters; blur, sharpen, noise and
+  stylize filters previewed live off the UI thread; crop, resize, rotate; brush, eraser,
+  fill, gradient, eyedropper, move and zoom tools; docked Properties, Adjustments, Colour,
+  Swatches, Navigator, Histogram, Layers and History panels; open PNG/JPEG/WebP, save
+  layered `.prism` documents, export. Every action is a command, so an AI agent can edit
+  images with it: `prism --mcp`.
 * **Notes** (`cargo run -p ripplet-notes`): notes saved as you type, live search, a virtual
-  list sidebar, keyed editors, a context menu, a confirmation dialog, toasts, shortcuts and
-  app menus.
+  list sidebar, keyed editors, context menus and toasts. Every action is a command, so it has
+  a shortcut, a menu item, a palette entry and undo, and AI agents can use the app over MCP
+  (`notes --mcp`).
 * **Files** (`cargo run -p ripplet-files -- [folder]`): a file browser with folders listed on
   background threads, a reducer for back/forward history, breadcrumbs, keyboard navigation,
   a filter, hidden files, and image and text previews.
@@ -161,7 +172,7 @@ let view = cx.new(|cx| ripplet::Mounted::from_component(settings_page(), window,
 - [x] Error boundaries and coordinated loading (`Suspense` across resources)
 - [x] Menus, context menus, popovers, tooltips; selectable text; images that free GPU memory
 - [x] Multi-line text area, undo, long-line scrolling in `text_input`
-- [ ] Field-level stores (`#[derive(Store)]`)
+- [x] Field-level stores (`#[derive(Store)]`)
 - [x] Multi-window apps, native menus, notifications
 - [ ] `gpui-component` adapters
 - [x] Devtools: node counts and per-component render stats

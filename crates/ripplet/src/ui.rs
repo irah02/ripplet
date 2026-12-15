@@ -1,6 +1,7 @@
 //! A small set of themed primitives. Everything returns plain GPUI elements,
 //! so you can keep chaining GPUI style methods (`.mt_2()`, `.w_full()`...).
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Div, ElementId, Hsla, InteractiveElement, ParentElement, SharedString, Stateful,
     StatefulInteractiveElement, Styled, div, hsla, px,
@@ -31,6 +32,9 @@ pub struct Theme {
     pub danger: Hsla,
     /// The keyboard focus ring (see [`crate::focus::focus_ring`]).
     pub focus: Hsla,
+    /// How compact controls are: text and control heights are multiplied
+    /// by it. 1.0 is the default; below 1 suits tools with many panels.
+    pub density: f32,
 }
 
 impl Theme {
@@ -46,6 +50,7 @@ impl Theme {
             accent_text: hsla(38. / 360., 0.6, 0.06, 1.),
             danger: hsla(9. / 360., 0.72, 0.62, 1.),
             focus: hsla(38. / 360., 0.74, 0.56, 1.),
+            density: 1.,
         }
     }
 
@@ -61,7 +66,33 @@ impl Theme {
             accent_text: hsla(42. / 360., 0.3, 0.96, 1.),
             danger: hsla(9. / 360., 0.68, 0.45, 1.),
             focus: hsla(212. / 360., 0.85, 0.48, 1.),
+            density: 1.,
         }
+    }
+
+    /// Neutral greys with a blue accent, for creative and pro tools where
+    /// the chrome must not tint the user's colours.
+    pub fn studio() -> Self {
+        Theme {
+            background: hsla(0., 0., 0.118, 1.),
+            surface: hsla(0., 0., 0.165, 1.),
+            border: hsla(0., 0., 0.235, 1.),
+            text: hsla(0., 0., 0.9, 1.),
+            muted: hsla(0., 0., 0.6, 1.),
+            accent: hsla(217. / 360., 0.91, 0.57, 1.),
+            accent_text: hsla(0., 0., 1., 1.),
+            danger: hsla(4. / 360., 0.8, 0.62, 1.),
+            focus: hsla(217. / 360., 0.91, 0.62, 1.),
+            density: 0.86,
+        }
+    }
+}
+
+impl Theme {
+    /// `size` scaled by [`density`](Self::density), for text and control
+    /// sizes that should follow it.
+    pub fn scaled(&self, size: f32) -> gpui::Pixels {
+        px((size * self.density).round())
     }
 }
 
@@ -87,7 +118,7 @@ pub fn heading(text: impl Into<SharedString>) -> Div {
 }
 
 pub fn muted(text: impl Into<SharedString>) -> Div {
-    div().text_sm().text_color(use_theme().muted).child(text.into())
+    div().text_size(use_theme().scaled(14.)).text_color(use_theme().muted).child(text.into())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -96,6 +127,47 @@ pub enum Variant {
     Primary,
     Ghost,
     Danger,
+}
+
+/// A square, icon-only ghost button, 28px. `label` is its tooltip and its
+/// name for screen readers. Pass `selected` to show it pressed (a tool in a
+/// toolbar).
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    icon: crate::icons::Icon,
+    label: impl Into<SharedString>,
+    selected: bool,
+) -> Stateful<Div> {
+    let t = use_theme();
+    let label: SharedString = label.into();
+    let id = id.into();
+    let selector = id.to_string();
+    let tip = label.clone();
+    div()
+        .id(id)
+        .debug_selector(move || selector.clone())
+        .focusable()
+        .tab_stop(true)
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .aria_selected(selected)
+        .focus_visible(move |s| crate::focus::focus_ring(s, &t))
+        .tooltip(crate::menu::tooltip(tip))
+        .size(t.scaled(28.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .cursor_pointer()
+        .map(|d| {
+            if selected {
+                d.bg(t.accent.opacity(0.22)).text_color(t.accent)
+            } else {
+                d.text_color(t.muted).hover(move |s| s.bg(t.border.opacity(0.7)).text_color(t.text))
+            }
+        })
+        .child(crate::icons::icon(icon))
 }
 
 /// A clickable button. Add a handler with `.on_click(move |_, _, _| ...)`.
@@ -122,7 +194,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         .aria_label(label.clone())
         .focus_visible(move |s| crate::focus::focus_ring(s, &t))
         .px_3()
-        .h(px(30.))
+        .h(t.scaled(30.))
         .flex()
         .items_center()
         .justify_center()
@@ -131,7 +203,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         .border_color(border)
         .bg(bg)
         .text_color(fg)
-        .text_sm()
+        .text_size(t.scaled(14.))
         .font_weight(gpui::FontWeight::MEDIUM)
         .cursor_pointer()
         .hover(move |s| s.bg(hover))

@@ -1,0 +1,1043 @@
+//! Controls for creative and pro tools, bound to signals like the
+//! [`controls`](crate::controls): [`slider`], [`number_field`] (drag to
+//! scrub), [`color_picker`], [`curves`] and [`gradient_editor`].
+//!
+//! Each can record its edits in an [`UndoHistory`] with `.history(h, label)`:
+//! a whole drag becomes one undo step. The history must `track` the signal
+//! (as for any undoable change).
+//!
+//! ```ignore
+//! div()
+//!     .child(number_field("size", brush.size).label("Size").range(1., 500.).suffix("px"))
+//!     .child(slider("opacity", layer.opacity, 0.0..=1.0).history(history, "Opacity"))
+//!     .child(color_picker("color", brush.color).history(history, "Brush colour"))
+//! ```
+
+use std::ops::RangeInclusive;
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Hsla, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathBuilder, Rgba,
+    SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, fill, hsla, linear_color_stop,
+    linear_gradient, point, px, size,
+};
+use ripplet_reactive::{Signal, effect, signal, untrack};
+
+use crate::component::{Component, component};
+use crate::focus::focus_ring;
+use crate::history::UndoHistory;
+use crate::input::text_input;
+use crate::pointer::{DragEvent, DragPhase, drag_area};
+use crate::ui::use_theme;
+
+/// Where a control records its edits.
+#[derive(Clone)]
+struct Recorder(Option<(UndoHistory, SharedString)>);
+
+impl Recorder {
+    fn edit(&self, key: &str, f: impl FnOnce()) {
+        match &self.0 {
+            Some((h, label)) => h.transact_merging(SharedString::from(key.to_owned()), label.clone(), f),
+            None => f(),
+        }
+    }
+    fn end(&self) {
+        if let Some((h, _)) = &self.0 {
+            h.seal();
+        }
+    }
+}
+
+fn snap(v: f32, step: f32, range: &RangeInclusive<f32>) -> f32 {
+    let v = if step > 0. { (v / step).round() * step } else { v };
+    v.clamp(*range.start(), *range.end())
+}
+
+// ===========================================================================
+// Slider
+// ===========================================================================
+
+/// A horizontal slider for `value` in `range`. Drag the track, or focus it
+/// and use the arrow keys (Shift for bigger steps), Home and End.
+pub fn slider(id: impl Into<SharedString>, value: Signal<f32>, range: RangeInclusive<f32>) -> Slider {
+    Slider { id: id.into(), value, range, step: 0., recorder: Recorder(None), theme: use_theme() }
+}
+
+/// Builder returned by [`slider`].
+#[derive(IntoElement)]
+pub struct Slider {
+    id: SharedString,
+    value: Signal<f32>,
+    range: RangeInclusive<f32>,
+    step: f32,
+    recorder: Recorder,
+    /// Read when built: `render` runs later, outside the component.
+    theme: crate::ui::Theme,
+}
+
+impl Slider {
+    /// Rounds values to multiples of `step`.
+    pub fn step(mut self, step: f32) -> Self {
+        self.step = step;
+        self
+    }
+    /// Records each drag (or key press) as an undo step.
+    pub fn history(mut self, history: UndoHistory, label: impl Into<SharedString>) -> Self {
+        self.recorder = Recorder(Some((history, label.into())));
+        self
+    }
+}
+
+impl gpui::RenderOnce for Slider {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let Slider { id, value, range, step, recorder, theme: t } = self;
+        let (lo, hi) = (*range.start(), *range.end());
+        let fraction = ((value.get() - lo) / (hi - lo).max(f32::EPSILON)).clamp(0., 1.);
+        let key_step = if step > 0. { step } else { (hi - lo) / 100. };
+        let (r1, r2) = (recorder.clone(), recorder);
+        let (range1, range2) = (range.clone(), range);
+        let key = id.to_string();
+        let key2 = key.clone();
+        let selector = id.to_string();
+        drag_area(gpui::ElementId::Name(id.clone()), move |e: &DragEvent, _, _| {
+            if e.phase == DragPhase::End {
+                r1.end();
+                return;
+            }
+            let (fx, _) = e.fraction();
+            r1.edit(&key, || value.set(snap(lo + fx * (hi - lo), step, &range1)));
+        })
+        .debug_selector(move || selector.clone())
+        .focusable()
+        .tab_stop(true)
+        .role(gpui::Role::Slider)
+        .focus_visible(move |s| focus_ring(s, &t))
+        .on_key_down(move |e: &KeyDownEvent, window, cx| {
+            let k = &e.keystroke;
+            let big = if k.modifiers.shift { 10. } else { 1. };
+            let current = value.get_untracked();
+            let next = match k.key.as_str() {
+                "left" | "down" => current - key_step * big,
+                "right" | "up" => current + key_step * big,
+                "home" => lo,
+                "end" => hi,
+                _ => return,
+            };
+            r2.edit(&key2, || value.set(snap(next, step, &range2)));
+            r2.end();
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .h(px(20.))
+        .w_full()
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(4.))
+                .rounded_full()
+                .bg(t.border)
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .h_full()
+                        .rounded_full()
+                        .bg(t.accent)
+                        .w(gpui::relative(fraction)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(-5.))
+                        .left(gpui::relative(fraction))
+                        .ml(px(-7.))
+                        .size(px(14.))
+                        .rounded_full()
+                        .bg(t.text)
+                        .border_2()
+                        .border_color(t.accent),
+                ),
+        )
+    }
+}
+
+// ===========================================================================
+// Number field
+// ===========================================================================
+
+/// A numeric field: drag its label left/right to scrub the value (Shift ×10,
+/// Alt ÷10), type into it, or use ↑/↓ while it's focused.
+pub fn number_field(id: impl Into<SharedString>, value: Signal<f32>) -> NumberField {
+    NumberField {
+        id: id.into(),
+        value,
+        range: f32::MIN..=f32::MAX,
+        step: 1.,
+        precision: 0,
+        label: None,
+        suffix: None,
+        recorder: Recorder(None),
+    }
+}
+
+/// Builder returned by [`number_field`].
+pub struct NumberField {
+    id: SharedString,
+    value: Signal<f32>,
+    range: RangeInclusive<f32>,
+    step: f32,
+    precision: usize,
+    label: Option<SharedString>,
+    suffix: Option<SharedString>,
+    recorder: Recorder,
+}
+
+impl NumberField {
+    pub fn range(mut self, min: f32, max: f32) -> Self {
+        self.range = min..=max;
+        self
+    }
+    /// The change per pixel dragged and per arrow key.
+    pub fn step(mut self, step: f32) -> Self {
+        self.step = step;
+        self
+    }
+    /// Decimal places shown.
+    pub fn precision(mut self, digits: usize) -> Self {
+        self.precision = digits;
+        self
+    }
+    /// The draggable label on the left ("W", "Size").
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+    /// A unit shown after the value ("px", "%").
+    pub fn suffix(mut self, suffix: impl Into<SharedString>) -> Self {
+        self.suffix = Some(suffix.into());
+        self
+    }
+    pub fn history(mut self, history: UndoHistory, label: impl Into<SharedString>) -> Self {
+        self.recorder = Recorder(Some((history, label.into())));
+        self
+    }
+}
+
+impl IntoElement for NumberField {
+    type Element = <Component as IntoElement>::Element;
+
+    fn into_element(self) -> Self::Element {
+        let NumberField { id, value, range, step, precision, label, suffix, recorder } = self;
+        let key = id.clone();
+        component(move || {
+            let format = move |v: f32| format!("{v:.precision$}");
+            let text = signal(format(value.get_untracked()));
+            // Typing commits valid numbers as you go...
+            {
+                let (range, recorder, id) = (range.clone(), recorder.clone(), id.to_string());
+                effect(move || {
+                    let typed = text.get();
+                    if let Ok(v) = typed.trim().parse::<f32>() {
+                        let v = v.clamp(*range.start(), *range.end());
+                        if untrack(|| value.get()) != v {
+                            untrack(|| recorder.edit(&id, || value.set(v)));
+                        }
+                    }
+                });
+            }
+            // ...and the text follows changes made elsewhere.
+            effect(move || {
+                let v = value.get();
+                let shown = untrack(|| text.get());
+                if shown.trim().parse::<f32>().ok() != Some(v) {
+                    untrack(|| text.set(format(v)));
+                }
+            });
+            move |_, _| {
+                let t = use_theme();
+                let (r1, r2, range1, range2) =
+                    (recorder.clone(), recorder.clone(), range.clone(), range.clone());
+                let (k1, k2) = (id.to_string(), id.to_string());
+                let scrub_selector = format!("{id}-scrub");
+                let handle = drag_area(
+                    gpui::ElementId::Name(format!("{id}-scrub").into()),
+                    move |e: &DragEvent, _, _| match e.phase {
+                        DragPhase::End => r1.end(),
+                        DragPhase::Move => {
+                            let mul = if e.modifiers.shift {
+                                10.
+                            } else if e.modifiers.alt {
+                                0.1
+                            } else {
+                                1.
+                            };
+                            let v = value.get_untracked() + f32::from(e.delta.x) * step * mul;
+                            r1.edit(&k1, || value.set(v.clamp(*range1.start(), *range1.end())));
+                        }
+                        _ => {}
+                    },
+                )
+                .debug_selector(move || scrub_selector.clone())
+                .cursor(gpui::CursorStyle::ResizeLeftRight)
+                .px_2()
+                .h_full()
+                .flex()
+                .items_center()
+                .text_xs()
+                .text_color(t.muted)
+                .child(label.clone().unwrap_or_else(|| "↔".into()));
+                div()
+                    .id(gpui::ElementId::Name(format!("{id}-number").into()))
+                    .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                        let dir = match e.keystroke.key.as_str() {
+                            "up" => 1.,
+                            "down" => -1.,
+                            _ => return,
+                        };
+                        let mul = if e.keystroke.modifiers.shift { 10. } else { 1. };
+                        let v =
+                            (value.get_untracked() + dir * step * mul).clamp(*range2.start(), *range2.end());
+                        r2.edit(&k2, || value.set(v));
+                        r2.end();
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    })
+                    .flex()
+                    .items_center()
+                    .h(use_theme().scaled(36.))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(t.border)
+                    .bg(t.surface)
+                    .overflow_hidden()
+                    .child(handle)
+                    .child(div().flex_1().min_w_0().pl_1().child(text_input(text).bare()))
+                    .when_some(suffix.clone(), |d, s| {
+                        d.child(div().pr_2().text_xs().text_color(t.muted).child(s))
+                    })
+            }
+        })
+        .key(gpui::ElementId::Name(key))
+        .into_element()
+    }
+}
+
+// ===========================================================================
+// Colour
+// ===========================================================================
+
+/// HSV (all 0..=1) to GPUI's HSLA.
+pub fn hsv_to_hsla(h: f32, s: f32, v: f32, a: f32) -> Hsla {
+    let l = v * (1. - s / 2.);
+    let sl = if l <= 0. || l >= 1. { 0. } else { (v - l) / l.min(1. - l) };
+    hsla(h, sl, l, a)
+}
+
+/// GPUI's HSLA to HSV (h, s, v), all 0..=1.
+pub fn hsla_to_hsv(c: Hsla) -> (f32, f32, f32) {
+    let v = c.l + c.s * c.l.min(1. - c.l);
+    let s = if v <= 0. { 0. } else { 2. * (1. - c.l / v) };
+    (c.h, s, v)
+}
+
+/// `#rrggbb` (or `#rrggbbaa` when not opaque).
+pub fn to_hex(c: Hsla) -> String {
+    let Rgba { r, g, b, a } = c.to_rgb();
+    let byte = |x: f32| (x.clamp(0., 1.) * 255.).round() as u8;
+    if a >= 0.999 {
+        format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b))
+    } else {
+        format!("#{:02x}{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b), byte(a))
+    }
+}
+
+/// Parses `#rgb`, `#rrggbb` or `#rrggbbaa` (the `#` is optional).
+pub fn parse_hex(text: &str) -> Option<Hsla> {
+    let hex = text.trim().trim_start_matches('#');
+    let digits = |s: &str| u8::from_str_radix(s, 16).ok().map(|v| v as f32 / 255.);
+    let (r, g, b, a) = match hex.len() {
+        3 => {
+            let d = |i: usize| digits(&hex[i..=i].repeat(2));
+            (d(0)?, d(1)?, d(2)?, 1.)
+        }
+        6 | 8 => (
+            digits(&hex[0..2])?,
+            digits(&hex[2..4])?,
+            digits(&hex[4..6])?,
+            if hex.len() == 8 { digits(&hex[6..8])? } else { 1. },
+        ),
+        _ => return None,
+    };
+    Some(Rgba { r, g, b, a }.into())
+}
+
+/// A colour picker: a saturation/brightness field, hue and alpha strips, and
+/// a hex field.
+pub fn color_picker(id: impl Into<SharedString>, color: Signal<Hsla>) -> ColorPicker {
+    ColorPicker { id: id.into(), color, alpha: true, recorder: Recorder(None) }
+}
+
+/// Builder returned by [`color_picker`].
+pub struct ColorPicker {
+    id: SharedString,
+    color: Signal<Hsla>,
+    alpha: bool,
+    recorder: Recorder,
+}
+
+impl ColorPicker {
+    /// Hides the alpha strip (colours stay opaque).
+    pub fn no_alpha(mut self) -> Self {
+        self.alpha = false;
+        self
+    }
+    pub fn history(mut self, history: UndoHistory, label: impl Into<SharedString>) -> Self {
+        self.recorder = Recorder(Some((history, label.into())));
+        self
+    }
+}
+
+const HUES: [f32; 7] = [0., 1. / 6., 2. / 6., 3. / 6., 4. / 6., 5. / 6., 1.];
+
+fn close(a: Hsla, b: Hsla) -> bool {
+    let (x, y) = (a.to_rgb(), b.to_rgb());
+    (x.r - y.r).abs() < 0.002
+        && (x.g - y.g).abs() < 0.002
+        && (x.b - y.b).abs() < 0.002
+        && (x.a - y.a).abs() < 0.002
+}
+
+impl IntoElement for ColorPicker {
+    type Element = <Component as IntoElement>::Element;
+
+    fn into_element(self) -> Self::Element {
+        let ColorPicker { id, color, alpha, recorder } = self;
+        let key = id.clone();
+        component(move || {
+            // HSV kept separately: hue survives grey and black.
+            let (h0, s0, v0) = hsla_to_hsv(color.get_untracked());
+            let hsv = signal((h0, s0, v0));
+            let hex = signal(to_hex(color.get_untracked()));
+            effect(move || {
+                let c = color.get();
+                untrack(|| {
+                    let (h, s, v) = hsv.get();
+                    if !close(hsv_to_hsla(h, s, v, c.a), c) {
+                        let (nh, ns, nv) = hsla_to_hsv(c);
+                        hsv.set((if ns < 0.001 || nv < 0.001 { h } else { nh }, ns, nv));
+                    }
+                    if parse_hex(&hex.get()).is_none_or(|p| !close(p, c)) {
+                        hex.set(to_hex(c));
+                    }
+                });
+            });
+            {
+                let (recorder, id) = (recorder.clone(), id.to_string());
+                effect(move || {
+                    if let Some(c) = parse_hex(&hex.get()) {
+                        let c = if alpha { c } else { Hsla { a: 1., ..c } };
+                        if !untrack(|| close(color.get(), c)) {
+                            untrack(|| {
+                                recorder.edit(&id, || color.set(c));
+                                recorder.end();
+                            });
+                        }
+                    }
+                });
+            }
+            let set_hsv = {
+                let (recorder, id) = (recorder.clone(), id.to_string());
+                Rc::new(move |h: f32, s: f32, v: f32| {
+                    hsv.set((h, s, v));
+                    let a = color.get_untracked().a;
+                    recorder.edit(&id, || color.set(hsv_to_hsla(h, s, v, a)));
+                })
+            };
+            move |_, _| {
+                let t = use_theme();
+                let (h, s, v) = hsv.get();
+                let current = color.get();
+                let pure = hsv_to_hsla(h, 1., 1., 1.);
+                let (r1, r2, r3) = (recorder.clone(), recorder.clone(), recorder.clone());
+                let (set1, set2) = (set_hsv.clone(), set_hsv.clone());
+                let key_a = id.to_string();
+                let field = drag_area(gpui::ElementId::Name(format!("{id}-sv").into()), move |e, _, _| {
+                    if e.phase == DragPhase::End {
+                        return r1.end();
+                    }
+                    let (fx, fy) = e.fraction();
+                    let (h, _, _) = hsv.get_untracked();
+                    set1(h, fx, 1. - fy);
+                })
+                .debug_selector({
+                    let s = format!("{id}-sv");
+                    move || s.clone()
+                })
+                .w_full()
+                .h(px(150.))
+                .rounded_md()
+                .overflow_hidden()
+                .bg(pure)
+                .cursor_crosshair()
+                .child(div().absolute().size_full().bg(linear_gradient(
+                    90.,
+                    linear_color_stop(hsla(0., 0., 1., 1.), 0.),
+                    linear_color_stop(hsla(0., 0., 1., 0.), 1.),
+                )))
+                .child(div().absolute().size_full().bg(linear_gradient(
+                    180.,
+                    linear_color_stop(hsla(0., 0., 0., 0.), 0.),
+                    linear_color_stop(hsla(0., 0., 0., 1.), 1.),
+                )))
+                .child(
+                    div()
+                        .absolute()
+                        .left(gpui::relative(s))
+                        .top(gpui::relative(1. - v))
+                        .ml(px(-6.))
+                        .mt(px(-6.))
+                        .size(px(12.))
+                        .rounded_full()
+                        .border_2()
+                        .border_color(hsla(0., 0., 1., 1.))
+                        .shadow_sm(),
+                );
+                let hue = drag_area(gpui::ElementId::Name(format!("{id}-hue").into()), move |e, _, _| {
+                    if e.phase == DragPhase::End {
+                        return r2.end();
+                    }
+                    let (_, s, v) = hsv.get_untracked();
+                    set2(e.fraction().0.min(0.9999), s, v);
+                })
+                .debug_selector({
+                    let s = format!("{id}-hue");
+                    move || s.clone()
+                })
+                .w_full()
+                .h(px(12.))
+                .rounded_full()
+                .overflow_hidden()
+                .flex()
+                .children(HUES.windows(2).map(|w| {
+                    div().flex_1().h_full().bg(linear_gradient(
+                        90.,
+                        linear_color_stop(hsla(w[0], 1., 0.5, 1.), 0.),
+                        linear_color_stop(hsla(w[1] % 1., 1., 0.5, 1.), 1.),
+                    ))
+                }))
+                .child(marker(h));
+                let alpha_strip = alpha.then(|| {
+                    drag_area(gpui::ElementId::Name(format!("{id}-alpha").into()), move |e, _, _| {
+                        if e.phase == DragPhase::End {
+                            return r3.end();
+                        }
+                        let a = e.fraction().0;
+                        r3.edit(&key_a, || color.update(|c| c.a = a));
+                    })
+                    .w_full()
+                    .h(px(12.))
+                    .rounded_full()
+                    .overflow_hidden()
+                    .bg(checker())
+                    .child(div().absolute().size_full().bg(linear_gradient(
+                        90.,
+                        linear_color_stop(Hsla { a: 0., ..current }, 0.),
+                        linear_color_stop(Hsla { a: 1., ..current }, 1.),
+                    )))
+                    .child(marker(current.a))
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .w(px(232.))
+                    .child(field)
+                    .child(hue)
+                    .children(alpha_strip)
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                div()
+                                    .size(px(28.))
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(t.border)
+                                    .bg(checker())
+                                    .child(div().size_full().rounded_md().bg(current)),
+                            )
+                            .child(div().flex_1().child(text_input(hex))),
+                    )
+            }
+        })
+        .key(gpui::ElementId::Name(key))
+        .into_element()
+    }
+}
+
+fn marker(fraction: f32) -> gpui::Div {
+    div()
+        .absolute()
+        .top_0()
+        .left(gpui::relative(fraction))
+        .ml(px(-3.))
+        .w(px(6.))
+        .h_full()
+        .rounded_sm()
+        .border_1()
+        .border_color(hsla(0., 0., 0., 0.6))
+        .bg(hsla(0., 0., 1., 0.9))
+}
+
+/// A neutral background that shows transparency.
+fn checker() -> Hsla {
+    hsla(0., 0., 0.75, 1.)
+}
+
+// ===========================================================================
+// Curves
+// ===========================================================================
+
+/// Evaluates a tone curve through `points` (x and y in 0..=1, sorted by x)
+/// at `x`, with monotone cubic interpolation: no overshoot between points.
+/// An empty curve is the identity.
+pub fn curve_eval(points: &[(f32, f32)], x: f32) -> f32 {
+    let n = points.len();
+    match n {
+        0 => return x,
+        1 => return points[0].1,
+        _ => {}
+    }
+    if x <= points[0].0 {
+        return points[0].1;
+    }
+    if x >= points[n - 1].0 {
+        return points[n - 1].1;
+    }
+    // Fritsch–Carlson tangents.
+    let d: Vec<f32> = points.windows(2).map(|w| (w[1].1 - w[0].1) / (w[1].0 - w[0].0).max(1e-6)).collect();
+    let mut m = vec![0f32; n];
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for i in 1..n - 1 {
+        m[i] = if d[i - 1] * d[i] <= 0. { 0. } else { (d[i - 1] + d[i]) / 2. };
+    }
+    for i in 0..n - 1 {
+        if d[i] == 0. {
+            m[i] = 0.;
+            m[i + 1] = 0.;
+        } else {
+            let (a, b) = (m[i] / d[i], m[i + 1] / d[i]);
+            let s = a * a + b * b;
+            if s > 9. {
+                let tau = 3. / s.sqrt();
+                m[i] = tau * a * d[i];
+                m[i + 1] = tau * b * d[i];
+            }
+        }
+    }
+    let i = points.windows(2).position(|w| x < w[1].0).unwrap_or(n - 2);
+    let (x0, y0, x1, y1) = (points[i].0, points[i].1, points[i + 1].0, points[i + 1].1);
+    let h = x1 - x0;
+    let t = (x - x0) / h;
+    let (t2, t3) = (t * t, t * t * t);
+    let y = (2. * t3 - 3. * t2 + 1.) * y0
+        + (t3 - 2. * t2 + t) * h * m[i]
+        + (-2. * t3 + 3. * t2) * y1
+        + (t3 - t2) * h * m[i + 1];
+    y.clamp(0., 1.)
+}
+
+/// A tone-curve editor for points in 0..=1. Drag a point to move it; press
+/// on the curve to add one; drag an inner point out of the box to remove
+/// it. The end points move only vertically.
+pub fn curves(id: impl Into<SharedString>, points: Signal<Vec<(f32, f32)>>) -> Curves {
+    Curves { id: id.into(), points, recorder: Recorder(None), color: None, histogram: None, size: 220. }
+}
+
+/// Builder returned by [`curves`].
+pub struct Curves {
+    id: SharedString,
+    points: Signal<Vec<(f32, f32)>>,
+    recorder: Recorder,
+    color: Option<Hsla>,
+    histogram: Option<Rc<dyn Fn() -> Vec<u32>>>,
+    size: f32,
+}
+
+impl Curves {
+    /// Shows a histogram behind the curve: `bins` (usually 256 counts, dark
+    /// to light) is called on each render, so it can read signals.
+    pub fn histogram(mut self, bins: impl Fn() -> Vec<u32> + 'static) -> Self {
+        self.histogram = Some(Rc::new(bins));
+        self
+    }
+    /// The editor's width and height in pixels (default 220).
+    pub fn size(mut self, size: f32) -> Self {
+        self.size = size;
+        self
+    }
+    pub fn history(mut self, history: UndoHistory, label: impl Into<SharedString>) -> Self {
+        self.recorder = Recorder(Some((history, label.into())));
+        self
+    }
+    /// The curve's colour (e.g. red for a red-channel curve).
+    pub fn color(mut self, color: impl Into<Hsla>) -> Self {
+        self.color = Some(color.into());
+        self
+    }
+}
+
+impl IntoElement for Curves {
+    type Element = <Component as IntoElement>::Element;
+
+    fn into_element(self) -> Self::Element {
+        let Curves { id, points, recorder, color, histogram, size: side } = self;
+        let key = id.clone();
+        component(move || {
+            let dragging = signal(None::<usize>);
+            move |_, _| {
+                let t = use_theme();
+                let stroke = color.unwrap_or(t.text);
+                let pts = points.get();
+                let recorder = recorder.clone();
+                let key = id.to_string();
+                let area = drag_area(gpui::ElementId::Name(format!("{id}-curves").into()), move |e, _, _| {
+                    let (w, h) = (f32::from(e.bounds.size.width), f32::from(e.bounds.size.height));
+                    let x = f32::from(e.local.x) / w.max(1.);
+                    let y = 1. - f32::from(e.local.y) / h.max(1.);
+                    match e.phase {
+                        DragPhase::Start => {
+                            let pts = points.get_untracked();
+                            let near = pts.iter().position(|(px_, py)| {
+                                ((px_ - x) * w).abs() < 8. && ((py - y) * h).abs() < 8.
+                            });
+                            let index = match near {
+                                Some(i) => i,
+                                None => {
+                                    let at = pts.iter().position(|p| p.0 > x).unwrap_or(pts.len());
+                                    recorder.edit(&key, || {
+                                        points.update(|p| p.insert(at, (x.clamp(0., 1.), y.clamp(0., 1.))))
+                                    });
+                                    at
+                                }
+                            };
+                            dragging.set(Some(index));
+                        }
+                        DragPhase::Move => {
+                            let Some(i) = dragging.get_untracked() else { return };
+                            recorder.edit(&key, || {
+                                points.update(|p| {
+                                    let last = p.len() - 1;
+                                    let (lo, hi) = match i {
+                                        0 => (0., 0.),
+                                        i if i == last => (1., 1.),
+                                        i => (p[i - 1].0 + 0.01, p[i + 1].0 - 0.01),
+                                    };
+                                    p[i] = (x.clamp(lo, hi.max(lo)), y.clamp(0., 1.));
+                                })
+                            });
+                        }
+                        DragPhase::End => {
+                            if let Some(i) = dragging.get_untracked() {
+                                let len = points.with_untracked(Vec::len);
+                                let outside = !(-0.15..=1.15).contains(&y) || !(-0.15..=1.15).contains(&x);
+                                if outside && i > 0 && i + 1 < len {
+                                    recorder.edit(&key, || points.update(|p| _ = p.remove(i)));
+                                }
+                            }
+                            dragging.set(None);
+                            recorder.end();
+                        }
+                    }
+                });
+                let curve_pts = pts.clone();
+                let grid = t.border;
+                let bins = histogram.as_ref().map(|h| h()).unwrap_or_default();
+                let bars = t.muted.opacity(0.35);
+                area.debug_selector({
+                    let s = format!("{id}-curves");
+                    move || s.clone()
+                })
+                .size(px(side))
+                .rounded_md()
+                .bg(t.surface)
+                .border_1()
+                .border_color(t.border)
+                .cursor_crosshair()
+                .child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, (), window, _| {
+                            let o = bounds.origin;
+                            let (w, h) = (bounds.size.width, bounds.size.height);
+                            // Square root keeps small counts visible next to peaks.
+                            let peak = bins.iter().copied().max().unwrap_or(0).max(1) as f32;
+                            let bar_w = w / bins.len().max(1) as f32;
+                            for (i, n) in bins.iter().enumerate() {
+                                let bar_h = h * (*n as f32 / peak).sqrt();
+                                window.paint_quad(fill(
+                                    gpui::Bounds::new(
+                                        point(o.x + bar_w * i as f32, o.y + h - bar_h),
+                                        size(bar_w + px(0.5), bar_h),
+                                    ),
+                                    bars,
+                                ));
+                            }
+                            for q in 1..4 {
+                                let f = q as f32 / 4.;
+                                window.paint_quad(fill(
+                                    gpui::Bounds::new(point(o.x + w * f, o.y), size(px(1.), h)),
+                                    grid,
+                                ));
+                                window.paint_quad(fill(
+                                    gpui::Bounds::new(point(o.x, o.y + h * f), size(w, px(1.))),
+                                    grid,
+                                ));
+                            }
+                            let mut path = PathBuilder::stroke(px(2.));
+                            let to_px = |x: f32, y: f32| point(o.x + w * x, o.y + h * (1. - y));
+                            path.move_to(to_px(0., curve_eval(&curve_pts, 0.)));
+                            for s in 1..=96 {
+                                let x = s as f32 / 96.;
+                                path.line_to(to_px(x, curve_eval(&curve_pts, x)));
+                            }
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, stroke);
+                            }
+                        },
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+                .children(pts.iter().map(|&(x, y)| {
+                    div()
+                        .absolute()
+                        .left(gpui::relative(x))
+                        .top(gpui::relative(1. - y))
+                        .ml(px(-5.))
+                        .mt(px(-5.))
+                        .size(px(10.))
+                        .rounded_full()
+                        .bg(t.surface)
+                        .border_2()
+                        .border_color(stroke)
+                }))
+            }
+        })
+        .key(gpui::ElementId::Name(key))
+        .into_element()
+    }
+}
+
+// ===========================================================================
+// Gradient
+// ===========================================================================
+
+/// One colour stop of a gradient, at `position` in 0..=1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GradientStop {
+    pub position: f32,
+    pub color: Hsla,
+}
+
+impl GradientStop {
+    pub fn new(position: f32, color: impl Into<Hsla>) -> Self {
+        GradientStop { position, color: color.into() }
+    }
+}
+
+/// The colour of a gradient at `t`, mixing neighbouring stops in RGB.
+pub fn gradient_sample(stops: &[GradientStop], t: f32) -> Hsla {
+    let mut sorted = stops.to_vec();
+    sorted.sort_by(|a, b| a.position.total_cmp(&b.position));
+    let Some(first) = sorted.first() else { return hsla(0., 0., 0., 0.) };
+    if t <= first.position {
+        return first.color;
+    }
+    for w in sorted.windows(2) {
+        if t <= w[1].position {
+            let f = (t - w[0].position) / (w[1].position - w[0].position).max(1e-6);
+            let (a, b) = (w[0].color.to_rgb(), w[1].color.to_rgb());
+            let lerp = |x: f32, y: f32| x + (y - x) * f;
+            return Rgba { r: lerp(a.r, b.r), g: lerp(a.g, b.g), b: lerp(a.b, b.b), a: lerp(a.a, b.a) }
+                .into();
+        }
+    }
+    sorted.last().expect("non-empty").color
+}
+
+/// A gradient editor: a preview bar with a handle per stop. Drag handles
+/// along the bar; press the bar to add a stop; double-click a handle to
+/// remove it (two stops always stay). The chosen stop is in `selected`, so
+/// you can show a [`color_picker`] for it.
+pub fn gradient_editor(
+    id: impl Into<SharedString>,
+    stops: Signal<Vec<GradientStop>>,
+    selected: Signal<Option<usize>>,
+) -> GradientEditor {
+    GradientEditor { id: id.into(), stops, selected, recorder: Recorder(None) }
+}
+
+/// Builder returned by [`gradient_editor`].
+pub struct GradientEditor {
+    id: SharedString,
+    stops: Signal<Vec<GradientStop>>,
+    selected: Signal<Option<usize>>,
+    recorder: Recorder,
+}
+
+impl GradientEditor {
+    pub fn history(mut self, history: UndoHistory, label: impl Into<SharedString>) -> Self {
+        self.recorder = Recorder(Some((history, label.into())));
+        self
+    }
+}
+
+impl IntoElement for GradientEditor {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let GradientEditor { id, stops, selected, recorder } = self;
+        let t = use_theme();
+        let mut sorted = stops.get();
+        sorted.sort_by(|a, b| a.position.total_cmp(&b.position));
+        let current = selected.get();
+        let key = id.to_string();
+        let mut segments: Vec<AnyElement> = Vec::new();
+        let mut edges = vec![GradientStop::new(0., sorted.first().map_or(t.text, |s| s.color))];
+        edges.extend(sorted.iter().copied());
+        edges.push(GradientStop::new(1., sorted.last().map_or(t.text, |s| s.color)));
+        for w in edges.windows(2) {
+            let width = (w[1].position - w[0].position).max(0.);
+            segments.push(
+                div()
+                    .h_full()
+                    .w(gpui::relative(width))
+                    .bg(linear_gradient(
+                        90.,
+                        linear_color_stop(w[0].color, 0.),
+                        linear_color_stop(w[1].color, 1.),
+                    ))
+                    .into_any_element(),
+            );
+        }
+        let stops_now = stops.get();
+        drag_area(gpui::ElementId::Name(id.clone()), move |e, _, _| {
+            let w = f32::from(e.bounds.size.width).max(1.);
+            let x = (f32::from(e.local.x) / w).clamp(0., 1.);
+            match e.phase {
+                DragPhase::Start => {
+                    let all = stops.get_untracked();
+                    let hit = all.iter().position(|s| ((s.position - x) * w).abs() < 7.);
+                    match hit {
+                        Some(i) if e.click_count >= 2 && all.len() > 2 => {
+                            recorder.edit(&key, || stops.update(|s| _ = s.remove(i)));
+                            recorder.end();
+                            selected.set(None);
+                        }
+                        Some(i) => selected.set(Some(i)),
+                        None => {
+                            let color = gradient_sample(&all, x);
+                            recorder.edit(&key, || stops.update(|s| s.push(GradientStop::new(x, color))));
+                            recorder.end();
+                            selected.set(Some(all.len()));
+                        }
+                    }
+                }
+                DragPhase::Move => {
+                    if let Some(i) = selected.get_untracked() {
+                        recorder.edit(&key, || stops.update(|s| s[i].position = x));
+                    }
+                }
+                DragPhase::End => recorder.end(),
+            }
+        })
+        .debug_selector({
+            let s = id.to_string();
+            move || s.clone()
+        })
+        .w_full()
+        .h(px(34.))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .w_full()
+                .h(px(20.))
+                .rounded_md()
+                .overflow_hidden()
+                .border_1()
+                .border_color(t.border)
+                .flex()
+                .children(segments),
+        )
+        .children(stops_now.iter().enumerate().map(|(i, s)| {
+            div()
+                .absolute()
+                .top(px(16.))
+                .left(gpui::relative(s.position))
+                .ml(px(-6.))
+                .size(px(12.))
+                .rounded_sm()
+                .bg(s.color)
+                .border_2()
+                .border_color(if current == Some(i) { t.accent } else { t.text })
+        }))
+        .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colour_conversions_round_trip() {
+        for (h, s, v) in [(0.0, 1.0, 1.0), (0.33, 0.5, 0.8), (0.9, 0.2, 0.3), (0.5, 0.0, 0.5)] {
+            let (h2, s2, v2) = hsla_to_hsv(hsv_to_hsla(h, s, v, 1.));
+            assert!((s - s2).abs() < 1e-4 && (v - v2).abs() < 1e-4, "{s},{v} -> {s2},{v2}");
+            if s > 0. {
+                assert!((h - h2).abs() < 1e-4);
+            }
+        }
+        assert_eq!(to_hex(parse_hex("#ff8000").unwrap()), "#ff8000");
+        assert_eq!(to_hex(parse_hex("0f0").unwrap()), "#00ff00");
+        assert_eq!(to_hex(parse_hex("#00000080").unwrap()), "#00000080");
+        assert!(parse_hex("#12").is_none() && parse_hex("#zzzzzz").is_none());
+    }
+
+    #[test]
+    fn curves_are_monotone_and_pass_through_points() {
+        let identity = [(0., 0.), (1., 1.)];
+        assert!((curve_eval(&identity, 0.37) - 0.37).abs() < 1e-5);
+        let s_curve = [(0., 0.), (0.25, 0.15), (0.75, 0.85), (1., 1.)];
+        assert!((curve_eval(&s_curve, 0.25) - 0.15).abs() < 1e-5);
+        let mut last = 0.;
+        for i in 0..=100 {
+            let y = curve_eval(&s_curve, i as f32 / 100.);
+            assert!(y >= last - 1e-6, "monotone");
+            last = y;
+        }
+        assert_eq!(curve_eval(&[], 0.4), 0.4);
+    }
+
+    #[test]
+    fn gradients_mix_between_stops() {
+        let black = hsla(0., 0., 0., 1.);
+        let white = hsla(0., 0., 1., 1.);
+        let stops = [GradientStop::new(1., white), GradientStop::new(0., black)];
+        let mid = gradient_sample(&stops, 0.5).to_rgb();
+        assert!((mid.r - 0.5).abs() < 1e-3);
+        assert_eq!(gradient_sample(&stops, -1.), black);
+        assert_eq!(gradient_sample(&stops, 2.), white);
+    }
+}

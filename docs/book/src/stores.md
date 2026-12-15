@@ -75,3 +75,34 @@ let ids = unread.keys();              // tracks inserts and removals only
 
 Pass `unread.signal(&chat)` to a row component and the row reads and writes
 its own entry directly. Keys keep insertion order.
+
+## Field-level stores: `#[derive(Store)]`
+
+A `Store<T>` is a single signal, so everything that reads it re-runs when
+any part of `T` changes. For a document with many independent parts,
+derive a **field-level store** instead: one signal per field.
+
+```rust
+#[derive(Store, Clone, PartialEq)]
+struct Doc {
+    title: String,
+    zoom: f32,
+    #[store(nested)] // Brush derives Store too
+    brush: Brush,
+}
+
+let doc = field_store(Doc::default()); // a `DocStore`, `Copy`
+doc.zoom.set(2.0);                     // only readers of `zoom` re-run
+doc.brush.size.update(|s| *s += 1.0);  // nested fields are signals too
+let snapshot: Doc = doc.get();         // the whole value
+doc.set(loaded);                       // writes only the fields that differ
+doc.track(&history);                   // every field in undo snapshots
+```
+
+* The store is named `<Type>Store`, with the struct's visibility; each
+  field keeps its own. Plain fields need `Clone + PartialEq`.
+* `get`, `get_untracked`, `set` and `track` come from the `FieldStoreOps`
+  trait (in the prelude).
+* Views still re-render with their parent unless they're `.cached(...)`
+  (see [Performance](performance.md)): field stores decide *which* cached
+  views need to update.

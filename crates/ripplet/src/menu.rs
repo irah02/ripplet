@@ -127,7 +127,7 @@ fn panel(t: &Theme) -> gpui::Div {
         .border_color(t.border)
         .bg(t.surface)
         .text_color(t.text)
-        .text_sm()
+        .text_size(t.scaled(14.))
         .shadow_lg()
 }
 
@@ -151,10 +151,10 @@ pub(crate) type Action = Rc<dyn Fn(&mut Window, &mut App)>;
 #[derive(Clone)]
 pub struct MenuItem {
     pub(crate) label: SharedString,
-    hint: Option<SharedString>,
+    pub(crate) hint: Option<SharedString>,
     pub(crate) action: Option<Action>,
     pub(crate) disabled: bool,
-    danger: bool,
+    pub(crate) danger: bool,
 }
 
 impl MenuItem {
@@ -446,7 +446,7 @@ fn menu_list(open: Signal<bool>, highlight: MenuHighlight, items: &[MenuItem]) -
                     move || format!("menu-item-{label}")
                 })
                 .px_2()
-                .h(px(28.))
+                .h(use_theme().scaled(28.))
                 .flex()
                 .items_center()
                 .justify_between()

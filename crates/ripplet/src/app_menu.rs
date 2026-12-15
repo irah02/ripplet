@@ -115,6 +115,43 @@ pub fn set_app_menus(cx: &mut gpui::App, menus: Vec<AppMenu>) {
     cx.set_menus(native);
 }
 
+/// What people see of a menu: its name and each item's label, hint,
+/// disabled and danger state.
+type MenuShape = (SharedString, Vec<(SharedString, Option<SharedString>, bool, bool)>);
+
+/// Keeps the application's menus up to date: `build` runs now and again
+/// whenever a signal it read changes, such as a command's
+/// [`enabled_when`](crate::Command::enabled_when) condition or a command
+/// appearing. Menus are only replaced when something visible changed.
+/// Lives as long as the current component or scope.
+///
+/// ```ignore
+/// app_menus(cx, || vec![AppMenu::new("Edit", vec![command::menu_item("edit.undo")])]);
+/// ```
+pub fn app_menus(cx: &mut gpui::App, build: impl Fn() -> Vec<AppMenu> + 'static) {
+    let app = cx.to_async();
+    let mut last: Option<Vec<MenuShape>> = None;
+    ripplet_reactive::effect(move || {
+        let menus = build();
+        let shape: Vec<_> = menus
+            .iter()
+            .map(|m| {
+                let items =
+                    m.items.iter().map(|i| (i.label.clone(), i.hint.clone(), i.disabled, i.danger)).collect();
+                (m.name.clone(), items)
+            })
+            .collect();
+        if last.as_ref() == Some(&shape) {
+            return;
+        }
+        last = Some(shape);
+        // Not inside whatever update triggered this effect: GPUI's app is
+        // borrowed there.
+        let app = app.clone();
+        crate::spawn_local(async move { app.update(|cx| set_app_menus(cx, menus)) }).detach();
+    });
+}
+
 /// App-wide fallback for [`RunMenuItem`], for when no window element
 /// handled it (nothing focused yet): runs the item in the active window
 /// once the current dispatch is done.
@@ -161,7 +198,7 @@ pub fn menu_bar() -> Component {
             }
             div()
                 .w_full()
-                .h(px(30.))
+                .h(use_theme().scaled(30.))
                 .px_1()
                 .flex()
                 .items_center()
@@ -169,7 +206,7 @@ pub fn menu_bar() -> Component {
                 .border_b_1()
                 .border_color(t.border)
                 .bg(t.surface)
-                .text_sm()
+                .text_size(use_theme().scaled(14.))
                 .children(menus.into_iter().enumerate().map(|(i, m)| {
                     let open = opens[i];
                     let trigger = div()
@@ -179,7 +216,7 @@ pub fn menu_bar() -> Component {
                             move || format!("menubar-{name}")
                         })
                         .px_2()
-                        .h(px(24.))
+                        .h(use_theme().scaled(24.))
                         .flex()
                         .items_center()
                         .rounded(px(4.))

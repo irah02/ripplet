@@ -21,6 +21,8 @@
 - [Async data](async.md)
 - [Routing](routing.md)
 - [Shortcuts, dialogs, toasts and menus](shortcuts-and-overlays.md)
+- [Commands and undo](commands.md)
+- [Automation and AI agents](automation.md)
 - [Keyboard and accessibility](accessibility.md)
 - [Persisted state](persistence.md)
 - [Fonts, theming and the app shell](app-shell.md)
