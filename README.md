@@ -116,11 +116,16 @@ fn main() {
 In this repository, under [`apps/`](apps), built only on Ripplet's public API and tested
 headlessly:
 
-* **Prism** (`cargo run --release -p ripplet-prism`): a layered paint and image editor. A tiled
-  canvas where only changed tiles are recomposited, layers with blend modes and copy-on-write
-  undo, brush/eraser/fill/gradient/eyedropper tools, colour picker, curves, gradient editor,
-  resizable panes and a history panel. Every action is a command, so an AI agent can paint
-  with it: `prism --mcp`.
+* **Prism** (`cargo run --release -p ripplet-prism [image]`): a layered image editor in the
+  style of pro suites. Documents in tabs, each with its own undo history; a tiled canvas where
+  only changed tiles are recomposited; pixel layers with blend modes, opacity and locks;
+  non-destructive adjustment layers (curves, levels, hue/saturation and more); marquee,
+  ellipse and lasso selections that confine painting and filters; blur, sharpen, noise and
+  stylize filters previewed live off the UI thread; crop, resize, rotate; brush, eraser,
+  fill, gradient, eyedropper, move and zoom tools; docked Properties, Adjustments, Colour,
+  Swatches, Navigator, Histogram, Layers and History panels; open PNG/JPEG/WebP, save
+  layered `.prism` documents, export. Every action is a command, so an AI agent can edit
+  images with it: `prism --mcp`.
 * **Notes** (`cargo run -p ripplet-notes`): notes saved as you type, live search, a virtual
   list sidebar, keyed editors, context menus and toasts. Every action is a command, so it has
   a shortcut, a menu item, a palette entry and undo, and AI agents can use the app over MCP

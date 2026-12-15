@@ -203,6 +203,31 @@ impl Raster {
         self.revs[ty as usize * self.tiles_x as usize + tx as usize]
     }
 
+    /// Wraps RGBA bytes (straight alpha). `None` if the length doesn't match.
+    pub fn from_rgba(width: u32, height: u32, data: Vec<u8>) -> Option<Raster> {
+        (data.len() == width as usize * height as usize * 4).then(|| Raster::from_data(width, height, data))
+    }
+
+    /// Edits the pixels of the rectangle `x0..x1`, `y0..y1` (clipped to the
+    /// raster): `f(x, y, old)` returns the new colour, or `None` to leave the
+    /// pixel. Only tiles whose pixels changed get new revisions.
+    pub fn map_rect(
+        &mut self,
+        x0: i64,
+        y0: i64,
+        x1: i64,
+        y1: i64,
+        f: impl FnMut(u32, u32, Color) -> Option<Color>,
+    ) {
+        self.modify_rect(x0, y0, x1, y1, f);
+    }
+
+    /// Edits every pixel; see [`map_rect`](Self::map_rect).
+    pub fn map_all(&mut self, f: impl FnMut(u32, u32, Color) -> Option<Color>) {
+        let (w, h) = (self.width as i64, self.height as i64);
+        self.modify_rect(0, 0, w, h, f);
+    }
+
     /// Applies `f` to every pixel of the clipped rectangle and writes back the
     /// returned colour, bumping the revision of each tile that actually changed.
     fn modify_rect<F>(&mut self, x0: i64, y0: i64, x1: i64, y1: i64, mut f: F)
@@ -722,7 +747,7 @@ impl Raster {
 /// A layer as the compositor sees it (bottom layer first in slices).
 #[derive(Clone, Copy)]
 pub struct LayerView<'a> {
-    /// Pixels of this layer.
+    /// Pixels of this layer (empty, 0×0, for an adjustment layer).
     pub raster: &'a Raster,
     /// Layer opacity 0..=1.
     pub opacity: f32,
@@ -730,6 +755,9 @@ pub struct LayerView<'a> {
     pub blend: Blend,
     /// Whether the layer is shown.
     pub visible: bool,
+    /// For an adjustment layer: the adjustment, applied to everything below
+    /// it (mixed in by `opacity`). Its `raster` is then ignored.
+    pub adjust: Option<&'a crate::filters::Compiled>,
 }
 
 /// What's under the bottom layer.
@@ -743,50 +771,18 @@ pub enum Backdrop {
     Transparent,
 }
 
-/// Composites tile `(tx, ty)` of `layers` (all the same size), bottom first, over
-/// `backdrop`.
-///
-/// Returns `(width, height, BGRA bytes, straight alpha)`. Edge tiles are smaller
-/// than [`TILE`]. Invisible layers and opacity-0 layers are skipped.
-pub fn composite_tile(layers: &[LayerView], backdrop: Backdrop, tx: u32, ty: u32) -> (u32, u32, Vec<u8>) {
-    let Some(first) = layers.first() else {
-        return (0, 0, Vec::new());
-    };
-    let image_w = first.raster.width();
-    let image_h = first.raster.height();
-    let origin_x = tx.saturating_mul(TILE);
-    let origin_y = ty.saturating_mul(TILE);
-    if origin_x >= image_w || origin_y >= image_h {
-        return (0, 0, Vec::new());
-    }
-    let tile_w = TILE.min(image_w - origin_x);
-    let tile_h = TILE.min(image_h - origin_y);
-    let len = tile_w as usize * tile_h as usize * 4;
-    let mut out = vec![0u8; len];
-    match backdrop {
-        Backdrop::Checker => {
-            for ly in 0..tile_h {
-                let gy = origin_y + ly;
-                let row = ly as usize * tile_w as usize * 4;
-                for lx in 0..tile_w {
-                    let gx = origin_x + lx;
-                    let c = if ((gx / 8) + (gy / 8)).is_multiple_of(2) {
-                        [204, 204, 204, 255]
-                    } else {
-                        [153, 153, 153, 255]
-                    };
-                    let i = row + lx as usize * 4;
-                    out[i..i + 4].copy_from_slice(&c);
-                }
-            }
-        }
-        Backdrop::Solid(c) => {
-            for px in out.as_chunks_mut::<4>().0 {
-                px.copy_from_slice(&c);
-            }
-        }
-        Backdrop::Transparent => {}
-    }
+/// The image size: that of the first layer with pixels.
+fn image_size(layers: &[LayerView]) -> Option<(u32, u32)> {
+    layers
+        .iter()
+        .find(|l| l.adjust.is_none() && l.raster.width() > 0)
+        .map(|l| (l.raster.width(), l.raster.height()))
+}
+
+/// Composites `layers` over transparency into `out` (straight-alpha RGBA),
+/// for the `w`×`h` region at (`x0`, `y0`) of the image.
+fn composite_region(layers: &[LayerView], out: &mut [u8], x0: u32, y0: u32, w: u32, h: u32) {
+    let mut adjusted: Vec<u8> = Vec::new();
     for layer in layers {
         if !layer.visible {
             continue;
@@ -795,14 +791,33 @@ pub fn composite_tile(layers: &[LayerView], backdrop: Backdrop, tx: u32, ty: u32
         if opacity <= 0.0 {
             continue;
         }
+        if let Some(adjust) = layer.adjust {
+            // Adjust what's below, then mix it in by the layer's opacity.
+            adjusted.clear();
+            adjusted.extend_from_slice(out);
+            adjust.apply(&mut adjusted);
+            if opacity >= 1.0 {
+                out.copy_from_slice(&adjusted);
+            } else {
+                let k = (opacity * 256.0) as u32;
+                for (o, a) in out.as_chunks_mut::<4>().0.iter_mut().zip(adjusted.as_chunks::<4>().0) {
+                    for c in 0..3 {
+                        o[c] = ((o[c] as u32 * (256 - k) + a[c] as u32 * k) >> 8) as u8;
+                    }
+                }
+            }
+            continue;
+        }
         let raster = layer.raster;
+        if raster.width() < x0 + w || raster.height() < y0 + h {
+            continue;
+        }
         let rw = raster.width() as usize;
         let data = raster.data();
-        for ly in 0..tile_h as usize {
-            let gy = origin_y as usize + ly;
-            let src_row = gy * rw + origin_x as usize;
-            let out_row = ly * tile_w as usize;
-            for lx in 0..tile_w as usize {
+        for ly in 0..h as usize {
+            let src_row = (y0 as usize + ly) * rw + x0 as usize;
+            let out_row = ly * w as usize;
+            for lx in 0..w as usize {
                 let si = (src_row + lx) * 4;
                 let src = [data[si], data[si + 1], data[si + 2], data[si + 3]];
                 if src[3] == 0 {
@@ -817,44 +832,63 @@ pub fn composite_tile(layers: &[LayerView], backdrop: Backdrop, tx: u32, ty: u32
             }
         }
     }
+}
+
+/// Composites tile `(tx, ty)` of `layers` (all the same size), bottom first, over
+/// `backdrop`.
+///
+/// Returns `(width, height, BGRA bytes, straight alpha)`. Edge tiles are smaller
+/// than [`TILE`]. Invisible layers and opacity-0 layers are skipped.
+pub fn composite_tile(layers: &[LayerView], backdrop: Backdrop, tx: u32, ty: u32) -> (u32, u32, Vec<u8>) {
+    let Some((image_w, image_h)) = image_size(layers) else {
+        return (0, 0, Vec::new());
+    };
+    let origin_x = tx.saturating_mul(TILE);
+    let origin_y = ty.saturating_mul(TILE);
+    if origin_x >= image_w || origin_y >= image_h {
+        return (0, 0, Vec::new());
+    }
+    let tile_w = TILE.min(image_w - origin_x);
+    let tile_h = TILE.min(image_h - origin_y);
+    let mut out = vec![0u8; tile_w as usize * tile_h as usize * 4];
+    composite_region(layers, &mut out, origin_x, origin_y, tile_w, tile_h);
+    // The backdrop goes under the image last, so adjustments never touch it.
+    if backdrop != Backdrop::Transparent {
+        for ly in 0..tile_h {
+            let gy = origin_y + ly;
+            for lx in 0..tile_w {
+                let i = (ly as usize * tile_w as usize + lx as usize) * 4;
+                let px = [out[i], out[i + 1], out[i + 2], out[i + 3]];
+                if px[3] == 255 {
+                    continue;
+                }
+                let under = match backdrop {
+                    Backdrop::Checker if ((origin_x + lx) / 8 + gy / 8).is_multiple_of(2) => {
+                        [204, 204, 204, 255]
+                    }
+                    Backdrop::Checker => [153, 153, 153, 255],
+                    Backdrop::Solid(c) => c,
+                    Backdrop::Transparent => unreachable!(),
+                };
+                let new = if px[3] == 0 { under } else { source_over_pixel(under, px, 1.0, Blend::Normal) };
+                out[i..i + 4].copy_from_slice(&new);
+            }
+        }
+    }
     for px in out.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
     (tile_w, tile_h, out)
 }
 
-/// Flattens all visible layers into one raster over a transparent backdrop.
+/// Flattens all visible layers (and adjustments) into one raster over a
+/// transparent backdrop.
 pub fn flatten(layers: &[LayerView]) -> Raster {
-    let Some(first) = layers.first() else {
+    let Some((width, height)) = image_size(layers) else {
         return Raster::new(0, 0);
     };
-    let width = first.raster.width();
-    let height = first.raster.height();
     let mut data = vec![0u8; width as usize * height as usize * 4];
-    let pixel_count = width as usize * height as usize;
-    for layer in layers {
-        if !layer.visible {
-            continue;
-        }
-        let opacity = clamp_unit(layer.opacity);
-        if opacity <= 0.0 {
-            continue;
-        }
-        let src = layer.raster.data();
-        for i in 0..pixel_count {
-            let si = i * 4;
-            let s = [src[si], src[si + 1], src[si + 2], src[si + 3]];
-            if s[3] == 0 {
-                continue;
-            }
-            let oi = i * 4;
-            let dst = [data[oi], data[oi + 1], data[oi + 2], data[oi + 3]];
-            let new = source_over_pixel(dst, s, opacity, layer.blend);
-            if new != dst {
-                data[oi..oi + 4].copy_from_slice(&new);
-            }
-        }
-    }
+    composite_region(layers, &mut data, 0, 0, width, height);
     Raster::from_data(width, height, data)
 }
 
@@ -1276,7 +1310,13 @@ mod tests {
     #[test]
     fn composite_tile_backdrops_and_bgra() {
         let transparent = Raster::new(300, 300);
-        let layers = [LayerView { raster: &transparent, opacity: 1.0, blend: Blend::Normal, visible: true }];
+        let layers = [LayerView {
+            raster: &transparent,
+            opacity: 1.0,
+            blend: Blend::Normal,
+            visible: true,
+            adjust: None,
+        }];
         let (w, h, bytes) = composite_tile(&layers, Backdrop::Checker, 1, 1);
         assert_eq!((w, h), (44, 44));
         assert_eq!(bytes.len(), 44 * 44 * 4);
@@ -1295,17 +1335,24 @@ mod tests {
         assert_eq!((w0, h0), (256, 256));
 
         let colored = Raster::filled(4, 4, [10, 20, 30, 255]);
-        let visible = [LayerView { raster: &colored, opacity: 1.0, blend: Blend::Normal, visible: true }];
+        let visible =
+            [LayerView { raster: &colored, opacity: 1.0, blend: Blend::Normal, visible: true, adjust: None }];
         let (tw, th, bgra) = composite_tile(&visible, Backdrop::Transparent, 0, 0);
         assert_eq!((tw, th), (4, 4));
         assert_eq!(&bgra[..4], &[30, 20, 10, 255]);
 
-        let hidden = [LayerView { raster: &colored, opacity: 1.0, blend: Blend::Normal, visible: false }];
+        let hidden = [LayerView {
+            raster: &colored,
+            opacity: 1.0,
+            blend: Blend::Normal,
+            visible: false,
+            adjust: None,
+        }];
         let (_, _, hidden_bytes) = composite_tile(&hidden, Backdrop::Solid([1, 2, 3, 255]), 0, 0);
         assert_eq!(&hidden_bytes[..4], &[3, 2, 1, 255]);
 
         let zero_opacity =
-            [LayerView { raster: &colored, opacity: 0.0, blend: Blend::Normal, visible: true }];
+            [LayerView { raster: &colored, opacity: 0.0, blend: Blend::Normal, visible: true, adjust: None }];
         let (_, _, zero_bytes) = composite_tile(&zero_opacity, Backdrop::Transparent, 0, 0);
         assert_eq!(&zero_bytes[..4], &[0, 0, 0, 0]);
     }
@@ -1318,8 +1365,8 @@ mod tests {
         let mut top = Raster::new(32, 24);
         top.fill_ellipse(16.0, 12.0, 8.0, 6.0, [0, 255, 0, 200]);
         let layers = [
-            LayerView { raster: &bottom, opacity: 1.0, blend: Blend::Normal, visible: true },
-            LayerView { raster: &top, opacity: 0.75, blend: Blend::Multiply, visible: true },
+            LayerView { raster: &bottom, opacity: 1.0, blend: Blend::Normal, visible: true, adjust: None },
+            LayerView { raster: &top, opacity: 0.75, blend: Blend::Multiply, visible: true, adjust: None },
         ];
         let flat = flatten(&layers);
         assert_eq!((flat.width(), flat.height()), (32, 24));

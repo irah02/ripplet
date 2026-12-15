@@ -4665,6 +4665,7 @@ dependencies = [
  "image",
  "ripplet",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
