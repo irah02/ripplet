@@ -56,6 +56,7 @@ mod menu;
 mod notify;
 mod overlay;
 pub mod paint;
+mod palette;
 #[cfg(feature = "persist")]
 pub mod persist;
 mod resource;
@@ -82,6 +83,7 @@ pub use input::{SelectableText, TextArea, TextInput, selectable_text, text_area,
 pub use list::{ForEach, ListSource, for_each, virtual_list};
 pub use menu::{ContextMenu, MenuItem, context_menu, menu, popover, tooltip};
 pub use notify::{Notification, dismiss_notification, notify};
+pub use palette::command_palette;
 #[cfg(feature = "persist")]
 pub use persist::{persisted, persisted_map};
 pub use resource::{AsyncState, Resource, resource};
@@ -118,7 +120,7 @@ pub mod prelude {
     pub use crate::{
         Dispatch, Feed, ForEach, SignalMap, Store, feed, for_each, reducer, signal_map, store, virtual_list,
     };
-    pub use crate::{ErrorReset, UndoHistory, error_boundary, suspense};
+    pub use crate::{ErrorReset, UndoHistory, command_palette, error_boundary, suspense};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
     pub use crate::{NewWindow, Sender, channel, listen, open_window};
     pub use crate::{SelectableText, selectable_text};

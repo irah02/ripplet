@@ -1,0 +1,302 @@
+//! The command palette: type to find any registered [`Command`] and run it.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    App, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point, px,
+};
+use ripplet_reactive::{signal, untrack};
+
+use crate::command::{self, Args, Command, CommandInfo};
+use crate::component::{Component, component_with};
+use crate::input::text_input;
+use crate::shortcut::{self, Chord, Handler, TextPolicy};
+use crate::ui::use_theme;
+
+/// How many recently run commands the palette remembers.
+const RECENT: usize = 20;
+
+thread_local! {
+    static RECENTLY_RUN: RefCell<Vec<SharedString>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The command palette, opened with Ctrl+Shift+P (⇧⌘P on macOS) or by
+/// running the `palette.open` command. Put one in your root component:
+///
+/// ```ignore
+/// div().size_full().child(app_body()).child(command_palette())
+/// ```
+///
+/// It lists the registered commands that need no arguments, best matches
+/// first (recently run ones lead when nothing is typed). ↑/↓ move, Enter
+/// runs, Escape or a click outside closes.
+#[track_caller]
+pub fn command_palette() -> Component {
+    component_with(move |_, cx| {
+        let open = signal(false);
+        let query = signal(String::new());
+        let highlight = signal(0usize);
+        let scroll = ScrollHandle::new();
+        let card_focus = cx.focus_handle();
+        let restore: Rc<RefCell<Option<FocusHandle>>> = Rc::default();
+        let was_open = Rc::new(Cell::new(false));
+
+        let matches = ripplet_reactive::derived(move || ranked(&command::commands(), &query.get()));
+        let close = move || open.set(false);
+        let choose = move |id: SharedString| {
+            close();
+            remember(&id);
+            command::report(command::run(&id, Args::new()));
+        };
+
+        command::register(
+            Command::new("palette.open", "Show all commands")
+                .category("View")
+                .keys("mod-shift-p")
+                .hide_from_palette()
+                .no_automation()
+                .run(move || {
+                    ripplet_reactive::batch(|| {
+                        query.set(String::new());
+                        highlight.set(0);
+                        open.set(true);
+                    })
+                }),
+        );
+        let while_open = move || open.get();
+        let key = |keys: &str, handler: Handler| {
+            let chord = Chord::parse(keys).expect("valid");
+            shortcut::register_entry(chord, Some(Rc::new(while_open)), TextPolicy::Override, handler);
+        };
+        let step = move |delta: isize| {
+            let len = matches.with(Vec::len);
+            if len > 0 {
+                let next = (highlight.get_untracked() as isize + delta).rem_euclid(len as isize) as usize;
+                highlight.set(next);
+            }
+        };
+        {
+            let scroll = scroll.clone();
+            key(
+                "down",
+                Rc::new(move |_, _| {
+                    step(1);
+                    scroll.scroll_to_item(highlight.get_untracked());
+                }),
+            );
+        }
+        {
+            let scroll = scroll.clone();
+            key(
+                "up",
+                Rc::new(move |_, _| {
+                    step(-1);
+                    scroll.scroll_to_item(highlight.get_untracked());
+                }),
+            );
+        }
+        key("escape", Rc::new(move |_, _| close()));
+        key(
+            "enter",
+            Rc::new(move |_, _| {
+                let id = matches.with(|m| m.get(highlight.get_untracked()).map(|c| c.id.clone()));
+                if let Some(id) = id {
+                    choose(id);
+                }
+            }),
+        );
+        // A new query starts at the best match.
+        ripplet_reactive::effect(move || {
+            query.with(|_| ());
+            untrack(|| highlight.set(0));
+        });
+
+        move |window: &mut Window, cx: &mut App| {
+            let is_open = open.get();
+            if is_open != was_open.replace(is_open) {
+                if is_open {
+                    *restore.borrow_mut() = window.focused(cx);
+                } else if let Some(previous) = restore.borrow_mut().take() {
+                    window.defer(cx, move |window, cx| window.focus(&previous, cx));
+                }
+            }
+            if !is_open {
+                return div().into_any_element();
+            }
+            let t = use_theme();
+            let current = highlight.get();
+            let items = matches.with(|m| {
+                m.iter()
+                    .enumerate()
+                    .map(|(i, c)| {
+                        let id = c.id.clone();
+                        let selector = format!("palette-item-{}", c.id);
+                        let enabled = c.enabled;
+                        div()
+                            .id(("palette-item", i))
+                            .debug_selector(move || selector.clone())
+                            .px_3()
+                            .py_1p5()
+                            .rounded_md()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .text_sm()
+                            .when(i == current, |d| d.bg(t.accent.opacity(0.18)))
+                            .when(!enabled, |d| d.opacity(0.45))
+                            .cursor_pointer()
+                            .on_mouse_move(move |_, _, _| {
+                                if highlight.get_untracked() != i {
+                                    highlight.set(i)
+                                }
+                            })
+                            .on_click(move |_, _, _| choose(id.clone()))
+                            .when_some(c.category.clone(), |d, cat| {
+                                d.child(div().text_color(t.muted).child(format!("{cat}:")))
+                            })
+                            .child(div().flex_1().child(c.label.clone()))
+                            .when_some(c.keys.clone(), |d, keys| {
+                                d.child(div().text_xs().text_color(t.muted).child(keys))
+                            })
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let empty = items.is_empty();
+            let viewport = window.viewport_size();
+            let card = div()
+                .id("ripplet-palette")
+                .occlude()
+                .debug_selector(|| "command-palette".into())
+                .track_focus(&card_focus)
+                .w(px(560.))
+                .max_w(viewport.width - px(32.))
+                .mt(px(80.))
+                .p_2()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .rounded_xl()
+                .bg(t.surface)
+                .border_1()
+                .border_color(t.border)
+                .shadow_lg()
+                .text_color(t.text)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(text_input(query).placeholder("Type a command…").autofocus())
+                .child(
+                    div()
+                        .id("ripplet-palette-list")
+                        .max_h(px(360.))
+                        .overflow_y_scroll()
+                        .track_scroll(&scroll)
+                        .children(items)
+                        .when(empty, |d| {
+                            d.child(div().p_3().text_sm().text_color(t.muted).child("No matching commands"))
+                        }),
+                );
+            deferred(
+                anchored().position(point(px(0.), px(0.))).child(
+                    div()
+                        .id("ripplet-palette-backdrop")
+                        .occlude()
+                        .w(viewport.width)
+                        .h(viewport.height)
+                        .flex()
+                        .justify_center()
+                        .items_start()
+                        .bg(gpui::hsla(0., 0., 0., 0.35))
+                        .on_mouse_down(MouseButton::Left, move |_, _, _| close())
+                        .child(card),
+                ),
+            )
+            .with_priority(2)
+            .into_any_element()
+        }
+    })
+}
+
+fn remember(id: &SharedString) {
+    RECENTLY_RUN.with(|r| {
+        let mut r = r.borrow_mut();
+        r.retain(|x| x != id);
+        r.insert(0, id.clone());
+        r.truncate(RECENT);
+    });
+}
+
+/// Commands the palette can run, best first.
+fn ranked(all: &[CommandInfo], query: &str) -> Vec<CommandInfo> {
+    let recent = RECENTLY_RUN.with(|r| r.borrow().clone());
+    let recency = |id: &SharedString| recent.iter().position(|r| r == id).map_or(0, |i| (RECENT - i) as i32);
+    let mut scored: Vec<(i32, &CommandInfo)> = all
+        .iter()
+        .filter(|c| c.in_palette)
+        .filter_map(|c| {
+            let text = match &c.category {
+                Some(cat) => format!("{cat}: {}", c.label),
+                None => c.label.to_string(),
+            };
+            let score = fuzzy_score(query, &text)?;
+            // Enabled commands first; recent ones get a small boost.
+            Some((score + recency(&c.id) * 2 + if c.enabled { 1000 } else { 0 }, c))
+        })
+        .collect();
+    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    scored.into_iter().map(|(_, c)| c.clone()).collect()
+}
+
+/// Whether `query`'s characters appear in order in `text` (ignoring case),
+/// and how well: matches at word starts and runs of consecutive
+/// characters score higher. `None` if they don't all appear.
+pub(crate) fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
+    let query: Vec<char> =
+        query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
+    if query.is_empty() {
+        return Some(0);
+    }
+    let text: Vec<char> = text.chars().collect();
+    let mut score = 0;
+    let mut qi = 0;
+    let mut previous_match: Option<usize> = None;
+    for (i, ch) in text.iter().enumerate() {
+        if qi == query.len() {
+            break;
+        }
+        if ch.to_lowercase().eq(std::iter::once(query[qi])) {
+            let word_start =
+                i == 0 || !text[i - 1].is_alphanumeric() || (ch.is_uppercase() && text[i - 1].is_lowercase());
+            score += 1;
+            if word_start {
+                score += 8;
+            }
+            if previous_match == Some(i.wrapping_sub(1)) {
+                // A run of typed characters beats scattered word starts.
+                score += 10;
+            }
+            previous_match = Some(i);
+            qi += 1;
+        }
+    }
+    (qi == query.len()).then_some(score - text.len() as i32 / 8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fuzzy_score;
+
+    #[test]
+    fn fuzzy_matching_prefers_word_starts_and_runs() {
+        assert!(fuzzy_score("xyz", "Save as").is_none());
+        assert_eq!(fuzzy_score("", "anything"), Some(0));
+        let sa = |t| fuzzy_score("sa", t).unwrap();
+        assert!(sa("File: Save as") > sa("File: Close all"), "word start beats mid-word");
+        assert!(
+            fuzzy_score("save", "File: Save").unwrap()
+                > fuzzy_score("save", "Sort Ascending Very Early").unwrap()
+        );
+        assert!(fuzzy_score("ADDL", "Layer: Add layer").is_some(), "case-insensitive subsequence");
+    }
+}

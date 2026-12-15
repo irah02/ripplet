@@ -78,3 +78,18 @@ history.transact("Add layer", || doc.update(|d| d.add_layer()));
 
 Tracked values are cloned on each transaction, so keep large documents in
 `Rc`/`Arc`-shared structures (`im` or `rpds` collections work well).
+
+## The command palette
+
+Add `command_palette()` to your root component. Ctrl+Shift+P (⇧⌘P on
+macOS), or running the `palette.open` command, opens a searchable list of
+every command that needs no arguments:
+
+```rust
+div().size_full().child(app_body()).child(command_palette())
+```
+
+Matching is fuzzy (`svas` finds "Save as"), prefers runs of typed letters
+and word starts, and puts recently run commands first. ↑/↓ move, Enter
+runs, Escape or a click outside closes, and focus goes back where it was.
+Use `.hide_from_palette()` for commands that shouldn't be listed.

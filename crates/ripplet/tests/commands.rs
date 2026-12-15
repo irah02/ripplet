@@ -178,3 +178,57 @@ fn undoable_commands_and_undo_keys_yield_to_text_fields(cx: &mut TestAppContext)
     assert_eq!(n.get_untracked(), 2, "not the app's undo");
     assert_eq!(text.get_untracked(), "", "the field's own undo");
 }
+
+fn mount_palette(cx: &mut TestAppContext) -> (&mut gpui::VisualTestContext, Signal<Vec<&'static str>>) {
+    let log = signal(Vec::new());
+    let cx = mount(cx, move || {
+        component(move || {
+            for (id, label) in [("file.save", "Save"), ("file.save-as", "Save as"), ("view.zoom", "Zoom in")]
+            {
+                command::register(
+                    Command::new(id, label).category("File").run(move || log.update(|l| l.push(id))),
+                );
+            }
+            command::register(
+                Command::new("needs.args", "Needs args")
+                    .param(Param::string("x", "x"))
+                    .run_with(|_| Ok(Value::Null)),
+            );
+            command::register(Command::new("off", "Disabled").enabled_when(|| false).run(|| {}));
+            move |_, _| div().size_full().child(command_palette())
+        })
+    });
+    (cx, log)
+}
+
+#[gpui::test]
+fn palette_filters_navigates_and_runs(cx: &mut TestAppContext) {
+    let (cx, log) = mount_palette(cx);
+    assert!(!ripplet::testing::exists(cx, "command-palette"));
+    press(cx, &format!("{MOD}-shift-p"));
+    assert!(ripplet::testing::exists(cx, "command-palette"));
+    assert!(ripplet::testing::exists(cx, "palette-item-file.save"));
+    assert!(!ripplet::testing::exists(cx, "palette-item-needs.args"), "commands needing args are left out");
+    assert!(!ripplet::testing::exists(cx, "palette-item-palette.open"), "hidden from palette");
+
+    type_text(cx, "sav as");
+    assert!(ripplet::testing::exists(cx, "palette-item-file.save-as"));
+    assert!(!ripplet::testing::exists(cx, "palette-item-view.zoom"));
+    press(cx, "enter");
+    assert_eq!(log.get_untracked(), ["file.save-as"]);
+    assert!(!ripplet::testing::exists(cx, "command-palette"), "closes after running");
+
+    // Reopened: empty query, the recently run command first; arrows move.
+    press(cx, &format!("{MOD}-shift-p"));
+    press(cx, "down enter");
+    assert_eq!(log.get_untracked().len(), 2);
+    assert_ne!(log.get_untracked()[1], "file.save-as", "down moved past the first (recent) entry");
+
+    press(cx, &format!("{MOD}-shift-p"));
+    click(cx, "palette-item-view.zoom");
+    assert_eq!(log.get_untracked().last(), Some(&"view.zoom"));
+
+    press(cx, &format!("{MOD}-shift-p"));
+    press(cx, "escape");
+    assert!(!ripplet::testing::exists(cx, "command-palette"));
+}

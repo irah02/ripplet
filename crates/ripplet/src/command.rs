@@ -41,7 +41,7 @@ pub use serde_json::Value;
 
 use crate::history::UndoHistory;
 use crate::menu::MenuItem;
-use crate::shortcut::{self, Chord};
+use crate::shortcut::{self, Chord, TextPolicy};
 
 /// What a command returns: a JSON value for automation clients (often
 /// `Value::Null`), or an error message.
@@ -379,7 +379,7 @@ pub fn register(command: Command) {
         shortcut::register_entry(
             chord,
             Some(Rc::new(move || enabled.as_ref().is_none_or(|f| f()))),
-            command.yields_to_text,
+            if command.yields_to_text { TextPolicy::Yield } else { TextPolicy::Default },
             Rc::new(move |_, _| report(run(&id, Args::new()))),
         );
     }
