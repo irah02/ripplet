@@ -1,0 +1,107 @@
+//! Pro controls: slider, number field, colour picker, curves, gradient.
+
+use gpui::TestAppContext;
+use ripplet::prelude::*;
+use ripplet::testing::{drag, mount, press, settle};
+use ripplet::widgets::{curve_eval, to_hex};
+
+fn panel(child: impl IntoElement + 'static) -> Div {
+    div().w(px(300.)).p_4().flex().flex_col().gap_2().child(child)
+}
+
+#[gpui::test]
+fn slider_drags_clamp_outside_and_undo_in_one_step(cx: &mut TestAppContext) {
+    let value = signal(0.5f32);
+    let history = UndoHistory::new();
+    let cx = mount(cx, move || {
+        component(move || move |_, _| panel(slider("opacity", value, 0.0..=1.0).history(history, "Opacity")))
+    });
+    history.track(value);
+    // Drag well past the right end: still tracked, clamped to the max.
+    drag(cx, "opacity", (0.5, 0.5), (3.0, 0.5), 8);
+    assert_eq!(value.get_untracked(), 1.0);
+    drag(cx, "opacity", (0.5, 0.5), (0.25, 0.5), 4);
+    assert!((value.get_untracked() - 0.25).abs() < 0.02, "{}", value.get_untracked());
+    assert_eq!(history.steps().len(), 2, "one undo step per drag");
+    history.undo();
+    assert_eq!(value.get_untracked(), 1.0);
+    history.undo();
+    assert_eq!(value.get_untracked(), 0.5);
+}
+
+#[gpui::test]
+fn slider_keys_and_number_field_scrub(cx: &mut TestAppContext) {
+    let opacity = signal(0.5f32);
+    let size = signal(10f32);
+    let cx = mount(cx, move || {
+        component(move || {
+            move |_, _| {
+                panel(slider("opacity", opacity, 0.0..=1.0).step(0.1))
+                    .child(number_field("size", size).label("Size").range(1., 50.).suffix("px"))
+            }
+        })
+    });
+    ripplet::testing::click(cx, "opacity");
+    press(cx, "end");
+    assert_eq!(opacity.get_untracked(), 1.0);
+    press(cx, "left");
+    assert!((opacity.get_untracked() - 0.9).abs() < 1e-4);
+
+    // Scrubbing the label: right increases, clamped to the range.
+    drag(cx, "size-scrub", (0.5, 0.5), (8.0, 0.5), 10);
+    let after = size.get_untracked();
+    assert!(after > 10., "{after}");
+    drag(cx, "size-scrub", (0.5, 0.5), (-40.0, 0.5), 10);
+    assert_eq!(size.get_untracked(), 1.0, "clamped to min");
+}
+
+#[gpui::test]
+fn color_picker_sets_saturation_value_and_hue(cx: &mut TestAppContext) {
+    let color = signal(hsla(0., 1., 0.5, 1.)); // red
+    let cx = mount(cx, move || component(move || move |_, _| panel(color_picker("brush", color))));
+    // Bottom of the field is black whatever the hue.
+    drag(cx, "brush-sv", (0.5, 0.5), (1.0, 1.0), 2);
+    assert_eq!(to_hex(color.get_untracked()), "#000000");
+    // Back to full saturation and value: still red (hue kept through black).
+    drag(cx, "brush-sv", (0.5, 0.5), (1.0, 0.0), 2);
+    assert_eq!(to_hex(color.get_untracked()), "#ff0000");
+    // A third along the hue strip is green.
+    drag(cx, "brush-hue", (0.0, 0.5), (1. / 3., 0.5), 2);
+    assert_eq!(to_hex(color.get_untracked()), "#00ff00");
+    // External changes show up in the picker.
+    color.set(hsla(2. / 3., 1., 0.5, 1.));
+    settle(cx);
+    assert_eq!(to_hex(color.get_untracked()), "#0000ff");
+}
+
+#[gpui::test]
+fn curves_add_and_move_points(cx: &mut TestAppContext) {
+    let points = signal(vec![(0f32, 0f32), (1., 1.)]);
+    let cx = mount(cx, move || component(move || move |_, _| panel(curves("tone", points))));
+    // Press in the middle below the line: adds a point, drag it down.
+    drag(cx, "tone-curves", (0.5, 0.5), (0.5, 0.75), 3);
+    let pts = points.get_untracked();
+    assert_eq!(pts.len(), 3, "{pts:?}");
+    assert!((curve_eval(&pts, 0.5) - 0.25).abs() < 0.02, "{pts:?}");
+    // End points move only vertically.
+    drag(cx, "tone-curves", (0.99, 0.01), (0.6, 0.2), 3);
+    let last = *points.get_untracked().last().unwrap();
+    assert_eq!(last.0, 1.0);
+    assert!((last.1 - 0.8).abs() < 0.02);
+}
+
+#[gpui::test]
+fn gradient_editor_adds_and_moves_stops(cx: &mut TestAppContext) {
+    let stops = signal(vec![
+        GradientStop::new(0., hsla(0., 0., 0., 1.)),
+        GradientStop::new(1., hsla(0., 0., 1., 1.)),
+    ]);
+    let selected = signal(None::<usize>);
+    let cx =
+        mount(cx, move || component(move || move |_, _| panel(gradient_editor("grad", stops, selected))));
+    drag(cx, "grad", (0.5, 0.3), (0.7, 0.3), 3);
+    let now = stops.get_untracked();
+    assert_eq!(now.len(), 3);
+    assert_eq!(selected.get_untracked(), Some(2));
+    assert!((now[2].position - 0.7).abs() < 0.02, "{now:?}");
+}

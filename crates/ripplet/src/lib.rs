@@ -61,12 +61,14 @@ pub mod paint;
 mod palette;
 #[cfg(feature = "persist")]
 pub mod persist;
+pub mod pointer;
 mod resource;
 mod router;
 mod scheduler;
 mod shortcut;
 mod store;
 pub mod ui;
+pub mod widgets;
 
 pub use app::{App, NewWindow, app_data_dir, data_dir_for, open_window};
 pub use app_menu::{AppMenu, app_menus, menu_bar, set_app_menus};
@@ -89,9 +91,11 @@ pub use notify::{Notification, dismiss_notification, notify};
 pub use palette::command_palette;
 #[cfg(feature = "persist")]
 pub use persist::{persisted, persisted_map};
+pub use pointer::{DragEvent, DragPhase, drag_area};
 pub use resource::{AsyncState, Resource, resource};
 /// `#[derive(Store)]`: a field-level store (see [`FieldStore`]).
 pub use ripplet_macros::Store;
+pub use widgets::{GradientStop, color_picker, curves, gradient_editor, number_field, slider};
 #[cfg(feature = "test-support")]
 pub mod testing;
 pub use overlay::{Toast, ToastKind, modal, toast, toaster};
@@ -127,6 +131,10 @@ pub mod prelude {
     pub use crate::{
         Dispatch, Feed, FieldStore, FieldStoreOps, ForEach, SignalMap, Store, feed, field_store, for_each,
         reducer, signal_map, store, virtual_list,
+    };
+    pub use crate::{
+        DragEvent, DragPhase, GradientStop, color_picker, curves, drag_area, gradient_editor, number_field,
+        slider,
     };
     pub use crate::{ErrorReset, UndoHistory, command_palette, error_boundary, suspense};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};

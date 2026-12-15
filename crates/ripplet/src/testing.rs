@@ -43,6 +43,48 @@ pub fn click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
 }
 
+/// Drags with the left button from `from` to `to`, fractions (0..=1) of the
+/// element's size, in `steps` moves, then releases. Works with
+/// [`drag_area`](crate::drag_area) and every control built on it.
+pub fn drag(
+    cx: &mut VisualTestContext,
+    selector: &'static str,
+    from: (f32, f32),
+    to: (f32, f32),
+    steps: usize,
+) {
+    use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, point};
+    let bounds = cx.debug_bounds(selector).unwrap_or_else(|| panic!("no element `{selector}`"));
+    let at = |(fx, fy): (f32, f32)| {
+        point(bounds.origin.x + bounds.size.width * fx, bounds.origin.y + bounds.size.height * fy)
+    };
+    let start = at(from);
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position: start,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    let steps = steps.max(1);
+    for i in 1..=steps {
+        let f = i as f32 / steps as f32;
+        let p = at((from.0 + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f));
+        cx.simulate_event(MouseMoveEvent {
+            position: p,
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::none(),
+        });
+    }
+    cx.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position: at(to),
+        modifiers: Modifiers::none(),
+        click_count: 1,
+    });
+    cx.run_until_parked();
+}
+
 /// Whether an element with this debug selector was painted in the last frame.
 pub fn exists(cx: &mut VisualTestContext, selector: &'static str) -> bool {
     cx.run_until_parked();
