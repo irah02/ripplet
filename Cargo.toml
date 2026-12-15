@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ripplet-reactive", "crates/ripplet"]
+members = ["crates/ripplet-reactive", "crates/ripplet", "apps/*"]
 # Copied out by `cargo generate`, not built here.
 exclude = ["templates"]
 

@@ -4631,6 +4631,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ripplet-files"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "ripplet",
+]
+
+[[package]]
+name = "ripplet-notes"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "ripplet",
+ "serde",
+]
+
+[[package]]
 name = "ripplet-reactive"
 version = "0.4.0"
 dependencies = [
