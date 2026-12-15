@@ -74,5 +74,6 @@ The policy:
 ## Minimum supported Rust version
 
 Ripplet's MSRV is declared as `rust-version` in its `Cargo.toml`, so Cargo
-tells you when your toolchain is too old. It follows GPUI's: raising it is
-allowed in a minor release, and is listed in the changelog.
+tells you when your toolchain is too old. It follows GPUI's, which tracks
+recent stable Rust (GPUI 0.3 needs 1.100), so Ripplet 1.0 needs **Rust 1.100**.
+Raising it is allowed in a minor release, and is listed in the changelog.

@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - **Breaking:** API freeze prep for 1.0. Types that may grow are now `#[non_exhaustive]`: `ui::Theme`, `ui::Variant`, `ToastKind`, `Toast`, `ImageData`, `animation::Spring`, `animation::Tween`, `paint::PixelBuffer`, `devtools::Snapshot`, `devtools::ComponentStats`, `reactive::NodeStats`. Build a custom theme with `let mut t = Theme::dark(); t.accent = …;` instead of a struct literal.
-- Declared MSRV: Rust 1.95 (`rust-version`, set by GPUI's dependencies), checked in CI.
+- Declared MSRV: Rust 1.100 (`rust-version`), checked in CI. GPUI 0.3 itself needs 1.100 (`str::trim_prefix`).
 
 ### Added
 - A *Stability and versioning* chapter: what 1.x SemVer covers, and the GPUI policy (one GPUI version per release; GPUI upgrades are minor releases; use `ripplet::gpui`).
