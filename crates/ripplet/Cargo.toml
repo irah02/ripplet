@@ -29,6 +29,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 serde = "1"
 serde_json = "1"
 ripplet-reactive.workspace = true
+ripplet-macros.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
 
 [dev-dependencies]

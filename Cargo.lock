@@ -4623,6 +4623,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "ripplet",
+ "ripplet-macros",
  "ripplet-reactive",
  "serde",
  "serde_json",
@@ -4636,6 +4637,15 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "ripplet",
+]
+
+[[package]]
+name = "ripplet-macros"
+version = "1.0.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

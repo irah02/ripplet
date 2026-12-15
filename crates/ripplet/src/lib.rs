@@ -47,6 +47,7 @@ mod component;
 pub mod controls;
 pub mod devtools;
 mod feed;
+mod field_store;
 pub mod focus;
 pub mod form;
 pub mod history;
@@ -77,6 +78,7 @@ pub use command::{Args, Command, CommandInfo, Param, ParamKind};
 pub use component::{Component, Mounted, component, component_props, component_with};
 pub use controls::{checkbox, field, segmented, select, switch};
 pub use feed::{Feed, feed};
+pub use field_store::{FieldStore, FieldStoreOps, field_store};
 pub use form::{Field, Form, form, rules};
 pub use history::UndoHistory;
 pub use image::{Image, ImageData, image};
@@ -88,6 +90,8 @@ pub use palette::command_palette;
 #[cfg(feature = "persist")]
 pub use persist::{persisted, persisted_map};
 pub use resource::{AsyncState, Resource, resource};
+/// `#[derive(Store)]`: a field-level store (see [`FieldStore`]).
+pub use ripplet_macros::Store;
 #[cfg(feature = "test-support")]
 pub mod testing;
 pub use overlay::{Toast, ToastKind, modal, toast, toaster};
@@ -121,7 +125,8 @@ pub mod prelude {
     };
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{
-        Dispatch, Feed, ForEach, SignalMap, Store, feed, for_each, reducer, signal_map, store, virtual_list,
+        Dispatch, Feed, FieldStore, FieldStoreOps, ForEach, SignalMap, Store, feed, field_store, for_each,
+        reducer, signal_map, store, virtual_list,
     };
     pub use crate::{ErrorReset, UndoHistory, command_palette, error_boundary, suspense};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};

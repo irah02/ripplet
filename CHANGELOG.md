@@ -9,6 +9,7 @@ the book's *Stability and versioning* chapter.
 
 ### Added
 - `command`: define an action once as a `Command` (id, label, shortcut, parameters, `enabled_when`) and get its menu item (`command::menu_item`), shortcut, and a typed, validated `command::run` from it. `command::commands()` lists them with JSON Schema for their parameters.
+- `#[derive(Store)]` (new crate `ripplet-macros`, re-exported): a field-level store, `<Type>Store`, with one signal per field, `#[store(nested)]` for nested stores, and whole-value `get`/`set`/`track` through `FieldStoreOps`. `field_store(value)` creates one.
 - `automation`: with `App::automation(true)`, start the app with `--mcp` to make it an MCP server (each command a tool, its parameters the input schema; list changes notified), `--json` for JSON-lines requests, or `--run <id> [args] … --then-quit` for batch runs. `handle_mcp`/`handle_json` for headless tests.
 - `app_menus(cx, build)`: application menus rebuilt when the signals they read change, such as commands' enabled state.
 - `command::trigger` runs a command from UI code, showing failures as a toast; `command::json!` re-exports `serde_json::json!`.

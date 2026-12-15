@@ -38,7 +38,7 @@ Ripplet 1.x follows SemVer for its own API (see the book's *Stability and versio
 1. `cargo semver-checks --workspace --all-features` passes.
 2. Version bumped in the workspace `Cargo.toml` (and the `ripplet-reactive` dependency line).
 3. `CHANGELOG.md`: move *Unreleased* under the new version and date.
-4. Publish `ripplet-reactive` first, then `ripplet`; tag `vX.Y.Z`.
+4. Publish `ripplet-reactive`, then `ripplet-macros`, then `ripplet`; tag `vX.Y.Z`.
 
 ## Design principles
 

@@ -162,7 +162,7 @@ let view = cx.new(|cx| ripplet::Mounted::from_component(settings_page(), window,
 - [x] Error boundaries and coordinated loading (`Suspense` across resources)
 - [x] Menus, context menus, popovers, tooltips; selectable text; images that free GPU memory
 - [x] Multi-line text area, undo, long-line scrolling in `text_input`
-- [ ] Field-level stores (`#[derive(Store)]`)
+- [x] Field-level stores (`#[derive(Store)]`)
 - [x] Multi-window apps, native menus, notifications
 - [ ] `gpui-component` adapters
 - [x] Devtools: node counts and per-component render stats
