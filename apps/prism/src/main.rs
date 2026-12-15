@@ -740,7 +740,7 @@ mod tests {
         let r = doc.find(2).unwrap().raster;
         assert_eq!(r.pixel(x + w / 2, y + h / 2)[0], 255, "inside is filled");
         assert_eq!(r.pixel(390, 290)[3], 0, "outside is untouched");
-        press(cx, "ctrl-d");
+        press(cx, "secondary-d"); // Cmd on macOS, Ctrl elsewhere
         assert!(doc.selection.get_untracked().is_none());
         doc.history.undo();
         assert!(doc.selection.get_untracked().is_some(), "deselect is undoable");

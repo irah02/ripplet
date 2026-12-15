@@ -63,6 +63,8 @@ jobs:
       - uses: obi1kenobi/cargo-semver-checks-action@v2
         with:
           feature-group: all-features
+          # Published crates only: a crate's first release has no baseline.
+          package: ripplet, ripplet-reactive
 
   # Early warning for upcoming GPUI breakage. Allowed to fail; check the logs.
   gpui-main:
