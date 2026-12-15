@@ -29,6 +29,7 @@ use crate::ui::use_theme;
 
 /// What [`image`] shows: encoded bytes (PNG, JPEG, GIF, WebP) or a file.
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[non_exhaustive]
 pub enum ImageData {
     Bytes(Arc<[u8]>),
     File(PathBuf),

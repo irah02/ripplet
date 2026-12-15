@@ -3,6 +3,7 @@ name = "ripplet-reactive"
 description = "Fine-grained reactive core (signals, memos, effects, owners, context) for Ripplet"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 keywords.workspace = true

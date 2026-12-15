@@ -25,6 +25,7 @@ use std::sync::Arc;
 use gpui::{Bounds, Corners, Pixels, RenderImage, Window};
 
 /// A BGRA8 pixel buffer (GPUI's native image layout), straight alpha.
+#[non_exhaustive]
 pub struct PixelBuffer {
     pub width: u32,
     pub height: u32,

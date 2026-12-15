@@ -60,6 +60,7 @@ impl FrameClock {
 /// A damped spring that chases `target`. Retargeting mid-flight keeps the
 /// current velocity, which is what makes interactions feel fluid.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Spring {
     pub value: f32,
     pub velocity: f32,
@@ -115,6 +116,7 @@ impl Spring {
 
 /// A fixed-duration interpolation from `from` to `to` with an easing curve.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Tween {
     pub from: f32,
     pub to: f32,

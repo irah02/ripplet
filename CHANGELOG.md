@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** API freeze prep for 1.0. Types that may grow are now `#[non_exhaustive]`: `ui::Theme`, `ui::Variant`, `ToastKind`, `Toast`, `ImageData`, `animation::Spring`, `animation::Tween`, `paint::PixelBuffer`, `devtools::Snapshot`, `devtools::ComponentStats`, `reactive::NodeStats`. Build a custom theme with `let mut t = Theme::dark(); t.accent = …;` instead of a struct literal.
+- Declared MSRV: Rust 1.88 (`rust-version`), checked in CI.
+
+### Added
+- A *Stability and versioning* chapter: what 1.x SemVer covers, and the GPUI policy (one GPUI version per release; GPUI upgrades are minor releases; use `ripplet::gpui`).
+- CI runs `cargo-semver-checks` against the last crates.io release.
+
 ## [0.4.0] - 2026-12-10
 
 ### Fixed

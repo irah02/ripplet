@@ -88,6 +88,7 @@ fn trim(recent: &mut VecDeque<(Instant, Loc)>, now: Instant) {
 
 /// One component definition site (the `component(..)` call's location).
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ComponentStats {
     pub location: Loc,
     /// Instances mounted now.
@@ -100,6 +101,7 @@ pub struct ComponentStats {
 
 /// What devtools know right now.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Snapshot {
     pub nodes: NodeStats,
     /// Most rendered in the last second first, then most rendered overall.

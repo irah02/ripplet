@@ -463,6 +463,7 @@ pub fn live_nodes() -> usize {
 
 /// Live reactive nodes on this thread, by kind. For devtools.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NodeStats {
     /// Scopes: component and `Root` owners.
     pub scopes: usize,
