@@ -251,6 +251,8 @@ impl Mounted {
             let render = crate::boundary::catch(boundary, || setup(window, cx));
             (boundary, render)
         });
+        // Devtools' graph shows the scope at the `component(..)` call.
+        ripplet_reactive::set_debug_location(root.id(), location);
         // A failed setup renders nothing; its boundary shows the fallback.
         let render =
             render.unwrap_or_else(|| Box::new(|_: &mut Window, _: &mut App| gpui::Empty.into_any_element()));

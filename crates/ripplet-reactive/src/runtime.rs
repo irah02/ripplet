@@ -62,6 +62,29 @@ pub(crate) struct Node {
     owned: Vec<NodeId>,
     cleanups: Vec<Box<dyn FnOnce()>>,
     contexts: HashMap<TypeId, Rc<dyn Any>>,
+    /// For devtools: where it was created, its value type, and how often
+    /// it changed (signals: writes; memos, effects, observers: runs).
+    pub(crate) debug: Debug,
+}
+
+/// Debug information about a node, kept for devtools.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Debug {
+    pub(crate) location: Option<&'static std::panic::Location<'static>>,
+    pub(crate) type_name: &'static str,
+    pub(crate) changes: u64,
+}
+
+impl Debug {
+    #[track_caller]
+    pub(crate) fn here(type_name: &'static str) -> Self {
+        Debug { location: Some(std::panic::Location::caller()), type_name, changes: 0 }
+    }
+
+    #[track_caller]
+    pub(crate) fn of<T>() -> Self {
+        Self::here(std::any::type_name::<T>())
+    }
 }
 
 impl Node {
@@ -78,6 +101,7 @@ impl Node {
             owned: Vec::new(),
             cleanups: Vec::new(),
             contexts: HashMap::new(),
+            debug: Debug::default(),
         }
     }
 }
@@ -135,11 +159,42 @@ impl Runtime {
         stats
     }
 
+    /// Every live node, for devtools.
+    pub(crate) fn graph(&self) -> Vec<crate::GraphNode> {
+        let nodes = self.nodes.borrow();
+        let id_of = |idx: usize| NodeId { idx: idx as u32, generation: nodes[idx].generation };
+        nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.alive)
+            .map(|(i, n)| crate::GraphNode {
+                id: id_of(i),
+                kind: match n.kind {
+                    Kind::Root => crate::NodeKind::Scope,
+                    Kind::Signal => crate::NodeKind::Signal,
+                    Kind::Memo(_) => crate::NodeKind::Memo,
+                    Kind::Effect(_) => crate::NodeKind::Effect,
+                    Kind::Observer(_) => crate::NodeKind::Render,
+                },
+                parent: n.parent,
+                sources: n.sources.clone(),
+                subscribers: n.subscribers.clone(),
+                location: n.debug.location,
+                type_name: n.debug.type_name,
+                changes: n.debug.changes,
+            })
+            .collect()
+    }
+
+    pub(crate) fn set_debug_location(&self, id: NodeId, location: &'static std::panic::Location<'static>) {
+        self.with_node(id, |n| n.debug.location = Some(location));
+    }
+
     pub(crate) fn live_nodes(&self) -> usize {
         self.nodes.borrow().len() - self.free.borrow().len()
     }
 
-    pub(crate) fn create(&self, kind: Kind, value: Option<Value>, detached: bool) -> NodeId {
+    pub(crate) fn create(&self, kind: Kind, value: Option<Value>, detached: bool, debug: Debug) -> NodeId {
         let parent = self.owner.get().filter(|p| self.is_alive(*p));
         let id = {
             let mut nodes = self.nodes.borrow_mut();
@@ -159,6 +214,7 @@ impl Runtime {
                 kind,
                 value,
                 state,
+                debug,
                 ..Node::vacant(node.generation)
             };
             node.parent = parent;
@@ -273,7 +329,12 @@ impl Runtime {
 
     /// Called after a signal's value was replaced.
     pub(crate) fn notify(&self, source: NodeId) {
-        let subscribers = self.with_node(source, |n| n.subscribers.clone()).unwrap_or_default();
+        let subscribers = self
+            .with_node(source, |n| {
+                n.debug.changes += 1;
+                n.subscribers.clone()
+            })
+            .unwrap_or_default();
         for sub in subscribers {
             self.mark(sub, State::Dirty);
         }
@@ -324,7 +385,12 @@ impl Runtime {
     }
 
     fn run(&self, id: NodeId) {
-        let Some(kind) = self.with_node(id, |n| n.kind.clone()) else { return };
+        let Some(kind) = self.with_node(id, |n| {
+            n.debug.changes += 1;
+            n.kind.clone()
+        }) else {
+            return;
+        };
         match kind {
             Kind::Root | Kind::Signal => {}
             Kind::Observer(on_invalidate) => on_invalidate(),

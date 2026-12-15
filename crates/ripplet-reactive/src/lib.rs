@@ -59,13 +59,16 @@ impl<T> fmt::Debug for Signal<T> {
 }
 
 /// Creates a signal owned by the current scope (component, effect, root...).
+#[track_caller]
 pub fn signal<T: 'static>(value: T) -> Signal<T> {
     let value: Box<dyn Any> = Box::new(value);
-    let id = with_runtime(|rt| rt.create(Kind::Signal, Some(Rc::new(RefCell::new(value))), false));
+    let debug = runtime::Debug::of::<T>();
+    let id = with_runtime(|rt| rt.create(Kind::Signal, Some(Rc::new(RefCell::new(value))), false, debug));
     Signal { id, _ty: PhantomData }
 }
 
 /// Solid-style split signal: `let (count, set_count) = create_signal(0);`
+#[track_caller]
 pub fn create_signal<T: 'static>(value: T) -> (ReadSignal<T>, WriteSignal<T>) {
     signal(value).split()
 }
@@ -231,6 +234,7 @@ impl<T> Clone for Memo<T> {
 impl<T> Copy for Memo<T> {}
 
 /// A memo that receives its previous value (Solid's `createMemo(prev => ...)`).
+#[track_caller]
 pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Memo<T> {
     let recompute: runtime::Recompute = Rc::new(move |cell: &RefCell<Box<dyn Any>>| {
         let next = {
@@ -245,11 +249,15 @@ pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Me
         changed
     });
     let initial: Box<dyn Any> = Box::new(None::<T>);
-    let id = with_runtime(|rt| rt.create(Kind::Memo(recompute), Some(Rc::new(RefCell::new(initial))), false));
+    let debug = runtime::Debug::of::<T>();
+    let id = with_runtime(|rt| {
+        rt.create(Kind::Memo(recompute), Some(Rc::new(RefCell::new(initial))), false, debug)
+    });
     Memo { id, _ty: PhantomData }
 }
 
 /// Shorthand for a memo that ignores its previous value.
+#[track_caller]
 pub fn derived<T: PartialEq + 'static>(f: impl Fn() -> T + 'static) -> Memo<T> {
     memo(move |_| f())
 }
@@ -298,10 +306,12 @@ impl Effect {
 }
 
 /// Runs `f` now and again whenever anything it read changes.
+#[track_caller]
 pub fn effect(f: impl FnMut() + 'static) -> Effect {
     let f: Rc<RefCell<dyn FnMut()>> = Rc::new(RefCell::new(f));
+    let debug = runtime::Debug::here("");
     let id = with_runtime(|rt| {
-        let id = rt.create(Kind::Effect(f), None, false);
+        let id = rt.create(Kind::Effect(f), None, false, debug);
         rt.schedule(id);
         id
     });
@@ -311,6 +321,7 @@ pub fn effect(f: impl FnMut() + 'static) -> Effect {
 /// Runs `f` whenever `deps()` changes, with the new and previous values.
 /// `f` itself is untracked (Solid's `on(...)`). With `immediate`, also runs
 /// once right away.
+#[track_caller]
 pub fn watch<D: Clone + PartialEq + 'static>(
     deps: impl Fn() -> D + 'static,
     mut f: impl FnMut(&D, Option<&D>) + 'static,
@@ -352,15 +363,18 @@ pub struct Root {
 
 impl Root {
     /// A root whose context parent is the current scope.
+    #[track_caller]
     pub fn new<R>(f: impl FnOnce() -> R) -> (Root, R) {
         Self::with_parent(current_owner(), f)
     }
 
     /// A root that inherits context from `parent` but is only disposed when
     /// dropped (not when `parent` re-runs).
+    #[track_caller]
     pub fn with_parent<R>(parent: Option<NodeId>, f: impl FnOnce() -> R) -> (Root, R) {
+        let debug = runtime::Debug::here("");
         with_runtime(|rt| {
-            let id = rt.scoped(None, parent, || rt.create(Kind::Root, None, true));
+            let id = rt.scoped(None, parent, || rt.create(Kind::Root, None, true, debug));
             let root = Root { id };
             let result = rt.scoped(None, Some(id), f);
             (root, result)
@@ -433,8 +447,10 @@ pub struct Observer {
 
 impl Observer {
     /// Creates an observer whose context parent is the current owner.
+    #[track_caller]
     pub fn new(on_invalidate: impl Fn() + 'static) -> Self {
-        let id = with_runtime(|rt| rt.create(Kind::Observer(Rc::new(on_invalidate)), None, true));
+        let debug = runtime::Debug::here("");
+        let id = with_runtime(|rt| rt.create(Kind::Observer(Rc::new(on_invalidate)), None, true, debug));
         Observer { id }
     }
 
@@ -476,6 +492,51 @@ pub struct NodeStats {
 
 pub fn node_stats() -> NodeStats {
     with_runtime(|rt| rt.node_stats())
+}
+
+/// What a reactive node is, in a [`graph`] snapshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum NodeKind {
+    /// An ownership scope: a component or a `Root`.
+    Scope,
+    Signal,
+    Memo,
+    Effect,
+    /// A component's render observer.
+    Render,
+}
+
+/// One live node of the reactive graph, for devtools.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct GraphNode {
+    pub id: NodeId,
+    pub kind: NodeKind,
+    /// The owner (context parent), if any.
+    pub parent: Option<NodeId>,
+    /// What it read the last time it ran (memos, effects, renders).
+    pub sources: Vec<NodeId>,
+    /// What reads it.
+    pub subscribers: Vec<NodeId>,
+    /// Where it was created.
+    pub location: Option<&'static std::panic::Location<'static>>,
+    /// The value's type (signals and memos), as `std::any::type_name`.
+    pub type_name: &'static str,
+    /// Signals: times written. Memos, effects, renders: times run.
+    pub changes: u64,
+}
+
+/// Every live node on this thread: the whole reactive graph, for devtools.
+/// Costs a walk over all nodes; don't call it per frame in production.
+pub fn graph() -> Vec<GraphNode> {
+    with_runtime(|rt| rt.graph())
+}
+
+/// Records where `id` was created, for [`graph`]. For frameworks whose
+/// scopes are created on behalf of user code (e.g. a component).
+pub fn set_debug_location(id: NodeId, location: &'static std::panic::Location<'static>) {
+    with_runtime(|rt| rt.set_debug_location(id, location));
 }
 
 /// Makes `value` available to this scope and every descendant scope.

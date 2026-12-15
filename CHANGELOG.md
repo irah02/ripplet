@@ -7,6 +7,10 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+### Added
+- Devtools Graph tab: the live reactive graph as a tree by owner (scopes, signals, memos, effects, renders), each labelled with its type and where it was created, recently changed nodes marked; select one for its write/run count and its edges (what it reads, what reads it), and click an edge to follow it. `RIPPLET_DEVTOOLS=graph` opens on it.
+- `reactive::graph()`: a snapshot of every live node (`GraphNode`: kind, owner, sources, subscribers, creation location, value type, change count). Signals, memos, effects, watches and roots record where they were created (`#[track_caller]`); `reactive::set_debug_location` lets frameworks label scopes they create for user code.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added

@@ -309,3 +309,43 @@ fn cleanups_can_read_signals_of_their_own_scope() {
     drop(root);
     assert_eq!(seen.get(), 42);
 }
+
+#[test]
+fn graph_reports_nodes_with_edges_locations_and_counts() {
+    let line = line!() + 1;
+    let (root, (count, double)) = Root::new(|| {
+        let count = signal(1i32);
+        let double = derived(move || count.get() * 2);
+        effect(move || {
+            double.get();
+        });
+        (count, double)
+    });
+    count.set(2);
+    count.set(3);
+    let graph = graph();
+    let mine: Vec<_> = graph.iter().filter(|n| n.parent == Some(root.id())).collect();
+    let signal = mine.iter().find(|n| n.kind == NodeKind::Signal).unwrap();
+    let memo = mine.iter().find(|n| n.kind == NodeKind::Memo).unwrap();
+    let effect = mine.iter().find(|n| n.kind == NodeKind::Effect).unwrap();
+
+    assert_eq!(signal.type_name, "i32");
+    assert_eq!(signal.location.unwrap().line(), line + 1);
+    assert!(signal.location.unwrap().file().ends_with("tests.rs"));
+    assert_eq!(memo.location.unwrap().line(), line + 2);
+    assert_eq!(effect.location.unwrap().line(), line + 3);
+    assert_eq!(signal.changes, 2, "two writes");
+    assert_eq!(effect.changes, 3, "ran once, then once per write");
+
+    assert_eq!(signal.subscribers, [memo.id]);
+    assert_eq!(memo.sources, [signal.id]);
+    assert_eq!(memo.subscribers, [effect.id]);
+    assert_eq!(effect.sources, [memo.id]);
+    assert_eq!(double.get_untracked(), 6);
+    drop(root);
+    assert!(graph_after_drop_is_smaller(graph.len()));
+}
+
+fn graph_after_drop_is_smaller(before: usize) -> bool {
+    graph().len() < before
+}
