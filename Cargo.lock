@@ -4658,6 +4658,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ripplet-prism"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "image",
+ "ripplet",
+ "serde",
+]
+
+[[package]]
 name = "ripplet-reactive"
 version = "1.0.0"
 dependencies = [

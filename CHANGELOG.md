@@ -10,6 +10,7 @@ the book's *Stability and versioning* chapter.
 ### Added
 - `command`: define an action once as a `Command` (id, label, shortcut, parameters, `enabled_when`) and get its menu item (`command::menu_item`), shortcut, and a typed, validated `command::run` from it. `command::commands()` lists them with JSON Schema for their parameters.
 - Pro controls in `widgets`: `slider`, `number_field` (drag the label to scrub), `color_picker` (saturation/value field, hue and alpha strips, hex), `curves` (monotone tone curves, `curve_eval`), `gradient_editor` (`GradientStop`, `gradient_sample`); `.history(h, label)` makes each drag one undo step.
+- `text_input(..).bare()` / `text_area(..).bare()`: no border, background or padding, for fields inside another control's frame.
 - `split(id, size, first, second)`: resizable split panes (`.vertical()`, `.size_second()`, `.min`/`.max`, `.reset_to` on double-click); they nest.
 - `FrameImages::paint_in`: caches pixels by key independent of placement, for content that pans and zooms.
 - `drag_area(id, on_drag)`: pointer drags with any button that keep tracking outside the element (`DragEvent`, `DragPhase`). `testing::drag` simulates one.

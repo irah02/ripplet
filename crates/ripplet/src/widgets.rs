@@ -316,7 +316,7 @@ impl IntoElement for NumberField {
                     .bg(t.surface)
                     .overflow_hidden()
                     .child(handle)
-                    .child(div().flex_1().min_w_0().ml(px(-12.)).child(text_input(text)))
+                    .child(div().flex_1().min_w_0().pl_1().child(text_input(text).bare()))
                     .when_some(suffix.clone(), |d, s| {
                         d.child(div().pr_2().text_xs().text_color(t.muted).child(s))
                     })

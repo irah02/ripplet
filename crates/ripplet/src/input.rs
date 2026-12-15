@@ -259,6 +259,7 @@ struct Options {
     on_submit: Option<Rc<dyn Fn(String)>>,
     mode: Mode,
     text_size: Option<gpui::AbsoluteLength>,
+    bare: bool,
 }
 
 impl Options {
@@ -274,6 +275,7 @@ impl Options {
             on_submit: None,
             mode,
             text_size: None,
+            bare: false,
         }
     }
 }
@@ -296,6 +298,13 @@ macro_rules! shared_builder_methods {
         /// GPUI's `text_sm`. The field grows to fit larger text.
         pub fn text_size(mut self, size: impl Into<gpui::AbsoluteLength>) -> Self {
             self.options.text_size = Some(size.into());
+            self
+        }
+
+        /// No border, background or horizontal padding: for a field inside
+        /// another control that draws its own frame.
+        pub fn bare(mut self) -> Self {
+            self.options.bare = true;
             self
         }
 
@@ -383,7 +392,16 @@ type RenderEditor = Box<dyn FnMut(&mut Window, &mut App) -> gpui::AnyElement>;
 /// The editor component's setup: creates its state and returns its render.
 fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEditor {
     let Options {
-        value, placeholder, masked, autofocus, submit_on_enter, on_submit, mode, text_size, ..
+        value,
+        placeholder,
+        masked,
+        autofocus,
+        submit_on_enter,
+        on_submit,
+        mode,
+        text_size,
+        bare,
+        ..
     } = options;
     move |window: &mut Window, cx: &mut App| -> RenderEditor {
         let revision = signal(0u64);
@@ -530,14 +548,18 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
                 // surrounding text style; no field chrome.
                 return field.child(text).into_any_element();
             }
+            let field = field.flex().w_full();
+            let field = if bare {
+                field
+            } else {
+                field
+                    .px_3()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if focused { theme.accent } else { theme.border })
+                    .bg(theme.surface)
+            };
             let field = field
-                .flex()
-                .w_full()
-                .px_3()
-                .rounded_md()
-                .border_1()
-                .border_color(if focused { theme.accent } else { theme.border })
-                .bg(theme.surface)
                 .text_color(theme.text)
                 .text_sm()
                 .when_some(text_size, |f, size| f.text_size(size))
