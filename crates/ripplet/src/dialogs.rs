@@ -1,0 +1,74 @@
+//! Native file dialogs, as async functions you can await from any UI code
+//! (commands, click handlers, effects).
+//!
+//! ```ignore
+//! spawn_local(async move {
+//!     if let Some(paths) = dialogs::open(OpenDialog::files().multiple().prompt("Open")).await {
+//!         for path in paths { open_document(path) }
+//!     }
+//! })
+//! .detach();
+//! ```
+
+use std::path::{Path, PathBuf};
+
+use futures::channel::oneshot;
+use gpui::{PathPromptOptions, SharedString};
+
+/// What an open dialog may pick.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct OpenDialog {
+    pub files: bool,
+    pub directories: bool,
+    pub multiple: bool,
+    /// The confirm button's label, such as "Open" or "Import".
+    pub prompt: Option<SharedString>,
+}
+
+impl OpenDialog {
+    /// One file.
+    pub fn files() -> Self {
+        OpenDialog { files: true, directories: false, multiple: false, prompt: None }
+    }
+    /// One folder.
+    pub fn directories() -> Self {
+        OpenDialog { files: false, directories: true, multiple: false, prompt: None }
+    }
+    /// Allows picking several.
+    pub fn multiple(mut self) -> Self {
+        self.multiple = true;
+        self
+    }
+    pub fn prompt(mut self, label: impl Into<SharedString>) -> Self {
+        self.prompt = Some(label.into());
+        self
+    }
+}
+
+/// Shows an open dialog. `None` if cancelled or the platform has no dialog.
+pub async fn open(dialog: OpenDialog) -> Option<Vec<PathBuf>> {
+    let (tx, rx) = oneshot::channel();
+    crate::scheduler::with_app_later(move |cx| {
+        let options = PathPromptOptions {
+            files: dialog.files,
+            directories: dialog.directories,
+            multiple: dialog.multiple,
+            prompt: dialog.prompt,
+        };
+        let _ = tx.send(cx.prompt_for_paths(options));
+    });
+    rx.await.ok()?.await.ok()?.ok()?.filter(|p| !p.is_empty())
+}
+
+/// Shows a save dialog starting in `directory`, suggesting `name`. `None`
+/// if cancelled.
+pub async fn save(directory: impl AsRef<Path>, name: Option<&str>) -> Option<PathBuf> {
+    let (tx, rx) = oneshot::channel();
+    let directory = directory.as_ref().to_path_buf();
+    let name = name.map(str::to_owned);
+    crate::scheduler::with_app_later(move |cx| {
+        let _ = tx.send(cx.prompt_for_new_path(&directory, name.as_deref()));
+    });
+    rx.await.ok()?.await.ok()?.ok()?
+}

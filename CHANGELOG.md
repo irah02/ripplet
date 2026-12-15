@@ -10,6 +10,10 @@ the book's *Stability and versioning* chapter.
 ### Added
 - `command`: define an action once as a `Command` (id, label, shortcut, parameters, `enabled_when`) and get its menu item (`command::menu_item`), shortcut, and a typed, validated `command::run` from it. `command::commands()` lists them with JSON Schema for their parameters.
 - Pro controls in `widgets`: `slider`, `number_field` (drag the label to scrub), `color_picker` (saturation/value field, hue and alpha strips, hex), `curves` (monotone tone curves, `curve_eval`), `gradient_editor` (`GradientStop`, `gradient_sample`); `.history(h, label)` makes each drag one undo step.
+- `icons`: 116 built-in line icons (a Lucide subset, ISC) as `Icon`, drawn with `icon(Icon::Brush)`, sized and coloured like text; `App::assets` adds the app's own assets alongside them. `ui::icon_button(id, icon, label, selected)` for toolbars.
+- `tab_bar(id, value, tabs)`: panel-group tabs, or document tabs with `.document()` and `.on_close(..)`; keyboard navigable.
+- `dialogs::open(OpenDialog::files()..)` and `dialogs::save(dir, name)`: native file dialogs as async functions callable from any UI code.
+- `Theme::studio()`: neutral greys with a blue accent, for creative tools.
 - `text_input(..).bare()` / `text_area(..).bare()`: no border, background or padding, for fields inside another control's frame.
 - `split(id, size, first, second)`: resizable split panes (`.vertical()`, `.size_second()`, `.min`/`.max`, `.reset_to` on double-click); they nest.
 - `FrameImages::paint_in`: caches pixels by key independent of placement, for content that pans and zooms.

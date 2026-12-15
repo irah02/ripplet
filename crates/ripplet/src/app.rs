@@ -25,6 +25,7 @@ pub struct App {
     font_family: Option<SharedString>,
     devtools: bool,
     automation: bool,
+    assets: Option<Box<dyn gpui::AssetSource>>,
 }
 
 impl App {
@@ -40,6 +41,7 @@ impl App {
             font_family: None,
             devtools: std::env::var_os("RIPPLET_DEVTOOLS").is_some_and(|v| v != "0"),
             automation: false,
+            assets: None,
         }
     }
 
@@ -56,6 +58,13 @@ impl App {
     /// [`crate::automation`]. Off by default: an app opts in.
     pub fn automation(mut self, on: bool) -> Self {
         self.automation = on;
+        self
+    }
+
+    /// The app's own assets (images, SVGs) for GPUI to load by path.
+    /// Ripplet's [icons](crate::icons) are always available as well.
+    pub fn assets(mut self, source: impl gpui::AssetSource) -> Self {
+        self.assets = Some(Box::new(source));
         self
     }
 
@@ -114,6 +123,7 @@ impl App {
             font_family,
             devtools,
             automation,
+            assets,
         } = self;
         let automation = match automation {
             true => match crate::automation::Options::from_args(std::env::args().skip(1)) {
@@ -131,38 +141,42 @@ impl App {
         set_app_name(app_id.as_deref().unwrap_or(&title));
         #[cfg(feature = "persist")]
         crate::persist::set_default_location(app_id.as_deref().unwrap_or(&title));
-        gpui_platform::application().run(move |cx: &mut gpui::App| {
-            // Names the app in notifications (and Windows' taskbar grouping).
-            cx.set_app_identity(app_id.as_deref().unwrap_or(&title), &title);
-            crate::init(cx);
-            if !fonts.is_empty()
-                && let Err(e) =
-                    cx.text_system().add_fonts(fonts.into_iter().map(std::borrow::Cow::Borrowed).collect())
-            {
-                eprintln!("ripplet: failed to load fonts: {e}");
-            }
-            #[cfg(feature = "persist")]
-            cx.on_app_quit(|_| {
-                crate::persist::flush();
-                async {}
-            })
-            .detach();
-            if quit_on_close {
-                cx.on_window_closed(|cx, _| {
-                    if cx.windows().is_empty() {
-                        cx.quit();
-                    }
+        gpui_platform::application().with_assets(crate::icons::Assets(assets)).run(
+            move |cx: &mut gpui::App| {
+                // Names the app in notifications (and Windows' taskbar grouping).
+                cx.set_app_identity(app_id.as_deref().unwrap_or(&title), &title);
+                crate::init(cx);
+                if !fonts.is_empty()
+                    && let Err(e) = cx
+                        .text_system()
+                        .add_fonts(fonts.into_iter().map(std::borrow::Cow::Borrowed).collect())
+                {
+                    eprintln!("ripplet: failed to load fonts: {e}");
+                }
+                #[cfg(feature = "persist")]
+                cx.on_app_quit(|_| {
+                    crate::persist::flush();
+                    async {}
                 })
                 .detach();
-            }
-            let font_family = font_family.or_else(|| default_font_family(cx));
-            WINDOW_DEFAULTS.with(|d| *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id }));
-            open_window(cx, NewWindow::new(title).size(width, height), root);
-            cx.activate(true);
-            if let Some(options) = automation {
-                crate::automation::start(cx, options);
-            }
-        });
+                if quit_on_close {
+                    cx.on_window_closed(|cx, _| {
+                        if cx.windows().is_empty() {
+                            cx.quit();
+                        }
+                    })
+                    .detach();
+                }
+                let font_family = font_family.or_else(|| default_font_family(cx));
+                WINDOW_DEFAULTS
+                    .with(|d| *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id }));
+                open_window(cx, NewWindow::new(title).size(width, height), root);
+                cx.activate(true);
+                if let Some(options) = automation {
+                    crate::automation::start(cx, options);
+                }
+            },
+        );
     }
 }
 

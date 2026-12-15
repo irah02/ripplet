@@ -154,3 +154,32 @@ fn split_divider_resizes_within_limits(cx: &mut TestAppContext) {
     });
     assert_eq!(left.get_untracked(), 200.);
 }
+
+#[gpui::test]
+fn tab_bars_select_navigate_and_close(cx: &mut TestAppContext) {
+    let current = signal(1u32);
+    let open = signal(vec![1u32, 2, 3]);
+    let cx = mount(cx, move || {
+        component(move || {
+            move |_, _| {
+                panel(
+                    tab_bar("docs", current, open.get().into_iter().map(|d| (d, format!("Doc {d}"))))
+                        .document()
+                        .on_close(move |d| open.update(|o| o.retain(|x| *x != d))),
+                )
+            }
+        })
+    });
+    ripplet::testing::click(cx, "docs-tab-2");
+    assert_eq!(current.get_untracked(), 3);
+    // Arrow keys move along the bar, wrapping.
+    press(cx, "right");
+    assert_eq!(current.get_untracked(), 1);
+    press(cx, "left");
+    assert_eq!(current.get_untracked(), 3);
+    // The close button closes without selecting.
+    ripplet::testing::click(cx, "docs-close-1");
+    assert_eq!(open.get_untracked(), [1, 3]);
+    assert_eq!(current.get_untracked(), 3);
+    assert!(!ripplet::testing::exists(cx, "docs-tab-2"));
+}
