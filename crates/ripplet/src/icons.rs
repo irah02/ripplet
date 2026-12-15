@@ -12,7 +12,7 @@
 
 use std::borrow::Cow;
 
-use gpui::{AssetSource, IntoElement, SharedString, Styled, Svg, px, svg};
+use gpui::{AssetSource, Div, IntoElement, ParentElement, SharedString, Styled, canvas, div, px};
 
 /// An icon from Ripplet's built-in set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -385,16 +385,31 @@ impl Icon {
     }
 }
 
-/// A 16px icon in the current text colour. Size it with `.size(..)` and
-/// colour it with `.text_color(..)`.
-pub fn icon(icon: Icon) -> Svg {
-    svg().path(icon.path()).size(px(16.)).flex_none()
+/// A 16px icon in the current text colour: like CSS `currentColor`, it
+/// takes the colour of the text around it (so a button's hover colour
+/// recolours its icon too). Size it with `.size(..)`; colour it with
+/// `.text_color(..)` on it or on any parent.
+pub fn icon(icon: Icon) -> Div {
+    let path = icon.path();
+    div().size(px(16.)).flex_none().child(
+        canvas(
+            |_, _, _| (),
+            move |bounds, (), window, cx| {
+                // Read at paint time, when the parents' text styles apply.
+                let color = window.text_style().color;
+                window
+                    .paint_svg(bounds, path.clone(), None, gpui::TransformationMatrix::unit(), color, cx)
+                    .ok();
+            },
+        )
+        .size_full(),
+    )
 }
 
 impl IntoElement for Icon {
-    type Element = Svg;
+    type Element = Div;
 
-    fn into_element(self) -> Svg {
+    fn into_element(self) -> Div {
         icon(self)
     }
 }

@@ -10,7 +10,7 @@ the book's *Stability and versioning* chapter.
 ### Added
 - `command`: define an action once as a `Command` (id, label, shortcut, parameters, `enabled_when`) and get its menu item (`command::menu_item`), shortcut, and a typed, validated `command::run` from it. `command::commands()` lists them with JSON Schema for their parameters.
 - Pro controls in `widgets`: `slider`, `number_field` (drag the label to scrub), `color_picker` (saturation/value field, hue and alpha strips, hex), `curves` (monotone tone curves, `curve_eval`), `gradient_editor` (`GradientStop`, `gradient_sample`); `.history(h, label)` makes each drag one undo step.
-- `icons`: 116 built-in line icons (a Lucide subset, ISC) as `Icon`, drawn with `icon(Icon::Brush)`, sized and coloured like text; `App::assets` adds the app's own assets alongside them. `ui::icon_button(id, icon, label, selected)` for toolbars.
+- `icons`: 116 built-in line icons (a Lucide subset, ISC) as `Icon`, drawn with `icon(Icon::Brush)`, sized like text and drawn in the surrounding text colour (like CSS `currentColor`, so a button's hover colour recolours its icon); `App::assets` adds the app's own assets alongside them. `ui::icon_button(id, icon, label, selected)` for toolbars.
 - `tab_bar(id, value, tabs)`: panel-group tabs, or document tabs with `.document()` and `.on_close(..)`; keyboard navigable.
 - `dialogs::open(OpenDialog::files()..)` and `dialogs::save(dir, name)`: native file dialogs as async functions callable from any UI code.
 - `Theme::studio()`: neutral greys with a blue accent, for creative tools.
@@ -21,7 +21,7 @@ the book's *Stability and versioning* chapter.
 - `#[derive(Store)] (new crate `ripplet-macros`, re-exported): a field-level store, `<Type>Store`, with one signal per field, `#[store(nested)]` for nested stores, and whole-value `get`/`set`/`track` through `FieldStoreOps`. `field_store(value)` creates one.
 - `automation`: with `App::automation(true)`, start the app with `--mcp` to make it an MCP server (each command a tool, its parameters the input schema; list changes notified), `--json` for JSON-lines requests, or `--run <id> [args] … --then-quit` for batch runs. `handle_mcp`/`handle_json` for headless tests.
 - `app_menus(cx, build)`: application menus rebuilt when the signals they read change, such as commands' enabled state.
-- `command::trigger` runs a command from UI code, showing failures as a toast; `command::json!` re-exports `serde_json::json!`.
+- `command::trigger` runs a command from UI code, showing failures as a toast; `command::json!` re-exports `serde_json::json!`. `command::from_automation()` tells a command whether an agent (MCP, JSON, `--run`) or a person started it, so it can skip dialogs for agents.
 - `command_palette()`: fuzzy-searchable list of commands on Ctrl+Shift+P / ⇧⌘P (`palette.open`), recently run first.
 - `UndoHistory`: undo/redo by snapshotting tracked signals around `transact`; merging for drags (`transact_merging`, `seal`), custom steps (`push`), a step limit, and `edit.undo`/`edit.redo` commands. `Command::undoable(history)` makes each run one step.
 - `serde` and `serde_json` are now always dependencies (they were behind `persist`, a default feature).

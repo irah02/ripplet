@@ -342,6 +342,7 @@ struct Entry {
 thread_local! {
     static REGISTRY: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
     static SERIAL: Cell<u64> = const { Cell::new(0) };
+    static AUTOMATED: Cell<bool> = const { Cell::new(false) };
     static REVISION: Cell<Option<Signal<u64>>> = const { Cell::new(None) };
 }
 
@@ -433,6 +434,26 @@ pub fn run(id: &str, args: Args) -> CommandResult {
         }
         None => ripplet_reactive::batch(|| handler(&args)),
     }
+}
+
+/// Runs a command for automation (`--run`, JSON, MCP): inside it,
+/// [`from_automation`] is true.
+pub(crate) fn run_automated(id: &str, args: Args) -> CommandResult {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            AUTOMATED.with(|a| a.set(self.0));
+        }
+    }
+    let _reset = Reset(AUTOMATED.with(|a| a.replace(true)));
+    run(id, args)
+}
+
+/// Whether the running command was started by automation (an agent over
+/// MCP, JSON, or `--run`) rather than by a person. Commands use it to skip
+/// what only makes sense for people, like opening a dialog.
+pub fn from_automation() -> bool {
+    AUTOMATED.with(|a| a.get())
 }
 
 /// Runs a command as if the user chose it (from a button, say): a failure

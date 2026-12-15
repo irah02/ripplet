@@ -102,7 +102,7 @@ pub(crate) fn start(cx: &mut gpui::App, options: Options) {
             last = Some(ids);
         }
         for (id, params) in &options.run {
-            let result = Args::from_value(params.clone()).and_then(|args| command::run(id, args));
+            let result = Args::from_value(params.clone()).and_then(|args| command::run_automated(id, args));
             match result {
                 Ok(Value::Null) => {}
                 Ok(value) => println!("{value}"),
@@ -216,7 +216,7 @@ pub fn handle_json(message: &Value) -> Value {
     let automatable = tools().iter().any(|c| c.id == name);
     let result = if automatable {
         Args::from_value(message.get("args").cloned().unwrap_or(Value::Null))
-            .and_then(|args| command::run(name, args))
+            .and_then(|args| command::run_automated(name, args))
     } else {
         Err(format!("no command `{name}`"))
     };
@@ -274,7 +274,7 @@ pub fn handle_mcp(message: &Value) -> Option<Value> {
                 return Some(rpc_error(id, -32602, &format!("unknown tool `{name}`")));
             };
             let outcome = Args::from_value(params.get("arguments").cloned().unwrap_or(Value::Null))
-                .and_then(|args| command::run(&command.id, args));
+                .and_then(|args| command::run_automated(&command.id, args));
             let (text, is_error) = match outcome {
                 Ok(Value::Null) => (format!("{} done.", command.label), false),
                 Ok(Value::String(s)) => (s, false),
