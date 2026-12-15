@@ -66,6 +66,7 @@ mod resource;
 mod router;
 mod scheduler;
 mod shortcut;
+mod split;
 mod store;
 pub mod ui;
 pub mod widgets;
@@ -102,6 +103,7 @@ pub use overlay::{Toast, ToastKind, modal, toast, toaster};
 pub use router::{Navigator, Params, Router, link, use_navigator};
 pub use scheduler::{init, sleep, spawn_background, spawn_local};
 pub use shortcut::{shortcut, shortcut_when};
+pub use split::{Split, split};
 pub use store::{Dispatch, Store, reducer, store};
 
 pub use gpui;
@@ -140,7 +142,7 @@ pub mod prelude {
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
     pub use crate::{NewWindow, Sender, channel, listen, open_window};
     pub use crate::{SelectableText, selectable_text};
-    pub use crate::{modal, shortcut, shortcut_when, toast};
+    pub use crate::{modal, shortcut, shortcut_when, split, toast};
     #[cfg(feature = "persist")]
     pub use crate::{persisted, persisted_map};
     pub use gpui::prelude::*;

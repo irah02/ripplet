@@ -105,3 +105,52 @@ fn gradient_editor_adds_and_moves_stops(cx: &mut TestAppContext) {
     assert_eq!(selected.get_untracked(), Some(2));
     assert!((now[2].position - 0.7).abs() < 0.02, "{now:?}");
 }
+
+#[gpui::test]
+fn split_divider_resizes_within_limits(cx: &mut TestAppContext) {
+    let left = signal(200f32);
+    let right = signal(150f32);
+    let cx = mount(cx, move || {
+        component(move || {
+            move |_, _| {
+                div().w(px(800.)).h(px(400.)).child(
+                    split(
+                        "outer",
+                        left,
+                        div().child("tree"),
+                        split("inner", right, div().child("editor"), div().child("inspector"))
+                            .size_second()
+                            .min(100.),
+                    )
+                    .min(120.)
+                    .max(300.)
+                    .reset_to(200.),
+                )
+            }
+        })
+    });
+    // 40px of a 4px-wide divider is 10 divider widths.
+    drag(cx, "outer-divider", (0.5, 0.5), (10.5, 0.5), 4);
+    assert_eq!(left.get_untracked(), 240.);
+    drag(cx, "outer-divider", (0.5, 0.5), (100., 0.5), 4);
+    assert_eq!(left.get_untracked(), 300., "clamped to max");
+    // The inspector is sized from the right: dragging left grows it.
+    drag(cx, "inner-divider", (0.5, 0.5), (-9.5, 0.5), 4);
+    assert_eq!(right.get_untracked(), 190.);
+    // Double-click restores the reset size.
+    let center = cx.debug_bounds("outer-divider").unwrap().center();
+    cx.simulate_event(gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left,
+        position: center,
+        modifiers: gpui::Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(gpui::MouseUpEvent {
+        button: gpui::MouseButton::Left,
+        position: center,
+        modifiers: gpui::Modifiers::none(),
+        click_count: 2,
+    });
+    assert_eq!(left.get_untracked(), 200.);
+}
