@@ -8,8 +8,18 @@ use gpui::{
 use ripplet_reactive::use_context;
 
 /// Colours used by the `ui` primitives. Provided by [`crate::App`]; replace
-/// it for a subtree with `provide_context(Theme { .. })` in a component.
+/// it for a subtree in a component:
+///
+/// ```ignore
+/// let mut theme = Theme::light();
+/// theme.accent = rgb(0x1f6feb).into();
+/// provide_context(theme);
+/// ```
+///
+/// `#[non_exhaustive]`: start from [`Theme::dark`] or [`Theme::light`] and
+/// set fields, so new colours can be added without breaking you.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Theme {
     pub background: Hsla,
     pub surface: Hsla,
@@ -81,6 +91,7 @@ pub fn muted(text: impl Into<SharedString>) -> Div {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
 pub enum Variant {
     Primary,
     Ghost,

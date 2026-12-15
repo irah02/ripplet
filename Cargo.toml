@@ -1,12 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["crates/ripplet-reactive", "crates/ripplet"]
+members = ["crates/ripplet-reactive", "crates/ripplet", "apps/*"]
 # Copied out by `cargo generate`, not built here.
 exclude = ["templates"]
 
 [workspace.package]
-version = "0.4.0"
+version = "1.0.0"
 edition = "2024"
+# Checked by the `msrv` CI job. See docs/book/src/stability.md.
+rust-version = "1.100"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/irah02/ripplet"
 keywords = ["gpui", "ui", "reactive", "signals", "gui"]
@@ -16,7 +18,7 @@ categories = ["gui"]
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
 futures = "0.3"
-ripplet-reactive = { path = "crates/ripplet-reactive", version = "0.4.0" }
+ripplet-reactive = { path = "crates/ripplet-reactive", version = "1.0.0" }
 
 # Dependencies (GPUI, renderer) are optimised even in debug builds so apps
 # stay smooth during development; our own crates still compile fast.

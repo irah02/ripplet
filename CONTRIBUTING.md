@@ -23,6 +23,23 @@ cargo test --workspace
 * Public items need doc comments.
 * Add a line to `CHANGELOG.md` under *Unreleased*.
 
+## API stability
+
+Ripplet 1.x follows SemVer for its own API (see the book's *Stability and versioning* chapter):
+
+* A new public struct or enum that callers may need to grow later gets `#[non_exhaustive]` up front.
+* Don't remove or rename public items in a 1.x release: add the new one and `#[deprecated]` the old.
+* CI runs `cargo semver-checks` against the last release; a failure there means the change needs 2.0.
+* Upgrading GPUI is a minor release: add a *GPUI upgrade* section to the changelog with migration notes,
+  and update the version table in `stability.md` and the README.
+
+## Releasing
+
+1. `cargo semver-checks --workspace --all-features` passes.
+2. Version bumped in the workspace `Cargo.toml` (and the `ripplet-reactive` dependency line).
+3. `CHANGELOG.md`: move *Unreleased* under the new version and date.
+4. Publish `ripplet-reactive` first, then `ripplet`; tag `vX.Y.Z`.
+
 ## Design principles
 
 1. **No lock-in**: everything returns plain GPUI elements and interoperates with plain GPUI views.

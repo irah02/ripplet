@@ -25,12 +25,18 @@ App::new("Atlas")
 controls read it with `use_theme()`.
 
 ```rust
-provide_context(Theme { accent: rgb(0x1f6feb).into(), ..Theme::light() });
+let mut theme = Theme::light();
+theme.accent = rgb(0x1f6feb).into();
+provide_context(theme);
 ```
 
 The helpers return plain GPUI elements, so keep chaining style methods to
 adjust them, or skip them and style everything yourself; nothing in Ripplet
 depends on them.
+
+`Theme` is `#[non_exhaustive]`: build one by starting from `Theme::dark()` or
+`Theme::light()` and setting fields, so a colour added in a later 1.x release
+doesn't break your code.
 
 ## Default font
 

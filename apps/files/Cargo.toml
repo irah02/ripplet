@@ -1,0 +1,19 @@
+[package]
+name = "ripplet-files"
+description = "Files: an example app built on Ripplet"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "files"
+path = "src/main.rs"
+
+[dependencies]
+ripplet = { path = "../../crates/ripplet" }
+
+[dev-dependencies]
+ripplet = { path = "../../crates/ripplet", features = ["test-support"] }
+gpui = { workspace = true, features = ["test-support"] }

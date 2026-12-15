@@ -4616,7 +4616,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "futures",
  "gpui",
@@ -4631,8 +4631,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "ripplet-files"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "ripplet",
+]
+
+[[package]]
+name = "ripplet-notes"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "ripplet",
+ "serde",
+]
+
+[[package]]
 name = "ripplet-reactive"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "criterion 0.5.1",
 ]

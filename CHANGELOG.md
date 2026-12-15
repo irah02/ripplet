@@ -2,9 +2,26 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
-[Semantic Versioning](https://semver.org/) (breaking changes may happen in 0.x minor releases).
+[Semantic Versioning](https://semver.org/). What 1.x promises, and how GPUI upgrades are versioned, is in
+the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-15
+
+The API is now stable: Ripplet's own API follows SemVer for all of 1.x. Built against GPUI 0.3.
+
+### Changed
+- **Breaking:** API freeze prep for 1.0. Types that may grow are now `#[non_exhaustive]`: `ui::Theme`, `ui::Variant`, `ToastKind`, `Toast`, `ImageData`, `animation::Spring`, `animation::Tween`, `paint::PixelBuffer`, `devtools::Snapshot`, `devtools::ComponentStats`, `reactive::NodeStats`. Build a custom theme with `let mut t = Theme::dark(); t.accent = …;` instead of a struct literal.
+- Declared MSRV: Rust 1.100 (`rust-version`), checked in CI. GPUI 0.3 itself needs 1.100 (`str::trim_prefix`).
+
+### Fixed
+- The devtools test failed on Windows (source paths use `\`); CI is green on all three platforms again.
+
+### Added
+- A *Stability and versioning* chapter: what 1.x SemVer covers, and the GPUI policy (one GPUI version per release; GPUI upgrades are minor releases; use `ripplet::gpui`).
+- CI runs `cargo-semver-checks` against the last crates.io release.
+- Two example apps in `apps/`: Notes (`ripplet-notes`) and a file browser, Files (`ripplet-files`), with headless UI tests.
 
 ## [0.4.0] - 2026-12-10
 

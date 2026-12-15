@@ -4,7 +4,8 @@
 
 Ripplet is to GPUI what Solid, React and Next.js are to the DOM: signals, components, context, async data and routing, without `cx.listener`, `cx.notify()` or entity plumbing.
 
-> Status: **0.3, experimental.** Built against `gpui 0.3`. Expect breaking changes as GPUI evolves.
+> Status: **1.0, stable.** Built against `gpui 0.3`; needs Rust 1.100. Ripplet's API follows SemVer;
+> GPUI upgrades arrive in minor releases. See [Stability and versioning](docs/book/src/stability.md).
 
 ## The same counter, two ways
 
@@ -87,7 +88,7 @@ signal it read in the same render) and point at the line.
 
 ```toml
 [dependencies]
-ripplet = "0.4"
+ripplet = "1.0"
 
 # GPUI is slow unoptimised; this keeps debug builds smooth.
 [profile.dev.package."*"]
@@ -111,6 +112,18 @@ fn main() {
 **[Read the guide →](https://irah02.github.io/ripplet/)** (source in [`docs/book`](docs/book/src/SUMMARY.md))
 
 ## Examples and apps
+
+In this repository, under [`apps/`](apps), built only on Ripplet's public API and tested
+headlessly:
+
+* **Notes** (`cargo run -p ripplet-notes`): notes saved as you type, live search, a virtual
+  list sidebar, keyed editors, a context menu, a confirmation dialog, toasts, shortcuts and
+  app menus.
+* **Files** (`cargo run -p ripplet-files -- [folder]`): a file browser with folders listed on
+  background threads, a reducer for back/forward history, breadcrumbs, keyboard navigation,
+  a filter, hidden files, and image and text previews.
+
+Elsewhere:
 
 * **[ripplet-examples](https://github.com/irah02/ripplet-examples)**: a counter, a routing
   showcase, TodoMVC with persistence and shortcuts, a validated sign-up form, and a
@@ -149,10 +162,11 @@ let view = cx.new(|cx| ripplet::Mounted::from_component(settings_page(), window,
 - [x] Menus, context menus, popovers, tooltips; selectable text; images that free GPU memory
 - [x] Multi-line text area, undo, long-line scrolling in `text_input`
 - [ ] Field-level stores (`#[derive(Store)]`)
-- [ ] Multi-window apps, native menus
+- [x] Multi-window apps, native menus, notifications
 - [ ] `gpui-component` adapters
-- [ ] Devtools: signal graph and render inspector
-- [ ] Project template (`cargo generate`)
+- [x] Devtools: node counts and per-component render stats
+- [ ] Devtools: signal graph inspector
+- [x] Project template (`cargo generate`)
 
 ## Development
 

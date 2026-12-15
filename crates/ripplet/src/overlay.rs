@@ -30,6 +30,7 @@ use crate::shortcut::shortcut_when;
 use crate::ui::use_theme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ToastKind {
     Info,
     Success,
@@ -37,6 +38,7 @@ pub enum ToastKind {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Toast {
     pub id: u64,
     pub kind: ToastKind,

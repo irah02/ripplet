@@ -21,7 +21,8 @@ fn counts_renders_and_live_instances_per_component(cx: &mut TestAppContext) {
         ripplet::devtools::snapshot()
             .components
             .into_iter()
-            .filter(|c| c.location.file().ends_with("tests/devtools.rs"))
+            // Path comparison, so `\` separators on Windows match too.
+            .filter(|c| std::path::Path::new(c.location.file()).ends_with("tests/devtools.rs"))
             .min_by_key(|c| c.location.line())
     };
     let first = stats(cx).expect("counter is tracked");
