@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - A *Stability and versioning* chapter: what 1.x SemVer covers, and the GPUI policy (one GPUI version per release; GPUI upgrades are minor releases; use `ripplet::gpui`).
 - CI runs `cargo-semver-checks` against the last crates.io release.
+- Two example apps in `apps/`: Notes (`ripplet-notes`) and a file browser, Files (`ripplet-files`), with headless UI tests.
 
 ## [0.4.0] - 2026-12-10
 
