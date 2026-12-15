@@ -1,6 +1,6 @@
 [package]
 name = "ripplet-macros"
-description = "Derive macros for Ripplet (#[derive(Store)])"
+description = "Derive macros for Ripplet (#[derive(Store)], #[derive(Inspect)])"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

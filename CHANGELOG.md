@@ -7,6 +7,8 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-15
+
 ### Added
 - `tree_view(id, items, selected, expanded)`: an expandable tree of `TreeItem`s with icons, virtualized rows, keyboard navigation (arrows, Home/End, Enter), `.on_activate(..)`, lazily loaded children (`TreeItem::expandable`), and the selection scrolled into view.
 - `#[derive(Inspect)]` and `inspector(id, store)`: a property inspector for a `#[derive(Store)]` struct, one labelled editor per field chosen by the field's type (`inspector::Editable`: numbers, `bool`, `String`, `Hsla`, and enums implementing `Choices`). Field options: `label`, `min`, `max`, `step`, `suffix`, `section`, `skip`; nested stores become sections. `inspector::rows` and `inspector::property` build one by hand.
