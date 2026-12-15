@@ -4,7 +4,8 @@
 
 Ripplet is to GPUI what Solid, React and Next.js are to the DOM: signals, components, context, async data and routing, without `cx.listener`, `cx.notify()` or entity plumbing.
 
-> Status: **0.3, experimental.** Built against `gpui 0.3`. Expect breaking changes as GPUI evolves.
+> Status: **1.0, stable.** Built against `gpui 0.3`; needs Rust 1.100. Ripplet's API follows SemVer;
+> GPUI upgrades arrive in minor releases. See [Stability and versioning](docs/book/src/stability.md).
 
 ## The same counter, two ways
 
@@ -87,7 +88,7 @@ signal it read in the same render) and point at the line.
 
 ```toml
 [dependencies]
-ripplet = "0.4"
+ripplet = "1.0"
 
 # GPUI is slow unoptimised; this keeps debug builds smooth.
 [profile.dev.package."*"]
