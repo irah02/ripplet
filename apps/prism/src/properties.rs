@@ -52,7 +52,7 @@ pub fn properties(doc: Doc) -> impl IntoElement {
     div().p_3().flex().flex_col().gap_2().text_color(t.text).child(body)
 }
 
-fn header(ic: Icon, title: impl Into<SharedString>) -> Div {
+pub fn header(ic: Icon, title: impl Into<SharedString>) -> Div {
     let t = use_theme();
     div()
         .flex()

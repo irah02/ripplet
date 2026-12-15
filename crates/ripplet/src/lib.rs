@@ -55,6 +55,7 @@ pub mod history;
 pub mod icons;
 mod image;
 mod input;
+pub mod inspector;
 mod list;
 mod menu;
 mod notify;
@@ -71,6 +72,7 @@ mod shortcut;
 mod split;
 mod store;
 mod tabs;
+mod tree;
 pub mod ui;
 pub mod widgets;
 
@@ -99,7 +101,7 @@ pub use persist::{persisted, persisted_map};
 pub use pointer::{DragEvent, DragPhase, drag_area};
 pub use resource::{AsyncState, Resource, resource};
 /// `#[derive(Store)]`: a field-level store (see [`FieldStore`]).
-pub use ripplet_macros::Store;
+pub use ripplet_macros::{Inspect, Store};
 pub use widgets::{GradientStop, color_picker, curves, gradient_editor, number_field, slider};
 #[cfg(feature = "test-support")]
 pub mod testing;
@@ -110,6 +112,7 @@ pub use shortcut::{shortcut, shortcut_when};
 pub use split::{Split, split};
 pub use store::{Dispatch, Store, reducer, store};
 pub use tabs::{TabBar, tab_bar};
+pub use tree::{TreeItem, TreeView, tree_view};
 
 pub use gpui;
 pub use ripplet_reactive as reactive;
@@ -122,6 +125,7 @@ pub use ripplet_reactive::{
 /// Everything you usually need: Ripplet plus GPUI's element and styling traits.
 pub mod prelude {
     pub use crate::command::{self, Args, Command, Param};
+    pub use crate::inspector::{Choices, inspector};
     #[cfg(feature = "tokio")]
     pub use crate::spawn_tokio;
     pub use crate::ui::{self, Theme, Variant, use_theme};
@@ -145,7 +149,7 @@ pub mod prelude {
     };
     pub use crate::{ErrorReset, UndoHistory, command_palette, error_boundary, suspense};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
-    pub use crate::{Icon, TabBar, icon, tab_bar};
+    pub use crate::{Icon, Inspect, TabBar, TreeItem, icon, tab_bar, tree_view};
     pub use crate::{NewWindow, Sender, channel, listen, open_window};
     pub use crate::{SelectableText, selectable_text};
     pub use crate::{modal, shortcut, shortcut_when, split, toast};

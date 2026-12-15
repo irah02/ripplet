@@ -107,7 +107,121 @@ fn app(browser: Browser) -> Component {
                 .text_color(t.text)
                 .child(menu_bar())
                 .child(toolbar(b))
-                .child(div().flex_1().min_h_0().flex().child(listing(b)).child(preview_pane(b)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .child(folders(b))
+                        .child(listing(b))
+                        .child(preview_pane(b)),
+                )
+        }
+    })
+}
+
+/// The folder tree: rooted at your home folder (or the start folder when
+/// it's elsewhere), loading each folder's subfolders when it's opened, and
+/// following the current folder both ways.
+fn folders(b: Browser) -> Component {
+    use std::collections::{HashMap, HashSet};
+    use std::path::Path;
+    component(move || {
+        let start = b.history.with_untracked(|h| h.current.clone());
+        let root = std::env::home_dir()
+            .and_then(|h| std::fs::canonicalize(h).ok())
+            .filter(|h| start.starts_with(h))
+            .unwrap_or_else(|| start.clone());
+        let children = signal(HashMap::<PathBuf, Vec<PathBuf>>::new());
+        let expanded = signal(HashSet::from([root.clone()]));
+        let selected = signal(Some(start));
+        let load = move |dir: &Path| {
+            if children.with_untracked(|c| c.contains_key(dir)) {
+                return;
+            }
+            let subdirs = model::list_dir(dir, b.show_hidden.get_untracked())
+                .map(|es| es.into_iter().filter(|e| e.kind == Kind::Dir).map(|e| e.path).collect())
+                .unwrap_or_default();
+            children.update(|c| {
+                c.insert(dir.to_path_buf(), subdirs);
+            });
+        };
+        // Open folders get their children; showing hidden files reloads.
+        effect(move || {
+            b.show_hidden.track();
+            untrack(|| children.set(HashMap::new()));
+        });
+        effect(move || {
+            children.track();
+            for dir in expanded.get() {
+                untrack(|| load(&dir));
+            }
+        });
+        // The current folder is selected, with its ancestors open.
+        let root2 = root.clone();
+        effect(move || {
+            let cwd = b.history.with(|h| h.current.clone());
+            untrack(|| {
+                if cwd.starts_with(&root2) {
+                    let opens: Vec<PathBuf> = cwd
+                        .ancestors()
+                        .skip(1)
+                        .take_while(|a| a.starts_with(&root2))
+                        .map(Path::to_path_buf)
+                        .collect();
+                    if opens.iter().any(|a| !expanded.with(|e| e.contains(a))) {
+                        expanded.update(|e| e.extend(opens));
+                    }
+                }
+                if selected.get().as_ref() != Some(&cwd) {
+                    selected.set(Some(cwd));
+                }
+            });
+        });
+        // Selecting a folder in the tree opens it.
+        effect(move || {
+            if let Some(dir) = selected.get() {
+                untrack(|| {
+                    if b.history.with(|h| h.current != dir) {
+                        b.go(Nav::Open(dir));
+                    }
+                });
+            }
+        });
+        let items = move || {
+            fn node(
+                dir: &Path,
+                name: String,
+                children: &HashMap<PathBuf, Vec<PathBuf>>,
+            ) -> TreeItem<PathBuf> {
+                let item = TreeItem::new(dir.to_path_buf(), name).icon(Icon::Folder);
+                match children.get(dir) {
+                    Some(subs) => item.children(subs.iter().map(|p| {
+                        let name =
+                            p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        node(p, name, children)
+                    })),
+                    None => item.expandable(),
+                }
+            }
+            let name = root
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| root.display().to_string());
+            children.with(|c| vec![node(&root, name, c)])
+        };
+        let tree = std::rc::Rc::new(move || tree_view("folders", items.clone(), selected, expanded));
+        move |_, _| {
+            let t = use_theme();
+            div()
+                .w(px(220.))
+                .flex_none()
+                .h_full()
+                .p_1()
+                .bg(t.surface)
+                .border_r_1()
+                .border_color(t.border)
+                .child(tree())
         }
     })
 }
@@ -419,6 +533,24 @@ mod tests {
         click(cx, "forward");
         wait(cx, |cx| exists(cx, "entry-deep"));
         press(cx, "alt-up");
+        wait(cx, |cx| exists(cx, "entry-readme.txt"));
+    }
+
+    #[gpui::test]
+    fn folder_tree_follows_and_opens_folders(cx: &mut gpui::TestAppContext) {
+        let tree = Tree::new("tree");
+        let (cx, b) = mount_browser(cx, tree.0.clone());
+        // The start folder is the root, open, with its one subfolder.
+        assert!(exists(cx, "folders-row-1"));
+        assert!(!exists(cx, "folders-row-2"));
+        click(cx, "folders-row-1");
+        wait(cx, |cx| exists(cx, "entry-notes.md"));
+        assert_eq!(b.history.with_untracked(|h| h.current.clone()), tree.0.join("docs"));
+
+        // Navigating elsewhere opens the path to it in the tree.
+        b.go(Nav::Open(tree.0.join("docs/deep")));
+        wait(cx, |cx| exists(cx, "folders-row-2"));
+        click(cx, "folders-row-0");
         wait(cx, |cx| exists(cx, "entry-readme.txt"));
     }
 

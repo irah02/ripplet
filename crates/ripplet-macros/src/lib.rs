@@ -18,6 +18,119 @@ pub fn derive_store(input: TokenStream) -> TokenStream {
     expand(input).unwrap_or_else(Error::into_compile_error).into()
 }
 
+/// Generates [`ripplet::inspector::Inspect`] for a struct's field store
+/// (derive `Store` too), so `inspector(id, store)` shows each field with an
+/// editor. Field options: `#[inspect(label = "..", min = 0.0, max = 1.0,
+/// step = 0.1, suffix = "px", section = "..", skip)]`. A `#[store(nested)]`
+/// field becomes a section of its own fields.
+#[proc_macro_derive(Inspect, attributes(inspect))]
+pub fn derive_inspect(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    expand_inspect(input).unwrap_or_else(Error::into_compile_error).into()
+}
+
+fn expand_inspect(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
+    let name = &input.ident;
+    let store = format_ident!("{}Store", name);
+    let fields = match &input.data {
+        Data::Struct(s) => match &s.fields {
+            Fields::Named(f) => &f.named,
+            _ => {
+                return Err(Error::new(
+                    Span::call_site(),
+                    "#[derive(Inspect)] needs a struct with named fields",
+                ));
+            }
+        },
+        _ => return Err(Error::new(Span::call_site(), "#[derive(Inspect)] only works on structs")),
+    };
+    let (impl_g, ty_g, where_c) = input.generics.split_for_impl();
+    let mut rows = Vec::new();
+    for f in fields {
+        let fname = f.ident.as_ref().expect("named");
+        let fty = &f.ty;
+        let nested = f.attrs.iter().filter(|a| a.path().is_ident("store")).any(|a| {
+            let mut n = false;
+            let _ = a.parse_nested_meta(|m| {
+                n |= m.path.is_ident("nested");
+                Ok(())
+            });
+            n
+        });
+        let mut label: Option<String> = None;
+        let mut section: Option<String> = None;
+        let mut skip = false;
+        let mut opts = Vec::new();
+        for attr in f.attrs.iter().filter(|a| a.path().is_ident("inspect")) {
+            attr.parse_nested_meta(|meta| {
+                let key = meta.path.get_ident().map(|i| i.to_string()).unwrap_or_default();
+                match key.as_str() {
+                    "skip" => skip = true,
+                    "label" => label = Some(meta.value()?.parse::<syn::LitStr>()?.value()),
+                    "section" => section = Some(meta.value()?.parse::<syn::LitStr>()?.value()),
+                    "suffix" => {
+                        let v = meta.value()?.parse::<syn::LitStr>()?.value();
+                        opts.push(quote! { .suffix(#v) });
+                    }
+                    "min" | "max" | "step" => {
+                        let e: syn::Expr = meta.value()?.parse()?;
+                        let method = format_ident!("{}", key);
+                        opts.push(quote! { .#method((#e) as f64) });
+                    }
+                    _ => {
+                        return Err(meta.error(
+                            "unknown inspect option; expected label, min, max, step, suffix, section or skip",
+                        ));
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        if skip {
+            continue;
+        }
+        let field_id = fname.to_string();
+        let label_expr = match &label {
+            Some(l) => quote! { #l.to_string() },
+            None => quote! { ::ripplet::inspector::humanize(#field_id) },
+        };
+        let with_section = match &section {
+            Some(s) => quote! { .section(#s) },
+            None => quote! {},
+        };
+        if nested {
+            rows.push(quote! {
+                let label = #label_expr;
+                out.extend(
+                    ::ripplet::inspector::Inspect::properties(&self.#fname, &format!("{id}-{}", #field_id))
+                        .into_iter()
+                        .map(|p| p.or_section(label.clone()) #with_section),
+                );
+            });
+        } else {
+            rows.push(quote! {
+                out.push(
+                    ::ripplet::inspector::property::<#fty>(
+                        #label_expr,
+                        format!("{id}-{}", #field_id),
+                        self.#fname,
+                        ::ripplet::inspector::EditorOptions::default() #(#opts)*,
+                    ) #with_section,
+                );
+            });
+        }
+    }
+    Ok(quote! {
+        impl #impl_g ::ripplet::inspector::Inspect for #store #ty_g #where_c {
+            fn properties(&self, id: &str) -> ::std::vec::Vec<::ripplet::inspector::Property> {
+                let mut out = ::std::vec::Vec::new();
+                #(#rows)*
+                out
+            }
+        }
+    })
+}
+
 fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let name = &input.ident;
     let vis = &input.vis;

@@ -579,6 +579,15 @@ fn panel_top(ws: Workspace, panels: Panels) -> impl IntoElement {
                 .size_full()
                 .overflow_y_scroll()
                 .child(properties::properties(doc))
+                .when(matches!(ws.tool.get(), Tool::Brush | Tool::Eraser), |d| {
+                    d.child(
+                        div()
+                            .px_3()
+                            .pb_3()
+                            .child(properties::header(ws.tool.get().icon(), "Brush"))
+                            .child(div().pt_2().child(inspector("brush", ws.brush))),
+                    )
+                })
                 .into_any_element(),
         },
     };

@@ -195,11 +195,15 @@ impl Tool {
 
 /// Brush settings: a field-level store, so the size readout doesn't
 /// re-render when hardness changes.
-#[derive(Store, Clone, PartialEq)]
+#[derive(Store, Inspect, Clone, PartialEq)]
 pub struct Brush {
+    #[inspect(min = 1, max = 1000, step = 1, suffix = "px")]
     pub size: f32,
+    #[inspect(min = 0, max = 1, step = 0.01)]
     pub hardness: f32,
+    #[inspect(min = 0.01, max = 1, step = 0.01)]
     pub flow: f32,
+    #[inspect(min = 0.02, max = 1, step = 0.01)]
     pub spacing: f32,
 }
 

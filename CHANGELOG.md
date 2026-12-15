@@ -8,6 +8,8 @@ the book's *Stability and versioning* chapter.
 ## [Unreleased]
 
 ### Added
+- `tree_view(id, items, selected, expanded)`: an expandable tree of `TreeItem`s with icons, virtualized rows, keyboard navigation (arrows, Home/End, Enter), `.on_activate(..)`, lazily loaded children (`TreeItem::expandable`), and the selection scrolled into view.
+- `#[derive(Inspect)]` and `inspector(id, store)`: a property inspector for a `#[derive(Store)]` struct, one labelled editor per field chosen by the field's type (`inspector::Editable`: numbers, `bool`, `String`, `Hsla`, and enums implementing `Choices`). Field options: `label`, `min`, `max`, `step`, `suffix`, `section`, `skip`; nested stores become sections. `inspector::rows` and `inspector::property` build one by hand.
 - `command`: define an action once as a `Command` (id, label, shortcut, parameters, `enabled_when`) and get its menu item (`command::menu_item`), shortcut, and a typed, validated `command::run` from it. `command::commands()` lists them with JSON Schema for their parameters.
 - Pro controls in `widgets`: `slider`, `number_field` (drag the label to scrub), `color_picker` (saturation/value field, hue and alpha strips, hex), `curves` (monotone tone curves, `curve_eval`), `gradient_editor` (`GradientStop`, `gradient_sample`); `.history(h, label)` makes each drag one undo step.
 - `icons`: 121 built-in line icons (a Lucide subset, ISC) as `Icon`, drawn with `icon(Icon::Brush)`, sized like text and drawn in the surrounding text colour (like CSS `currentColor`, so a button's hover colour recolours its icon); `App::assets` adds the app's own assets alongside them. `ui::icon_button(id, icon, label, selected)` for toolbars.
