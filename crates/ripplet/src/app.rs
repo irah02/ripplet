@@ -24,6 +24,7 @@ pub struct App {
     fonts: Vec<&'static [u8]>,
     font_family: Option<SharedString>,
     devtools: bool,
+    automation: bool,
 }
 
 impl App {
@@ -38,6 +39,7 @@ impl App {
             fonts: Vec::new(),
             font_family: None,
             devtools: std::env::var_os("RIPPLET_DEVTOOLS").is_some_and(|v| v != "0"),
+            automation: false,
         }
     }
 
@@ -46,6 +48,14 @@ impl App {
     /// when the app runs with `RIPPLET_DEVTOOLS=1`. See [`crate::devtools`].
     pub fn devtools(mut self, on: bool) -> Self {
         self.devtools = on;
+        self
+    }
+
+    /// Lets scripts and AI agents drive the app through its commands, when
+    /// it's started with `--mcp`, `--json` or `--run <command>`. See
+    /// [`crate::automation`]. Off by default: an app opts in.
+    pub fn automation(mut self, on: bool) -> Self {
+        self.automation = on;
         self
     }
 
@@ -93,7 +103,28 @@ impl App {
     /// Starts GPUI, installs Ripplet and mounts `root()` in a window. Never
     /// returns on desktop platforms.
     pub fn run(self, root: impl FnOnce() -> Component + 'static) {
-        let App { title, width, height, theme, quit_on_close, app_id, fonts, font_family, devtools } = self;
+        let App {
+            title,
+            width,
+            height,
+            theme,
+            quit_on_close,
+            app_id,
+            fonts,
+            font_family,
+            devtools,
+            automation,
+        } = self;
+        let automation = match automation {
+            true => match crate::automation::Options::from_args(std::env::args().skip(1)) {
+                Ok(options) => Some(options),
+                Err(e) => {
+                    eprintln!("ripplet: {e}");
+                    std::process::exit(2);
+                }
+            },
+            false => None,
+        };
         if devtools {
             crate::devtools::enable();
         }
@@ -128,6 +159,9 @@ impl App {
             WINDOW_DEFAULTS.with(|d| *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id }));
             open_window(cx, NewWindow::new(title).size(width, height), root);
             cx.activate(true);
+            if let Some(options) = automation {
+                crate::automation::start(cx, options);
+            }
         });
     }
 }
@@ -259,6 +293,7 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        FIRST_RENDER.with(|f| f.set(true));
         let root = div().track_focus(&self.focus);
         let root = match &self.font_family {
             Some(family) => root.font_family(family.clone()),
@@ -296,6 +331,19 @@ fn default_font_family(cx: &gpui::App) -> Option<SharedString> {
 
 thread_local! {
     static APP_NAME: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+thread_local! {
+    static FIRST_RENDER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a window has rendered yet.
+pub(crate) fn has_rendered() -> bool {
+    FIRST_RENDER.with(|f| f.get())
+}
+
+pub(crate) fn app_name() -> Option<String> {
+    APP_NAME.with(|n| n.borrow().clone())
 }
 
 fn set_app_name(name: &str) {

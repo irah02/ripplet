@@ -151,10 +151,10 @@ pub(crate) type Action = Rc<dyn Fn(&mut Window, &mut App)>;
 #[derive(Clone)]
 pub struct MenuItem {
     pub(crate) label: SharedString,
-    hint: Option<SharedString>,
+    pub(crate) hint: Option<SharedString>,
     pub(crate) action: Option<Action>,
     pub(crate) disabled: bool,
-    danger: bool,
+    pub(crate) danger: bool,
 }
 
 impl MenuItem {

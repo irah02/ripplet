@@ -37,7 +37,8 @@ use gpui::SharedString;
 use ripplet_reactive::{Root, Signal, on_cleanup, signal, untrack};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-pub use serde_json::Value;
+/// Build JSON results and arguments: `json!({ "id": 3 })`.
+pub use serde_json::{Value, json};
 
 use crate::history::UndoHistory;
 use crate::menu::MenuItem;
@@ -432,6 +433,12 @@ pub fn run(id: &str, args: Args) -> CommandResult {
         }
         None => ripplet_reactive::batch(|| handler(&args)),
     }
+}
+
+/// Runs a command as if the user chose it (from a button, say): a failure
+/// shows as an error toast instead of being returned.
+pub fn trigger(id: &str, args: Args) {
+    report(run(id, args));
 }
 
 /// Shows a failure from a command the user ran (menu, shortcut, palette).

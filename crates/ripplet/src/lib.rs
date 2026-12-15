@@ -39,6 +39,7 @@
 pub mod animation;
 pub(crate) mod app;
 mod app_menu;
+pub mod automation;
 mod boundary;
 mod bridge;
 pub mod command;
@@ -67,7 +68,7 @@ mod store;
 pub mod ui;
 
 pub use app::{App, NewWindow, app_data_dir, data_dir_for, open_window};
-pub use app_menu::{AppMenu, menu_bar, set_app_menus};
+pub use app_menu::{AppMenu, app_menus, menu_bar, set_app_menus};
 pub use boundary::{ErrorReset, error_boundary, suspense};
 pub use bridge::{Sender, channel, listen};
 #[cfg(feature = "tokio")]
@@ -115,7 +116,9 @@ pub mod prelude {
         memo, on_cleanup, provide_context, resource, signal, sleep, spawn_background, spawn_local, text_area,
         text_input, untrack, use_context, use_navigator, watch,
     };
-    pub use crate::{AppMenu, Notification, dismiss_notification, menu_bar, notify, set_app_menus};
+    pub use crate::{
+        AppMenu, Notification, app_menus, dismiss_notification, menu_bar, notify, set_app_menus,
+    };
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{
         Dispatch, Feed, ForEach, SignalMap, Store, feed, for_each, reducer, signal_map, store, virtual_list,

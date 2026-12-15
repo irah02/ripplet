@@ -232,3 +232,91 @@ fn palette_filters_navigates_and_runs(cx: &mut TestAppContext) {
     press(cx, "escape");
     assert!(!ripplet::testing::exists(cx, "command-palette"));
 }
+
+mod automation {
+    use super::*;
+    use ripplet::automation::{handle_json, handle_mcp};
+    use serde_json::json;
+
+    fn mount_doc(
+        cx: &mut TestAppContext,
+    ) -> (&mut gpui::VisualTestContext, Signal<Vec<String>>, Signal<bool>) {
+        let layers = signal(Vec::<String>::new());
+        let unlocked = signal(true);
+        let cx = mount(cx, move || {
+            component(move || {
+                command::register(
+                    Command::new("layer.add", "Add layer")
+                        .category("Layer")
+                        .description("Adds a named layer.")
+                        .param(Param::string("name", "Layer name"))
+                        .enabled_when(move || unlocked.get())
+                        .run_with(move |args| {
+                            let name: String = args.get("name")?;
+                            layers.update(|l| l.push(name));
+                            Ok(json!({ "count": layers.with_untracked(Vec::len) }))
+                        }),
+                );
+                command::register(Command::new("secret", "Secret").no_automation().run(|| {}));
+                move |_, _| div()
+            })
+        });
+        (cx, layers, unlocked)
+    }
+
+    #[gpui::test]
+    fn mcp_lists_and_calls_commands_as_tools(cx: &mut TestAppContext) {
+        let (_cx, layers, unlocked) = mount_doc(cx);
+        let init = handle_mcp(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}))
+        .unwrap();
+        assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(init["result"]["capabilities"]["tools"]["listChanged"], true);
+        assert!(handle_mcp(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
+
+        let list = handle_mcp(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
+        let tools = list["result"]["tools"].as_array().unwrap();
+        let add = tools.iter().find(|t| t["name"] == "layer_add").expect("listed");
+        assert_eq!(add["inputSchema"]["required"], json!(["name"]));
+        assert_eq!(add["description"], "[Layer] Adds a named layer.");
+        assert!(tools.iter().all(|t| t["name"] != "secret"), "no_automation is hidden");
+
+        let call = |args: Value| {
+            handle_mcp(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {"name": "layer_add", "arguments": args}}))
+            .unwrap()
+        };
+        let ok = call(json!({"name": "Background"}));
+        assert_eq!(ok["result"]["isError"], false);
+        assert_eq!(ok["result"]["content"][0]["text"], r#"{"count":1}"#);
+        assert_eq!(layers.get_untracked(), ["Background"]);
+        assert_eq!(call(json!({}))["result"]["isError"], true, "missing argument is a tool error");
+        unlocked.set(false);
+        assert_eq!(call(json!({"name": "x"}))["result"]["isError"], true, "disabled");
+
+        let unknown = handle_mcp(&json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": {"name": "secret"}}))
+        .unwrap();
+        assert_eq!(unknown["error"]["code"], -32602);
+        assert_eq!(
+            handle_mcp(&json!({"jsonrpc": "2.0", "id": 5, "method": "nope"})).unwrap()["error"]["code"],
+            -32601
+        );
+        assert_eq!(
+            handle_mcp(&json!({"jsonrpc": "2.0", "id": 6, "method": "ping"})).unwrap()["result"],
+            json!({})
+        );
+    }
+
+    #[gpui::test]
+    fn json_lines_run_and_list(cx: &mut TestAppContext) {
+        let (_cx, layers, _) = mount_doc(cx);
+        let reply = handle_json(&json!({"id": 7, "command": "layer.add", "args": {"name": "Ink"}}));
+        assert_eq!(reply, json!({"id": 7, "ok": {"count": 1}}));
+        assert_eq!(layers.get_untracked(), ["Ink"]);
+        assert!(handle_json(&json!({"command": "secret"}))["error"].is_string());
+        assert!(handle_json(&json!({"oops": 1}))["error"].is_string());
+        let list = handle_json(&json!({"list": true}));
+        assert!(list["ok"].as_array().unwrap().iter().any(|c| c["id"] == "layer.add"));
+    }
+}

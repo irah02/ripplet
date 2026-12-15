@@ -117,8 +117,9 @@ In this repository, under [`apps/`](apps), built only on Ripplet's public API an
 headlessly:
 
 * **Notes** (`cargo run -p ripplet-notes`): notes saved as you type, live search, a virtual
-  list sidebar, keyed editors, a context menu, a confirmation dialog, toasts, shortcuts and
-  app menus.
+  list sidebar, keyed editors, context menus and toasts. Every action is a command, so it has
+  a shortcut, a menu item, a palette entry and undo, and AI agents can use the app over MCP
+  (`notes --mcp`).
 * **Files** (`cargo run -p ripplet-files -- [folder]`): a file browser with folders listed on
   background threads, a reducer for back/forward history, breadcrumbs, keyboard navigation,
   a filter, hidden files, and image and text previews.
