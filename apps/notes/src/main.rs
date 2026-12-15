@@ -218,7 +218,7 @@ fn editor(notes: Notes, id: u64) -> Component {
         let words =
             derived(move || Note { title: title.get(), body: body.get(), ..Note::default() }.word_count());
         move |_, _| {
-            let title_input = text_input(title).placeholder("Title");
+            let title_input = text_input(title).placeholder("Title").text_size(px(22.));
             let title_input = if is_new { title_input.autofocus() } else { title_input };
             div()
                 .size_full()
@@ -226,7 +226,7 @@ fn editor(notes: Notes, id: u64) -> Component {
                 .flex_col()
                 .gap_3()
                 .p_6()
-                .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(title_input))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title_input))
                 .child(
                     div()
                         .flex_1()

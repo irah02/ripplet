@@ -203,3 +203,22 @@ fn selectable_text_wraps_inside_a_narrow_parent(cx: &mut TestAppContext) {
     assert!(f32::from(bubble.size.width) <= 200.5, "stays within max width: {:?}", bubble.size);
     assert!(f32::from(bubble.size.height) > 40., "wrapped onto several lines: {:?}", bubble.size);
 }
+
+#[gpui::test]
+fn text_size_grows_the_field_and_the_default_is_unchanged(cx: &mut TestAppContext) {
+    let cx = mount(cx, || {
+        component(|| {
+            let (a, b) = (signal(String::from("Small")), signal(String::from("Big title")));
+            move |_, _| {
+                div()
+                    .w(px(300.))
+                    .child(div().debug_selector(|| "default".into()).child(text_input(a)))
+                    .child(div().debug_selector(|| "large".into()).child(text_input(b).text_size(px(28.))))
+            }
+        })
+    });
+    settle(cx);
+    let h = |cx: &mut VisualTestContext, s| f32::from(cx.debug_bounds(s).expect("painted").size.height);
+    assert_eq!(h(cx, "default"), 36.0, "default height unchanged");
+    assert!(h(cx, "large") > 40.0, "large text makes a taller field: {}", h(cx, "large"));
+}

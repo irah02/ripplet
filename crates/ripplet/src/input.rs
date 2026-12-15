@@ -17,6 +17,7 @@ use std::panic::Location;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext, AvailableSpace, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, Element,
     ElementId, ElementInputHandler, Entity, EntityInputHandler, FocusHandle, GlobalElementId, Hsla,
@@ -257,6 +258,7 @@ struct Options {
     submit_on_enter: bool,
     on_submit: Option<Rc<dyn Fn(String)>>,
     mode: Mode,
+    text_size: Option<gpui::AbsoluteLength>,
 }
 
 impl Options {
@@ -271,6 +273,7 @@ impl Options {
             submit_on_enter: !mode.multiline(),
             on_submit: None,
             mode,
+            text_size: None,
         }
     }
 }
@@ -286,6 +289,13 @@ macro_rules! shared_builder_methods {
         /// Focuses the field when it first appears.
         pub fn autofocus(mut self) -> Self {
             self.options.autofocus = true;
+            self
+        }
+
+        /// Font size of the text, e.g. `px(20.)` or `rems(1.5)`. Defaults to
+        /// GPUI's `text_sm`. The field grows to fit larger text.
+        pub fn text_size(mut self, size: impl Into<gpui::AbsoluteLength>) -> Self {
+            self.options.text_size = Some(size.into());
             self
         }
 
@@ -372,7 +382,9 @@ type RenderEditor = Box<dyn FnMut(&mut Window, &mut App) -> gpui::AnyElement>;
 
 /// The editor component's setup: creates its state and returns its render.
 fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEditor {
-    let Options { value, placeholder, masked, autofocus, submit_on_enter, on_submit, mode, .. } = options;
+    let Options {
+        value, placeholder, masked, autofocus, submit_on_enter, on_submit, mode, text_size, ..
+    } = options;
     move |window: &mut Window, cx: &mut App| -> RenderEditor {
         let revision = signal(0u64);
         let state = cx.new(|cx| {
@@ -528,11 +540,18 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
                 .bg(theme.surface)
                 .text_color(theme.text)
                 .text_sm()
+                .when_some(text_size, |f, size| f.text_size(size))
                 .child(text);
             if mode.multiline() {
                 field.py_2().into_any_element()
             } else {
-                field.items_center().h(px(36.)).into_any_element()
+                let field = field.items_center();
+                match text_size {
+                    None => field.h(px(36.)),
+                    // At least 36px; taller when the text is larger.
+                    Some(_) => field.min_h(px(36.)).py(px(6.)),
+                }
+                .into_any_element()
             }
         })
     }

@@ -7,6 +7,9 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+### Added
+- `TextInput::text_size` / `TextArea::text_size`: set the font size of a field; a single-line field grows to fit. Fields without it look exactly as before.
+
 ## [1.0.0] - 2026-12-15
 
 The API is now stable: Ripplet's own API follows SemVer for all of 1.x. Built against GPUI 0.3.
