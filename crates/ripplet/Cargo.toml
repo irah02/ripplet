@@ -13,7 +13,7 @@ readme = "../../README.md"
 [features]
 default = ["persist"]
 ## `persisted(key, default)` signals saved to disk (serde + JSON).
-persist = ["dep:serde", "dep:serde_json"]
+persist = []
 ## `ripplet::testing`: mount components in headless GPUI windows and drive them.
 test-support = ["gpui/test-support"]
 ## `spawn_tokio`: run futures on a tokio runtime and await them from UI code.
@@ -26,8 +26,8 @@ futures.workspace = true
 unicode-segmentation = "1.10"
 # Same version GPUI uses for `RenderImage` frames; no codecs needed.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
-serde = { version = "1", optional = true }
-serde_json = { version = "1", optional = true }
+serde = "1"
+serde_json = "1"
 ripplet-reactive.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
 

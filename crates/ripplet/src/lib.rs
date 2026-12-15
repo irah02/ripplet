@@ -41,12 +41,14 @@ pub(crate) mod app;
 mod app_menu;
 mod boundary;
 mod bridge;
+pub mod command;
 mod component;
 pub mod controls;
 pub mod devtools;
 mod feed;
 pub mod focus;
 pub mod form;
+pub mod history;
 mod image;
 mod input;
 mod list;
@@ -69,10 +71,12 @@ pub use boundary::{ErrorReset, error_boundary, suspense};
 pub use bridge::{Sender, channel, listen};
 #[cfg(feature = "tokio")]
 pub use bridge::{set_tokio_handle, spawn_tokio, tokio_handle};
+pub use command::{Args, Command, CommandInfo, Param, ParamKind};
 pub use component::{Component, Mounted, component, component_props, component_with};
 pub use controls::{checkbox, field, segmented, select, switch};
 pub use feed::{Feed, feed};
 pub use form::{Field, Form, form, rules};
+pub use history::UndoHistory;
 pub use image::{Image, ImageData, image};
 pub use input::{SelectableText, TextArea, TextInput, selectable_text, text_area, text_input};
 pub use list::{ForEach, ListSource, for_each, virtual_list};
@@ -99,6 +103,7 @@ pub use ripplet_reactive::{
 
 /// Everything you usually need: Ripplet plus GPUI's element and styling traits.
 pub mod prelude {
+    pub use crate::command::{self, Args, Command, Param};
     #[cfg(feature = "tokio")]
     pub use crate::spawn_tokio;
     pub use crate::ui::{self, Theme, Variant, use_theme};
@@ -113,7 +118,7 @@ pub mod prelude {
     pub use crate::{
         Dispatch, Feed, ForEach, SignalMap, Store, feed, for_each, reducer, signal_map, store, virtual_list,
     };
-    pub use crate::{ErrorReset, error_boundary, suspense};
+    pub use crate::{ErrorReset, UndoHistory, error_boundary, suspense};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
     pub use crate::{NewWindow, Sender, channel, listen, open_window};
     pub use crate::{SelectableText, selectable_text};
