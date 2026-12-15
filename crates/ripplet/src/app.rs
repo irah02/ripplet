@@ -25,7 +25,9 @@ pub struct App {
     font_family: Option<SharedString>,
     devtools: bool,
     automation: bool,
-    assets: Option<Box<dyn gpui::AssetSource>>,
+    // AssertUnwindSafe: the builder is plain configuration; keeps `App`
+    // UnwindSafe as it was in 1.0.
+    assets: Option<std::panic::AssertUnwindSafe<Box<dyn gpui::AssetSource>>>,
 }
 
 impl App {
@@ -64,7 +66,7 @@ impl App {
     /// The app's own assets (images, SVGs) for GPUI to load by path.
     /// Ripplet's [icons](crate::icons) are always available as well.
     pub fn assets(mut self, source: impl gpui::AssetSource) -> Self {
-        self.assets = Some(Box::new(source));
+        self.assets = Some(std::panic::AssertUnwindSafe(Box::new(source)));
         self
     }
 
@@ -141,7 +143,7 @@ impl App {
         set_app_name(app_id.as_deref().unwrap_or(&title));
         #[cfg(feature = "persist")]
         crate::persist::set_default_location(app_id.as_deref().unwrap_or(&title));
-        gpui_platform::application().with_assets(crate::icons::Assets(assets)).run(
+        gpui_platform::application().with_assets(crate::icons::Assets(assets.map(|a| a.0))).run(
             move |cx: &mut gpui::App| {
                 // Names the app in notifications (and Windows' taskbar grouping).
                 cx.set_app_identity(app_id.as_deref().unwrap_or(&title), &title);
