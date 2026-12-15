@@ -224,6 +224,39 @@ pub fn navigator(doc: Doc) -> impl IntoElement {
         )
 }
 
+/// The zoom in percent, for the status bar's field, synced both ways.
+pub fn zoom_percent(doc: Doc) -> Signal<f32> {
+    thread_local! {
+        static PERCENT: std::cell::RefCell<std::collections::HashMap<u64, Signal<f32>>> = Default::default();
+    }
+    PERCENT.with(|z| {
+        *z.borrow_mut().entry(doc.id).or_insert_with(|| {
+            let (root, s) = ripplet::reactive::Root::new(|| {
+                let s = signal((doc.zoom.get_untracked() * 100.).round());
+                effect(move || {
+                    let target = s.get().clamp(1., 3200.) / 100.;
+                    untrack(|| {
+                        if (doc.zoom.get() - target).abs() > 0.004 {
+                            doc.zoom_center(target / doc.zoom.get());
+                        }
+                    });
+                });
+                effect(move || {
+                    let z = (doc.zoom.get() * 100.).round();
+                    untrack(|| {
+                        if (s.get() - z).abs() >= 1. {
+                            s.set(z);
+                        }
+                    });
+                });
+                s
+            });
+            std::mem::forget(root);
+            s
+        })
+    })
+}
+
 /// The zoom as a log-scale signal for a slider, synced both ways.
 fn zoom_signal(doc: Doc) -> Signal<f32> {
     thread_local! {
@@ -345,6 +378,7 @@ pub fn layers_panel(ws: Workspace, doc: Doc) -> Component {
         let name = signal(String::new());
         let adj_menu = signal(false);
         let drag_from = signal(None::<(u64, usize)>);
+        let kind = signal(0u8);
         move |_, _| {
             let t = use_theme();
             let layers = doc.layers.get();
@@ -352,26 +386,69 @@ pub fn layers_panel(ws: Workspace, doc: Doc) -> Component {
             let active = doc.active.get();
             let current = layers.iter().find(|l| l.id == active).cloned();
             let n = layers.len();
-            let rows = layers.iter().enumerate().rev().map(|(index, l)| {
-                layer_row(
-                    ws,
-                    doc,
-                    l.clone(),
-                    index,
-                    n,
-                    &layers,
-                    preview.clone(),
-                    l.id == active,
-                    renaming,
-                    name,
-                    drag_from,
-                )
-            });
+            let show = kind.get();
+            let rows = layers
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, l)| match show {
+                    1 => !l.is_adjustment(),
+                    2 => l.is_adjustment(),
+                    _ => true,
+                })
+                .map(|(index, l)| {
+                    layer_row(
+                        ws,
+                        doc,
+                        l.clone(),
+                        index,
+                        n,
+                        &layers,
+                        preview.clone(),
+                        l.id == active,
+                        renaming,
+                        name,
+                        drag_from,
+                    )
+                });
             let header = current.map(|l| layer_header(doc, l));
+            let filter = |k: u8, ic: Icon, label: &'static str| {
+                icon_button(SharedString::from(format!("layers-kind-{k}")), ic, label, show == k)
+                    .on_click(move |_, _, _| kind.update(|v| *v = if *v == k { 0 } else { k }))
+            };
+            let kind_row = div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .px_2()
+                .pt_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .h(t.scaled(24.))
+                        .rounded_md()
+                        .bg(t.background)
+                        .border_1()
+                        .border_color(t.border)
+                        .text_color(t.muted)
+                        .child(icon(Icon::ListFilter).size(px(12.)))
+                        .child(match show {
+                            1 => "Pixel",
+                            2 => "Adjustment",
+                            _ => "Kind",
+                        }),
+                )
+                .child(div().flex_1())
+                .child(filter(1, Icon::Image, "Show pixel layers only"))
+                .child(filter(2, Icon::Contrast, "Show adjustment layers only"));
             div()
                 .flex()
                 .flex_col()
                 .size_full()
+                .child(kind_row)
                 .children(header)
                 .child(div().id("layer-rows").flex_1().min_h_0().overflow_y_scroll().px_1().children(rows))
                 .child(
@@ -474,43 +551,37 @@ fn layer_header(doc: Doc, layer: Layer) -> Component {
             let locked = doc.layers.with(|ls| ls.iter().find(|l| l.id == id).is_some_and(|l| l.locked));
             div()
                 .flex()
-                .flex_col()
+                .items_center()
                 .gap_2()
-                .p_2()
+                .px_2()
+                .py_2()
                 .border_b_1()
                 .border_color(t.border)
+                .child(div().flex_1().min_w_0().child(select(
+                    ("blend", id as usize),
+                    blend,
+                    Blend::ALL.iter().map(|b| (*b, SharedString::from(b.label()))).collect(),
+                )))
                 .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(div().flex_1().child(select(
-                            ("blend", id as usize),
-                            blend,
-                            Blend::ALL.iter().map(|b| (*b, SharedString::from(b.label()))).collect(),
-                        )))
-                        .child(
-                            div().w(px(132.)).child(
-                                number_field(SharedString::from(format!("opacity-{id}")), opacity)
-                                    .label("Opacity")
-                                    .range(0., 100.)
-                                    .suffix("%"),
-                            ),
-                        ),
+                    div().w(px(118.)).child(
+                        number_field(SharedString::from(format!("opacity-{id}")), opacity)
+                            .label("Opacity")
+                            .range(0., 100.)
+                            .suffix("%"),
+                    ),
                 )
                 .child(
-                    div().flex().items_center().gap_2().child(muted_label("Lock")).child(
-                        icon_button(
-                            SharedString::from(format!("lock-{id}")),
-                            if locked { Icon::Lock } else { Icon::LockOpen },
-                            if locked { "Unlock layer" } else { "Lock layer" },
-                            locked,
-                        )
-                        .on_click(move |_, _, _| {
-                            doc.history.transact(if locked { "Unlock layer" } else { "Lock layer" }, || {
-                                doc.edit_layer(id, |l| l.locked = !locked)
-                            });
-                        }),
-                    ),
+                    icon_button(
+                        SharedString::from(format!("lock-{id}")),
+                        if locked { Icon::Lock } else { Icon::LockOpen },
+                        if locked { "Unlock layer" } else { "Lock layer" },
+                        locked,
+                    )
+                    .on_click(move |_, _, _| {
+                        doc.history.transact(if locked { "Unlock layer" } else { "Lock layer" }, || {
+                            doc.edit_layer(id, |l| l.locked = !locked)
+                        });
+                    }),
                 )
         }
     })

@@ -89,9 +89,9 @@ fn app(ws: Workspace) -> Component {
         dialogs::remember(ws);
         commands::register(ws, canvas, dialog);
         app_menus(cx, menus);
-        let right = signal(340f32);
-        let top_h = signal(230f32);
-        let bottom_h = signal(300f32);
+        let right = signal(376f32);
+        let top_h = signal(300f32);
+        let bottom_h = signal(280f32);
         let panels = Panels { top: signal("properties"), middle: signal("color"), bottom: signal("layers") };
         // Show the Properties panel when an adjustment layer is picked.
         effect(move || {
@@ -116,13 +116,13 @@ fn app(ws: Workspace) -> Component {
                 split("side-bottom", bottom_h, panel_middle(ws, panels), panel_bottom(ws, panels))
                     .vertical()
                     .size_second()
-                    .min(160.)
-                    .reset_to(300.),
+                    .min(140.)
+                    .reset_to(280.),
             )
             .vertical()
             .min(120.)
             .max(560.)
-            .reset_to(230.);
+            .reset_to(300.);
             div()
                 .size_full()
                 .flex()
@@ -139,12 +139,18 @@ fn app(ws: Workspace) -> Component {
                                 "main",
                                 right,
                                 center,
-                                div().size_full().border_l_1().border_color(t.border).child(side),
+                                div()
+                                    .size_full()
+                                    .flex()
+                                    .border_l_1()
+                                    .border_color(t.border)
+                                    .child(rail(panels))
+                                    .child(div().flex_1().min_w_0().child(side)),
                             )
                             .size_second()
                             .min(260.)
                             .max(560.)
-                            .reset_to(340.),
+                            .reset_to(376.),
                         ),
                     ),
                 )
@@ -456,6 +462,51 @@ fn toolbar(ws: Workspace) -> impl IntoElement {
                 .child(div().absolute().right_0().bottom_0().child(swatch(bg)))
                 .child(div().absolute().left_0().top_0().child(swatch(fg))),
         )
+        .child(
+            div()
+                .flex()
+                .gap_1()
+                .child(
+                    icon_button("colors-swap", Icon::ArrowLeftRight, "Swap colours (X)", false)
+                        .on_click(|_, _, _| command::trigger("color.swap", Args::new())),
+                )
+                .child(
+                    icon_button("colors-reset", Icon::RotateCcw, "Default colours (D)", false)
+                        .on_click(|_, _, _| command::trigger("color.reset", Args::new())),
+                ),
+        )
+}
+
+/// A strip of panel icons beside the docks: click one to show that panel.
+fn rail(panels: Panels) -> impl IntoElement {
+    let t = use_theme();
+    let entries = [
+        (panels.top, "properties", Icon::SlidersHorizontal, "Properties"),
+        (panels.top, "adjustments", Icon::Contrast, "Adjustments"),
+        (panels.middle, "color", Icon::Palette, "Color"),
+        (panels.middle, "swatches", Icon::SwatchBook, "Swatches"),
+        (panels.middle, "navigator", Icon::Compass, "Navigator"),
+        (panels.middle, "histogram", Icon::ChartColumn, "Histogram"),
+        (panels.bottom, "layers", Icon::Layers, "Layers"),
+        (panels.bottom, "history", Icon::History, "History"),
+    ];
+    div()
+        .w(px(36.))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_1()
+        .py_2()
+        .bg(t.surface)
+        .border_r_1()
+        .border_color(t.border)
+        .children(entries.into_iter().enumerate().map(move |(i, (group, tab, ic, label))| {
+            div().when(i == 2 || i == 6, |d| d.mt_1().pt_2().border_t_1().border_color(t.border)).child(
+                icon_button(SharedString::from(format!("rail-{tab}")), ic, label, group.get() == tab)
+                    .on_click(move |_, _, _| group.set(tab)),
+            )
+        }))
 }
 
 fn document_tabs(ws: Workspace) -> impl IntoElement {
@@ -467,7 +518,7 @@ fn document_tabs(ws: Workspace) -> impl IntoElement {
         .map(|d| {
             let layer = d.active_layer().map(|l| l.name).unwrap_or_default();
             let dirty = if d.dirty() { "*" } else { "" };
-            (Some(d.id), format!("{} @ {:.0}% ({layer}){dirty}", d.name.get(), d.zoom.get() * 100.))
+            (Some(d.id), format!("{} @ {:.0}% ({layer}, RGB/8){dirty}", d.name.get(), d.zoom.get() * 100.))
         })
         .collect();
     div().flex_none().bg(t.surface).child(
@@ -574,39 +625,50 @@ fn panel_bottom(ws: Workspace, panels: Panels) -> impl IntoElement {
 
 fn status_bar(ws: Workspace) -> impl IntoElement {
     let t = use_theme();
-    let mut left: Vec<String> = Vec::new();
+    let item = move |text: String| div().pl_3().border_l_1().border_color(t.border).child(text);
+    let mut items: Vec<Div> = Vec::new();
+    let mut zoom = None;
     if let Some(doc) = ws.doc() {
         let (w, h) = doc.size.get();
-        left.push(format!("{:.0}%", doc.zoom.get() * 100.));
-        left.push(format!("{w} × {h} px"));
-        left.push("RGB/8".into());
+        zoom = Some(
+            div().w(px(72.)).child(
+                number_field(
+                    SharedString::from(format!("status-zoom-{}", doc.id)),
+                    panels::zoom_percent(doc),
+                )
+                .range(1., 3200.)
+                .suffix("%"),
+            ),
+        );
+        items.push(item("RGB Color · 8 bit".into()));
+        items.push(item(format!("{w} × {h} px")));
         let n = doc.layers.with(Vec::len);
-        left.push(format!("{n} layer{}", if n == 1 { "" } else { "s" }));
+        items.push(item(format!("{n} layer{}", if n == 1 { "" } else { "s" })));
         if let Some((x, y)) =
             doc.cursor.get().filter(|(x, y)| *x >= 0. && *y >= 0. && *x < w as f32 && *y < h as f32)
         {
-            left.push(format!("{:.0}, {:.0}", x.floor(), y.floor()));
+            items.push(item(format!("X {:.0}  Y {:.0}", x.floor(), y.floor())));
         }
         if let Some((_, _, sw, sh)) = doc.selection.get().and_then(|m| m.bounds()) {
-            left.push(format!("Selection {sw} × {sh}"));
+            items.push(item(format!("Selection {sw} × {sh}")));
         }
     }
     let (composited, cached) = ws.tile_stats.get();
     div()
-        .h(px(24.))
+        .h(t.scaled(34.))
         .flex_none()
         .flex()
         .items_center()
-        .gap_4()
-        .px_3()
+        .gap_3()
+        .px_2()
         .bg(t.surface)
         .border_t_1()
         .border_color(t.border)
-        .text_xs()
         .text_color(t.muted)
-        .children(left.into_iter().map(|s| div().child(s)))
-        .child(div().flex_1().truncate().child(ws.message.get()))
-        .child(format!("tiles: {composited} drawn, {cached} cached"))
+        .children(zoom)
+        .children(items)
+        .child(item(ws.message.get()).flex_1().truncate())
+        .child(div().child(format!("tiles: {composited} drawn, {cached} cached")))
 }
 
 #[cfg(test)]
