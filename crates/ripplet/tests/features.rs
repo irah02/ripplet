@@ -282,6 +282,29 @@ fn variable_list_measures_rows_of_different_heights(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn variable_list_reveals_a_row_asked_for_before_the_list_has_rows(cx: &mut TestAppContext) {
+    let cx = mount(cx, move || {
+        component(move || {
+            let items = signal((0..50).collect::<Vec<u32>>());
+            let list = ListHandle::new();
+            move |_, _| {
+                // As a view that follows a current item does on its first
+                // render: before variable_list has told GPUI about the rows.
+                list.scroll_to_reveal(0);
+                div().size(px(400.)).child(
+                    variable_list(items, &list, |_, &n: &u32| {
+                        div().h(px(100.)).debug_selector(move || format!("w{n}")).child(n.to_string())
+                    })
+                    .h_full(),
+                )
+            }
+        })
+    });
+    assert!(exists(cx, "w0"), "the list starts at the row asked for, not at the end");
+    assert!(!exists(cx, "w49"));
+}
+
+#[gpui::test]
 fn component_props_stay_fresh_and_keep_instance_state(cx: &mut TestAppContext) {
     let handle: Rc<Cell<Option<Signal<u32>>>> = Rc::default();
     let handle2 = handle.clone();

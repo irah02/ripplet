@@ -243,19 +243,34 @@ pub struct ListHandle {
     state: ListState,
     /// The row count the state was last told about.
     count: Rc<Cell<usize>>,
+    /// A row to reveal once the list knows it has that many rows.
+    pending_reveal: Rc<Cell<Option<usize>>>,
 }
 
 impl ListHandle {
     /// An empty list's state, scrolled to the top.
     pub fn new() -> Self {
-        ListHandle { state: ListState::new(0, ListAlignment::Top, px(200.)), count: Rc::new(Cell::new(0)) }
+        ListHandle {
+            state: ListState::new(0, ListAlignment::Top, px(200.)),
+            count: Rc::new(Cell::new(0)),
+            pending_reveal: Rc::new(Cell::new(None)),
+        }
     }
 
     /// Scrolls to show row `index`: just enough if it has been drawn (its
     /// height is known), otherwise to put it at the top of the list. The
     /// list moves the next time it's drawn, so call it from an event handler
-    /// or before the list's view re-renders.
+    /// or before the list's view re-renders. Called before the list has
+    /// that many rows (say, in the render that first builds it), it waits
+    /// until it does.
     pub fn scroll_to_reveal(&self, index: usize) {
+        if index >= self.count.get() {
+            // GPUI would clamp it to the end, and rows inserted later would
+            // push the anchor past them.
+            self.pending_reveal.set(Some(index));
+            return;
+        }
+        self.pending_reveal.set(None);
         if self.state.bounds_for_item(index).is_some() {
             self.state.scroll_to_reveal_item(index);
         } else {
@@ -327,6 +342,11 @@ where
         handle.state.splice(old..old, count - old);
     } else if count < old {
         handle.state.splice(count..old, 0);
+    }
+    if let Some(index) = handle.pending_reveal.get()
+        && index < count
+    {
+        handle.scroll_to_reveal(index);
     }
     let owner = current_owner();
     list(handle.state.clone(), move |i, _window, _cx| {
