@@ -6,8 +6,12 @@
 //! dropped explicitly, so showing `img(ImageSource::Render(..))` for avatars
 //! or QR codes that come and go leaks GPU memory. `image` owns that lifecycle.
 //!
-//! ```ignore
-//! div().size(px(48.)).rounded_full().overflow_hidden().child(image(avatar_bytes.clone()))
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn main() {
+//! # let avatar_bytes = Vec::<u8>::new();
+//! div().size(px(48.)).rounded_full().overflow_hidden().child(image(avatar_bytes.clone()));
+//! # }
 //! ```
 
 use std::cell::RefCell;

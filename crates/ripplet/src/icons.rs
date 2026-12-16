@@ -5,9 +5,13 @@
 //! `assets/icons/LICENSE`), drawn at a 1.75 stroke. They're embedded in the
 //! binary and served to GPUI under `ripplet/icons/`.
 //!
-//! ```ignore
-//! div().flex().gap_2().child(icon(Icon::Brush)).child("Brush")
-//! ui::icon_button("undo", Icon::Undo, "Undo", false).on_click(..)
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn undo() {}
+//! # fn main() {
+//! div().flex().gap_2().child(icon(Icon::Brush)).child("Brush");
+//! ui::icon_button("undo", Icon::Undo2, "Undo", false).on_click(move |_, _, _| undo());
+//! # }
 //! ```
 
 use std::borrow::Cow;

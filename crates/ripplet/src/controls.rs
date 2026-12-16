@@ -18,12 +18,21 @@
 //! A `switch` has no visible label; give it one for screen readers with
 //! `.aria_label("…")`.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # #[derive(Clone, Copy, PartialEq)]
+//! # enum Size {
+//! #     S,
+//! #     M,
+//! #     L,
+//! # }
+//! # fn main() {
 //! let agree = signal(false);
 //! let size = signal(Size::M);
 //! div()
 //!     .child(checkbox("agree", agree, "I agree to the terms"))
-//!     .child(segmented("size", size, [(Size::S, "S"), (Size::M, "M"), (Size::L, "L")]))
+//!     .child(segmented("size", size, [(Size::S, "S"), (Size::M, "M"), (Size::L, "L")]));
+//! # }
 //! ```
 
 use gpui::{

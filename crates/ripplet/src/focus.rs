@@ -42,8 +42,13 @@ pub fn tab_navigation<E: InteractiveElement>(element: E) -> E {
 /// from it by a gap in the background colour. It doesn't affect layout.
 /// Use it with `.focus_visible(..)` so it shows for keyboard focus only:
 ///
-/// ```ignore
-/// div().id("x").focusable().tab_stop(true).focus_visible(move |s| focus_ring(s, &theme))
+/// ```no_run
+/// # use ripplet::focus::focus_ring;
+/// # use ripplet::prelude::*;
+/// # fn main() {
+/// # let theme = Theme::dark();
+/// div().id("x").focusable().tab_stop(true).focus_visible(move |s| focus_ring(s, &theme));
+/// # }
 /// ```
 pub fn focus_ring(style: StyleRefinement, theme: &Theme) -> StyleRefinement {
     let ring = |color, spread: f32| BoxShadow {

@@ -26,8 +26,14 @@ thread_local! {
 /// The command palette, opened with Ctrl+Shift+P (⇧⌘P on macOS) or by
 /// running the `palette.open` command. Put one in your root component:
 ///
-/// ```ignore
-/// div().size_full().child(app_body()).child(command_palette())
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn app_body() -> Div {
+/// #     div()
+/// # }
+/// # fn main() {
+/// div().size_full().child(app_body()).child(command_palette());
+/// # }
 /// ```
 ///
 /// It lists the registered commands that need no arguments, best matches

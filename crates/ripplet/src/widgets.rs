@@ -6,11 +6,27 @@
 //! a whole drag becomes one undo step. The history must `track` the signal
 //! (as for any undoable change).
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # struct Brush {
+//! #     size: Signal<f32>,
+//! #     color: Signal<Hsla>,
+//! # }
+//! # struct Layer {
+//! #     opacity: Signal<f32>,
+//! # }
+//! # fn main() {
+//! # let brush = Brush { size: signal(100.0), color: signal(hsla(0.0, 0.0, 0.0, 1.0)) };
+//! # let layer = Layer { opacity: signal(1.0) };
+//! # let history = UndoHistory::new();
+//! # let _ = history.track(brush.size);
+//! # let _ = history.track(brush.color);
+//! # let _ = history.track(layer.opacity);
 //! div()
 //!     .child(number_field("size", brush.size).label("Size").range(1., 500.).suffix("px"))
 //!     .child(slider("opacity", layer.opacity, 0.0..=1.0).history(history, "Opacity"))
-//!     .child(color_picker("color", brush.color).history(history, "Brush colour"))
+//!     .child(color_picker("color", brush.color).history(history, "Brush colour"));
+//! # }
 //! ```
 
 use std::ops::RangeInclusive;

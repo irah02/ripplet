@@ -4,17 +4,29 @@
 //! with [`Store::select`] and re-render only when their slice changes, no
 //! matter how often the rest of the state changes.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # #[derive(Clone)]
+//! # struct Todo {
+//! #     done: bool,
+//! # }
+//! # #[derive(Clone)]
+//! # enum Filter {
+//! #     All,
+//! #     Active,
+//! # }
 //! #[derive(Clone)]
 //! struct AppState { user: String, todos: Vec<Todo>, filter: Filter }
-//!
-//! let state = store(AppState { .. });
+//! # fn main() {
+//! # let initial = AppState { user: String::new(), todos: Vec::new(), filter: Filter::All };
+//! let state = store(initial);
 //! provide_context(state);
 //!
 //! // anywhere below:
 //! let state = expect_context::<Store<AppState>>();
 //! let remaining = state.select(|s| s.todos.iter().filter(|t| !t.done).count());
 //! state.update(|s| s.filter = Filter::Active);
+//! # }
 //! ```
 
 use std::rc::Rc;
@@ -143,10 +155,16 @@ impl<T: Clone + 'static> Store<T> {
 /// Elm/Redux-style state: all changes go through `reduce(state, action)`.
 /// Returns the store (for `select`) and a `Copy` dispatcher.
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # #[derive(Clone, Default, PartialEq)]
+/// # struct Todos;
+/// # fn reduce(_: &mut Todos, _: Action) {}
 /// enum Action { Add(String), Toggle(u64), ClearDone }
-/// let (todos, dispatch) = reducer(Todos::default(), |s, a| match a { ... });
-/// button(..).on_click(move |_, _, _| dispatch.send(Action::ClearDone))
+/// # fn main() {
+/// let (todos, dispatch) = reducer(Todos::default(), reduce);
+/// ui::button("clear", "Clear done", Variant::Ghost).on_click(move |_, _, _| dispatch.send(Action::ClearDone));
+/// # }
 /// ```
 pub fn reducer<T: 'static, A: 'static>(
     initial: T,

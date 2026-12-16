@@ -1,6 +1,7 @@
 //! Components: Solid-style "setup once, render reactively" views on GPUI.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
 //! fn counter(start: i32) -> Component {
 //!     component(move || {
 //!         let count = signal(start);                 // setup: runs once
@@ -9,6 +10,7 @@
 //!         }
 //!     })
 //! }
+//! # fn main() {}
 //! ```
 //!
 //! Each component is backed by its own GPUI entity, and a signal change
@@ -82,7 +84,8 @@ thread_local! {
 /// if they changed (`!=`), the component re-renders with them. Read them in
 /// render with `props.with(..)` / `props.get()`.
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
 /// fn badge(label: String, count: u32) -> Component {
 ///     component_props((label, count), |props| {
 ///         let hovered = signal(false);             // instance state survives
@@ -92,6 +95,7 @@ thread_local! {
 ///         }
 ///     })
 /// }
+/// # fn main() {}
 /// ```
 #[track_caller]
 pub fn component_props<P, R, E>(props: P, setup: impl FnOnce(Signal<P>) -> R + 'static) -> Component

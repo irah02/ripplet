@@ -4,12 +4,20 @@
 //! inside [`UndoHistory::transact`]. The history snapshots the tracked
 //! signals around the change and records the ones that changed as one step:
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # #[derive(Clone, Default, PartialEq)]
+//! # struct Doc;
+//! # impl Doc {
+//! #     fn add_layer(&mut self) {}
+//! # }
+//! # fn main() {
 //! let history = UndoHistory::new();
 //! let doc = history.track(signal(Doc::default()));
 //! history.transact("Add layer", || doc.update(|d| d.add_layer()));
 //! history.undo(); // doc is back to before
 //! history.commands(); // Undo/Redo commands on mod-z / mod-shift-z
+//! # }
 //! ```
 //!
 //! For a stream of edits that should be one step, such as dragging a

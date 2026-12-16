@@ -1,14 +1,20 @@
 //! Toasts and modal dialogs.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn delete() {}
+//! # fn main() {
+//! # let e = "timeout";
+//! # let open = signal(false);
 //! // From anywhere (event handlers, async tasks):
 //! toast::success("Saved");
 //! toast::error(format!("Upload failed: {e}"));
 //!
 //! // A dialog, open while `open` is true. Escape or a backdrop click closes it.
 //! modal(open, "Delete project?", move || {
-//!     ui::row().child(ui::button("yes", "Delete", Variant::Danger).on_click(...))
-//! })
+//!     ui::row().child(ui::button("yes", "Delete", Variant::Danger).on_click(move |_, _, _| delete()))
+//! });
+//! # }
 //! ```
 //!
 //! [`crate::App`] renders the toast layer for you. If you embed Ripplet in an

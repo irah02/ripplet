@@ -1,13 +1,18 @@
 //! Native file dialogs, as async functions you can await from any UI code
 //! (commands, click handlers, effects).
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::dialogs::{self, OpenDialog};
+//! # use ripplet::prelude::*;
+//! # fn open_document(_: std::path::PathBuf) {}
+//! # fn main() {
 //! spawn_local(async move {
 //!     if let Some(paths) = dialogs::open(OpenDialog::files().multiple().prompt("Open")).await {
 //!         for path in paths { open_document(path) }
 //!     }
 //! })
 //! .detach();
+//! # }
 //! ```
 
 use std::path::{Path, PathBuf};

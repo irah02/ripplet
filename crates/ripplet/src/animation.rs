@@ -2,13 +2,18 @@
 //! clock. They are plain values you step once per frame, which keeps them
 //! deterministic and easy to test.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::animation::{FrameClock, Spring};
+//! # fn draw_at(_: f32) {}
+//! # fn main() {
+//! # let mut clock = FrameClock::new();
 //! let mut zoom = Spring::new(100.0);
 //! zoom.set_target(20.0);               // e.g. on scroll
 //! // every frame (call window.request_animation_frame() to keep going):
 //! let dt = clock.tick();
 //! zoom.step(dt);
 //! draw_at(zoom.value);
+//! # }
 //! ```
 
 use std::time::Instant;

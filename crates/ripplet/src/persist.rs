@@ -1,8 +1,13 @@
 //! Signals that survive restarts, like `localStorage` / Zustand's `persist`.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # type Todo = u8;
+//! # fn main() {
+//! # let todo: Todo = 0;
 //! let todos = persisted("todos", Vec::<Todo>::new());   // loads the saved value
 //! todos.update(|t| t.push(todo));                      // saved automatically
+//! # }
 //! ```
 //!
 //! Values are stored as JSON in one file per app:

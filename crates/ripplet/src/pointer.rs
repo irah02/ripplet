@@ -1,14 +1,25 @@
 //! Pointer dragging that keeps tracking outside the element: sliders,
 //! colour fields, splitters, brush strokes, panning.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::gpui::{Pixels, Point};
+//! # use ripplet::prelude::*;
+//! # struct Stroke;
+//! # impl Stroke {
+//! #     fn begin(&self, _: Point<Pixels>) {}
+//! #     fn extend(&self, _: Point<Pixels>) {}
+//! #     fn finish(&self) {}
+//! # }
+//! # fn main() {
+//! # let stroke = Stroke;
 //! drag_area("canvas", move |e, _, _| match e.phase {
 //!     DragPhase::Start => stroke.begin(e.local),
 //!     DragPhase::Move => stroke.extend(e.local),
 //!     DragPhase::End => stroke.finish(),
 //!     _ => {}
 //! })
-//! .size_full()
+//! .size_full();
+//! # }
 //! ```
 
 use std::cell::{Cell, RefCell};

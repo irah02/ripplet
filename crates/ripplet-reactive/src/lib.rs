@@ -14,6 +14,30 @@
 //!
 //! Everything is single-threaded (one runtime per thread), which matches
 //! GPUI, where all UI state lives on the main thread.
+//!
+//! ```
+//! use std::cell::RefCell;
+//! use std::rc::Rc;
+//! use ripplet_reactive::{Root, batch, derived, effect, signal};
+//!
+//! let log = Rc::new(RefCell::new(Vec::new()));
+//! let (_root, count) = Root::new(|| {
+//!     let count = signal(1);
+//!     // A memo recomputes only when a signal it read changes...
+//!     let double = derived(move || count.get() * 2);
+//!     // ...and an effect re-runs when a value it read changes.
+//!     let log = log.clone();
+//!     effect(move || log.borrow_mut().push(double.get()));
+//!     count
+//! });
+//! count.set(2);
+//! batch(|| {
+//!     count.set(3);
+//!     count.set(4); // one re-run for the whole batch
+//! });
+//! assert_eq!(*log.borrow(), [2, 4, 8]);
+//! // Dropping the root disposes everything created inside it.
+//! ```
 
 #![warn(missing_docs)]
 pub mod collections;

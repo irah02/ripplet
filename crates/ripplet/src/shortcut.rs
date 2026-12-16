@@ -1,11 +1,16 @@
 //! Keyboard shortcuts without action types or keymaps.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn main() {
 //! component(|| {
-//!     shortcut("mod-k", |_, _| palette_open.set(true)); // cmd-k on macOS, ctrl-k elsewhere
-//!     shortcut("?", |_, _| help.set(true));             // ignored while typing in a text input
-//!     move |_, _| ...
-//! })
+//! #     let palette_open = signal(false);
+//! #     let help = signal(false);
+//!     shortcut("mod-k", move |_, _| palette_open.set(true)); // cmd-k on macOS, ctrl-k elsewhere
+//!     shortcut("?", move |_, _| help.set(true));             // ignored while typing in a text input
+//!     move |_, _| div()
+//! });
+//! # }
 //! ```
 //!
 //! A shortcut lives as long as the component (or scope) that registered it.

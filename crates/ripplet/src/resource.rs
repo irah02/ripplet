@@ -1,6 +1,17 @@
 //! Async data, like Solid's `createResource` / React Query's `useQuery`.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # mod api {
+//! #     #[derive(Clone)]
+//! #     pub struct User {
+//! #         pub name: ripplet::gpui::SharedString,
+//! #     }
+//! #     pub async fn user(_id: i32) -> Result<User, String> {
+//! #         Ok(User { name: "Ada".into() })
+//! #     }
+//! # }
+//! # fn main() {
 //! let user_id = signal(1);
 //! let user = resource(move || user_id.get(), |id| async move { api::user(id).await });
 //! // in render:
@@ -8,7 +19,8 @@
 //!     AsyncState::Loading => "Loading…".into_any_element(),
 //!     AsyncState::Ready(u) => u.name.into_any_element(),
 //!     AsyncState::Failed(e) => e.into_any_element(),
-//! }
+//! };
+//! # }
 //! ```
 
 use std::cell::RefCell;
@@ -87,8 +99,19 @@ impl<T: Clone + 'static> Resource<T> {
     /// Renders the three states, like `<Suspense fallback=..>` plus an error
     /// boundary. Errors use a default view; match on [`Resource::state`] to customise.
     ///
-    /// ```ignore
-    /// user.view(|| ui::muted("Loading…"), |u| div().child(u.name))
+    /// ```no_run
+    /// # use ripplet::gpui::SharedString;
+    /// # use ripplet::prelude::*;
+    /// # #[derive(Clone)]
+    /// # struct User {
+    /// #     name: SharedString,
+    /// # }
+    /// # fn main() {
+    /// # let user = resource(|| (), |_| async {
+    /// #     Ok::<User, String>(User { name: "Ada".into() })
+    /// # });
+    /// user.view(|| ui::muted("Loading…"), |u| div().child(u.name));
+    /// # }
     /// ```
     pub fn view<L: IntoElement, R: IntoElement>(
         &self,

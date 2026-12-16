@@ -13,7 +13,7 @@
 //!   widget to a [`Signal`], both ways: the widget shows the signal's value,
 //!   and edits write it back. Its other options are the widget's own.
 //!
-//! ```ignore
+//! ```no_run
 //! use ripplet::prelude::*;
 //! use ripplet_gpui_component as gc;
 //!

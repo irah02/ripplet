@@ -3,7 +3,10 @@
 //! Errors are derived values: they update as the user types, and they show
 //! once a field was edited or the form was submitted.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn sign_up(_email: String, _password: String) {}
+//! # fn main() {
 //! component(|| {
 //!     let form = form();
 //!     let email = form.field(signal(String::new()), [rules::required("Enter your email"), rules::email()]);
@@ -15,7 +18,8 @@
 //!             .child(ui::button("go", "Sign up", Variant::Primary)
 //!                 .on_click(move |_, _, _| form.submit(|| sign_up(email.get(), password.get()))))
 //!     }
-//! })
+//! });
+//! # }
 //! ```
 
 use std::rc::Rc;

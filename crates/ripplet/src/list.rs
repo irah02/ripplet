@@ -21,12 +21,23 @@ use crate::component::Component;
 /// `Memo<T>` that updates when *that* item changes, so editing one row re-renders
 /// only that row.
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # #[derive(Clone, PartialEq)]
+/// # struct Todo {
+/// #     id: u32,
+/// # }
+/// # fn todo_row(_: Memo<Todo>) -> Component {
+/// #     component(|| move |_, _| div())
+/// # }
+/// # fn main() {
+/// # let todo = Todo { id: 0 };
 /// component(move || {
-///     let todos = signal(vec![...]);
+///     let todos = signal(vec![todo]);
 ///     let rows = for_each(move || todos.get(), |t| t.id, |todo: Memo<Todo>| todo_row(todo));
 ///     move |_, _| div().children(rows.render())
-/// })
+/// });
+/// # }
 /// ```
 pub struct ForEach<T: 'static, K: 'static> {
     /// Distinguishes this list's rows from another list's with the same keys.
@@ -181,9 +192,13 @@ impl<T: PartialEq + 'static> ListSource<T> for Memo<Vec<T>> {
 /// 3 keeps its state while row 3 exists, whatever item is shown there. For
 /// state that follows an item, keep it in the item or in a store.
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn main() {
+/// # let lines = signal(vec![String::new()]);
 /// virtual_list("log", lines, |i, line: &String| div().h_6().child(format!("{i}: {line}")))
-///     .h_full()
+///     .h_full();
+/// # }
 /// ```
 pub fn virtual_list<T, E>(
     id: impl Into<ElementId>,

@@ -1,11 +1,20 @@
 //! Tree views: an expandable hierarchy (files, layers, outlines) with
 //! selection and keyboard navigation.
 //!
-//! ```ignore
+//! ```no_run
+//! # use std::collections::HashSet;
+//! # use std::path::PathBuf;
+//! # use ripplet::prelude::*;
+//! # fn folder_items() -> Vec<TreeItem<PathBuf>> {
+//! #     Vec::new()
+//! # }
+//! # fn open(_: PathBuf) {}
+//! # fn main() {
 //! let selected = signal(None::<PathBuf>);
 //! let expanded = signal(HashSet::new());
 //! tree_view("files", move || folder_items(), selected, expanded)
-//!     .on_activate(|path| open(path))
+//!     .on_activate(|path| open(path));
+//! # }
 //! ```
 //!
 //! The items closure is called when it's rendered and re-runs when the

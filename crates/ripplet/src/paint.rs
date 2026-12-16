@@ -11,11 +11,21 @@
 //! and nothing is rendered or uploaded. Images not used in a frame are freed in
 //! [`FrameImages::finish`].
 //!
-//! ```ignore
-//! let key = ripplet::paint::key(&(camera_yaw, camera_pitch, zoom));
+//! ```no_run
+//! # use ripplet::gpui::{Bounds, Pixels};
+//! # use ripplet::paint::{FloatKey, FrameImages, PixelBuffer};
+//! # fn render_my_pixels() -> Option<(Bounds<Pixels>, PixelBuffer)> {
+//! #     None
+//! # }
+//! # fn draw(window: &mut ripplet::gpui::Window) {
+//! #     let (camera_yaw, camera_pitch, zoom) = (0.0f32, 0.0f32, 1.0f32);
+//! #     let mut images = FrameImages::new();
+//! let key = ripplet::paint::key(&[camera_yaw.bits(), camera_pitch.bits(), zoom.bits()]);
 //! images.paint(window, key, || render_my_pixels().map(|(bounds, pixels)| (pixels, bounds)));
 //! // ... after the last paint of the frame:
 //! images.finish(window);
+//! # }
+//! # fn main() {}
 //! ```
 
 use std::collections::HashMap;

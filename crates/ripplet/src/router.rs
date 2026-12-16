@@ -1,13 +1,31 @@
 //! Client-side routing, in the spirit of Next.js / React Router.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn home() -> Div {
+//! #     div()
+//! # }
+//! # fn user_page(_: String) -> Div {
+//! #     div()
+//! # }
+//! # fn docs(_: Option<String>) -> Div {
+//! #     div()
+//! # }
+//! # fn not_found(_: &str) -> Div {
+//! #     div()
+//! # }
+//! # fn shell(_: AnyElement) -> Div {
+//! #     div()
+//! # }
+//! # fn main() {
 //! Router::new()
 //!     .route("/", |_| home())
 //!     .route("/users/:id", |p| user_page(p.get("id").unwrap_or_default()))
 //!     .route("/docs/*rest", |p| docs(p.get("rest")))
 //!     .fallback(|p| not_found(p.path()))
-//!     .layout(|outlet| shell(outlet))
-//!     .into_component()
+//!     .layout(|outlet, _, _| shell(outlet))
+//!     .into_component();
+//! # }
 //! ```
 //!
 //! Each matched URL gets its own component instance, so navigating from

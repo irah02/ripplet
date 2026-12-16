@@ -2,7 +2,23 @@
 //! shortcut, command-palette entry, undo step and automation (CLI, JSON
 //! lines and MCP, see [`crate::automation`]) from that one definition.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::command::Value;
+//! # use ripplet::prelude::*;
+//! # #[derive(Clone)]
+//! # struct Layer {
+//! #     name: String,
+//! # }
+//! # #[derive(Clone)]
+//! # struct Doc {
+//! #     layers: Vec<Layer>,
+//! # }
+//! # impl Doc {
+//! #     fn add_layer(&mut self) {}
+//! # }
+//! # fn main() {
+//! # let doc = store(Doc { layers: Vec::new() });
+//! # let history = UndoHistory::new();
 //! component(move || {
 //!     command::register(
 //!         Command::new("layer.add", "Add layer")
@@ -23,7 +39,8 @@
 //!             }),
 //!     );
 //!     move |_, _| div().child(menu_bar()) // menus: command::menu_item("layer.add")
-//! })
+//! });
+//! # }
 //! ```
 //!
 //! A command lives as long as the component (or scope) that registered it.

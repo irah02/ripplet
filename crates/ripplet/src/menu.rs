@@ -1,8 +1,15 @@
 //! Floating UI: [`tooltip`], [`popover`], [`menu`] and [`context_menu`].
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn rename() {}
+//! # fn delete() {}
+//! # fn copy() {}
+//! # fn main() {
+//! # let id = 0u64;
+//! # let row_element = div();
 //! // A hint on hover:
-//! ui::button("save", "Save", Variant::Primary).tooltip(tooltip("Save (Ctrl+S)"))
+//! ui::button("save", "Save", Variant::Primary).tooltip(tooltip("Save (Ctrl+S)"));
 //!
 //! // A dropdown menu:
 //! let open = signal(false);
@@ -10,10 +17,11 @@
 //!     MenuItem::new("Rename", move || rename()).hint("F2"),
 //!     MenuItem::separator(),
 //!     MenuItem::new("Delete", move || delete()).danger(),
-//! ])
+//! ]);
 //!
 //! // Right-click anywhere on a row:
-//! context_menu(("row", id), row_element, move || vec![MenuItem::new("Copy", copy)])
+//! context_menu(("row", id), row_element, move || vec![MenuItem::new("Copy", copy)]);
+//! # }
 //! ```
 
 use std::rc::Rc;
@@ -166,8 +174,13 @@ impl MenuItem {
     /// Like [`new`](Self::new), for actions that need the window or app,
     /// such as copying to the clipboard:
     ///
-    /// ```ignore
-    /// MenuItem::with_app("Copy", move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
+    /// ```no_run
+    /// # use ripplet::gpui::ClipboardItem;
+    /// # use ripplet::prelude::*;
+    /// # fn main() {
+    /// # let text = String::new();
+    /// MenuItem::with_app("Copy", move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())));
+    /// # }
     /// ```
     pub fn with_app(
         label: impl Into<SharedString>,

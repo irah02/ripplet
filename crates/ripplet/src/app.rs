@@ -11,8 +11,14 @@ use crate::ui::Theme;
 
 /// Opens a window running a root component.
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn app_root() -> Component {
+/// #     component(|| move |_, _| div())
+/// # }
+/// # fn main() {
 /// ripplet::App::new("My app").size(900., 640.).run(|| app_root());
+/// # }
 /// ```
 pub struct App {
     title: SharedString,
@@ -285,10 +291,19 @@ impl NewWindow {
 
 /// Opens another window running `root()`, from any event handler:
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # #[derive(Clone, Copy)]
+/// # struct State;
+/// # fn settings(_: State) -> Component {
+/// #     component(|| move |_, _| div())
+/// # }
+/// # fn main() {
+/// # let state = State;
 /// ui::button("prefs", "Settings…", Variant::Ghost).on_click(move |_, _, cx| {
 ///     ripplet::open_window(cx, NewWindow::new("Settings").size(480., 360.), move || settings(state));
-/// })
+/// });
+/// # }
 /// ```
 ///
 /// The window gets the app's theme, font, toasts and focus handling. It

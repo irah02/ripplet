@@ -18,7 +18,7 @@
 //!   reusing unchanged ones and freeing stale GPU textures for you.
 //! * **Motion**: [`animation`] springs, tweens and a frame clock.
 //!
-//! ```ignore
+//! ```no_run
 //! use ripplet::prelude::*;
 //!
 //! fn main() {

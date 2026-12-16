@@ -1,11 +1,17 @@
 //! [`error_boundary`] and [`suspense`].
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn profile_page() -> Div {
+//! #     div()
+//! # }
+//! # fn main() {
 //! error_boundary(
 //!     |error, reset| div().child(format!("Something broke: {error}")).child(
 //!         ui::button("retry", "Try again", Variant::Primary).on_click(move |_, _, _| reset.reset())),
 //!     || suspense(|| ui::muted("Loading…"), || profile_page()),
-//! )
+//! );
+//! # }
 //! ```
 
 use std::any::Any;

@@ -11,10 +11,14 @@ use ripplet_reactive::use_context;
 /// Colours used by the `ui` primitives. Provided by [`crate::App`]; replace
 /// it for a subtree in a component:
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::gpui::rgb;
+/// # use ripplet::prelude::*;
+/// # fn main() {
 /// let mut theme = Theme::light();
 /// theme.accent = rgb(0x1f6feb).into();
 /// provide_context(theme);
+/// # }
 /// ```
 ///
 /// `#[non_exhaustive]`: start from [`Theme::dark`] or [`Theme::light`] and

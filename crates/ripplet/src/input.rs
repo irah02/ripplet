@@ -1,11 +1,16 @@
 //! Text fields bound to a `Signal<String>`: single-line [`text_input`] and
 //! multi-line, wrapping [`text_area`].
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn save(_: String) {}
+//! # fn main() {
+//! # let notes = signal(String::new());
 //! let name = signal(String::new());
 //! // in render:
-//! text_input(name).placeholder("Your name").on_submit(move |text| save(text))
-//! text_area(notes).rows(3, 10).placeholder("Notes")
+//! text_input(name).placeholder("Your name").on_submit(move |text| save(text));
+//! text_area(notes).rows(3, 10).placeholder("Notes");
+//! # }
 //! ```
 //!
 //! Both share one editor: grapheme-aware cursor movement, word motions,
@@ -171,8 +176,15 @@ pub fn text_area(value: Signal<String>) -> TextArea {
 /// edit: message bodies, logs, error details. It wraps, inherits the
 /// surrounding font and colour, and updates when `text` changes.
 ///
-/// ```ignore
-/// div().text_sm().child(selectable_text(message.body.clone()))
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # struct Message {
+/// #     body: String,
+/// # }
+/// # fn main() {
+/// # let message = Message { body: String::new() };
+/// div().text_sm().child(selectable_text(message.body.clone()));
+/// # }
 /// ```
 #[track_caller]
 pub fn selectable_text(text: impl Into<SharedString>) -> SelectableText {

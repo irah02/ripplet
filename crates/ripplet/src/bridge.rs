@@ -5,13 +5,23 @@
 //! elsewhere. [`channel`] gives them a `Send` [`Sender`]; whatever they send
 //! is handed to your handler on the UI thread, where it can write signals.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # struct Message;
+//! # fn receive() -> Message {
+//! #     Message
+//! # }
+//! # fn render(_: Signal<Vec<Message>>) -> Div {
+//! #     div()
+//! # }
+//! # fn main() {
 //! component(|| {
 //!     let messages = signal(Vec::new());
 //!     let inbox = channel(move |msg: Message| messages.update(|m| m.push(msg)));
 //!     std::thread::spawn(move || loop { inbox.send(receive()); });
 //!     move |_, _| render(messages)
-//! })
+//! });
+//! # }
 //! ```
 //!
 //! With the `tokio` feature, [`spawn_tokio`] runs a future on a tokio
@@ -141,10 +151,25 @@ mod tokio_support {
     /// (a [`crate::spawn_local`] task, a resource fetcher, an event handler's
     /// task). A panic in `future` is resumed where the result is awaited.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # use ripplet::prelude::*;
+    /// # mod reqwest {
+    /// #     pub struct Response;
+    /// #     impl Response {
+    /// #         pub async fn text(self) -> Result<String, String> {
+    /// #             Ok(String::new())
+    /// #         }
+    /// #     }
+    /// #     pub async fn get(_url: String) -> Result<Response, String> {
+    /// #         Ok(Response)
+    /// #     }
+    /// # }
+    /// # fn main() {
+    /// # let url = signal(String::new());
     /// let page = resource(move || url.get(), |url| spawn_tokio(async move {
     ///     reqwest::get(url).await?.text().await
     /// }));
+    /// # }
     /// ```
     pub fn spawn_tokio<F>(future: F) -> impl Future<Output = F::Output> + 'static
     where

@@ -3,7 +3,8 @@
 //! Derive [`Inspect`] next to [`Store`](macro@crate::Store), then show its store
 //! with [`inspector`]:
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
 //! #[derive(Store, Inspect, Clone, PartialEq)]
 //! struct Brush {
 //!     #[inspect(min = 1.0, max = 500.0, suffix = "px")]
@@ -15,9 +16,17 @@
 //!     #[inspect(skip)]
 //!     cache: Vec<u8>,
 //! }
-//!
-//! let brush = field_store(Brush { .. });
-//! inspector("brush", brush)   // in a render
+//! # fn main() {
+//! # let initial = Brush {
+//! #     size: 1.0,
+//! #     hardness: 0.5,
+//! #     color: hsla(0.0, 0.0, 0.0, 1.0),
+//! #     pressure: false,
+//! #     cache: Vec::new(),
+//! # };
+//! let brush = field_store(initial);
+//! inspector("brush", brush);   // in a render
+//! # }
 //! ```
 //!
 //! Each field's type picks its editor through [`Editable`]: numbers get a
