@@ -13,6 +13,7 @@ the book's *Stability and versioning* chapter.
 - Text inputs: a reversed range from the platform IME no longer panics, and IME composition can't put line breaks into a single-line field. Covered by new fuzz tests (random edits, moves, IME calls and undo/redo over emoji, combining marks, CJK and RTL text).
 
 ### Added
+- `variable_list(rows, &handle, render_row)` with `ListHandle`: a virtualized list whose rows each have their own height, measured as they're drawn (chat messages, thumbnails of mixed page sizes). `ListHandle::scroll_to_reveal` and `remeasure`.
 - New crate `ripplet-gpui-component`: use gpui-component (GPUI Kit) widgets in Ripplet apps. `install(app)` initialises it with Ripplet's theme colours (`sync_theme`), registers its icons and wraps windows in its `Root`; `input`, `slider`, `select`, `switch` and `checkbox` bind its widgets to signals both ways. Example: `cargo run -p ripplet-gpui-component --example gallery`.
 - `App::on_start`, `App::wrap_windows` and `App::extra_assets`: hooks for libraries that need initialising, their own window root, or their own assets.
 - Devtools Graph tab: the live reactive graph as a tree by owner (scopes, signals, memos, effects, renders), each labelled with its type and where it was created, recently changed nodes marked; select one for its write/run count and its edges (what it reads, what reads it), and click an edge to follow it. `RIPPLET_DEVTOOLS=graph` opens on it.

@@ -93,7 +93,7 @@ pub use history::UndoHistory;
 pub use icons::{Icon, icon};
 pub use image::{Image, ImageData, image};
 pub use input::{SelectableText, TextArea, TextInput, selectable_text, text_area, text_input};
-pub use list::{ForEach, ListSource, for_each, virtual_list};
+pub use list::{ForEach, ListHandle, ListSource, for_each, variable_list, virtual_list};
 pub use menu::{ContextMenu, MenuItem, context_menu, menu, popover, tooltip};
 pub use notify::{Notification, dismiss_notification, notify};
 pub use palette::command_palette;
@@ -141,8 +141,8 @@ pub mod prelude {
     };
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{
-        Dispatch, Feed, FieldStore, FieldStoreOps, ForEach, SignalMap, Store, feed, field_store, for_each,
-        reducer, signal_map, store, virtual_list,
+        Dispatch, Feed, FieldStore, FieldStoreOps, ForEach, ListHandle, SignalMap, Store, feed, field_store,
+        for_each, reducer, signal_map, store, variable_list, virtual_list,
     };
     pub use crate::{
         DragEvent, DragPhase, GradientStop, color_picker, curves, drag_area, gradient_editor, number_field,

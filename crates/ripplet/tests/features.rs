@@ -238,6 +238,50 @@ fn virtual_list_builds_only_visible_rows_and_tracks_changes(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn variable_list_measures_rows_of_different_heights(cx: &mut TestAppContext) {
+    let built = Rc::new(Cell::new(0usize));
+    let rows: Rc<Cell<Option<Signal<Vec<u32>>>>> = Rc::default();
+    let handle: Rc<Cell<Option<ListHandle>>> = Rc::default();
+    let (built2, rows2, handle2) = (built.clone(), rows.clone(), handle.clone());
+    let cx = mount(cx, move || {
+        component(move || {
+            // Row i is 10 px tall when even, 300 px when odd.
+            let items = signal((0..10_000).collect::<Vec<u32>>());
+            let list = ListHandle::new();
+            rows2.set(Some(items));
+            let h = list.clone();
+            handle2.set(Some(h));
+            let built = built2.clone();
+            move |_, _| {
+                let built = built.clone();
+                div().size(px(400.)).child(
+                    variable_list(items, &list, move |_, &n: &u32| {
+                        built.set(built.get() + 1);
+                        let height = if n % 2 == 0 { 10. } else { 300. };
+                        div().h(px(height)).debug_selector(move || format!("v{n}")).child(n.to_string())
+                    })
+                    .h_full(),
+                )
+            }
+        })
+    });
+    // 400 px shows rows 0..=2 (10 + 300 + 10), and row 3 starts in view.
+    assert!(exists(cx, "v0") && exists(cx, "v2") && exists(cx, "v3"));
+    assert!(!exists(cx, "v8"), "rows past the view aren't drawn");
+    assert!(built.get() < 100, "built {} rows", built.get());
+
+    let (items, list) = (rows.take().unwrap(), handle.take().unwrap());
+    list.scroll_to_reveal(5000);
+    cx.update(|window, _| window.refresh());
+    assert!(exists(cx, "v5000"), "scrolls to a far row");
+
+    items.update(|v| v.truncate(3));
+    cx.run_until_parked();
+    assert!(exists(cx, "v0"), "shrinking the list keeps it working");
+    assert!(!exists(cx, "v5000"));
+}
+
+#[gpui::test]
 fn component_props_stay_fresh_and_keep_instance_state(cx: &mut TestAppContext) {
     let handle: Rc<Cell<Option<Signal<u32>>>> = Rc::default();
     let handle2 = handle.clone();
