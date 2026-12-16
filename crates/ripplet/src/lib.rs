@@ -73,6 +73,7 @@ mod shortcut;
 mod split;
 mod store;
 mod tabs;
+mod task;
 mod tree;
 pub mod ui;
 pub mod widgets;
@@ -113,6 +114,7 @@ pub use shortcut::{shortcut, shortcut_when};
 pub use split::{Split, split};
 pub use store::{Dispatch, Store, reducer, store};
 pub use tabs::{TabBar, tab_bar};
+pub use task::{TaskCtx, TaskHandle, TaskSource, TaskStatus, restartable, task};
 pub use tree::{TreeItem, TreeView, tree_view};
 
 pub use gpui;
@@ -131,10 +133,11 @@ pub mod prelude {
     pub use crate::spawn_tokio;
     pub use crate::ui::{self, Theme, Variant, use_theme};
     pub use crate::{
-        App, AsyncState, Component, Memo, Navigator, Params, Prop, Resource, Router, Signal, TextArea,
-        TextInput, batch, component, component_props, component_with, derived, effect, expect_context, link,
-        memo, on_cleanup, provide_context, resource, signal, sleep, spawn_background, spawn_local, text_area,
-        text_input, untrack, use_context, use_navigator, watch,
+        App, AsyncState, Component, Memo, Navigator, Params, Prop, Resource, Router, Signal, TaskCtx,
+        TaskHandle, TaskSource, TaskStatus, TextArea, TextInput, batch, component, component_props,
+        component_with, derived, effect, expect_context, link, memo, on_cleanup, provide_context, resource,
+        restartable, signal, sleep, spawn_background, spawn_local, task, text_area, text_input, untrack,
+        use_context, use_navigator, watch,
     };
     pub use crate::{
         AppMenu, Notification, app_menus, dismiss_notification, menu_bar, notify, set_app_menus,
