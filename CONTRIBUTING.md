@@ -15,7 +15,7 @@ documentation and correctness matter as much as features.
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --exclude ripplet-notes --exclude ripplet-files --exclude ripplet-prism
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 
 * New features need a test. GPUI-facing features use the headless window tests in

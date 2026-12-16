@@ -7,6 +7,10 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+### Changed
+
+- The example apps moved out of this repository, history kept: Prism to [irah02/prism](https://github.com/irah02/prism), Notes and Files to [irah02/ripplet-examples](https://github.com/irah02/ripplet-examples) (`apps/`). Quire, a PDF reader built on the new list and image APIs, lives at [irah02/quire](https://github.com/irah02/quire).
+
 ### Fixed
 
 - `sleep` compiles against upcoming GPUI, whose `timer` returns a `Timer` future rather than a `Task`; its signature is unchanged.

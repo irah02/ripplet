@@ -5496,14 +5496,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ripplet-files"
-version = "0.1.0"
-dependencies = [
- "gpui",
- "ripplet",
-]
-
-[[package]]
 name = "ripplet-gpui-component"
 version = "1.1.0"
 dependencies = [
@@ -5520,26 +5512,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "ripplet-notes"
-version = "0.1.0"
-dependencies = [
- "gpui",
- "ripplet",
- "serde",
-]
-
-[[package]]
-name = "ripplet-prism"
-version = "0.1.0"
-dependencies = [
- "gpui",
- "image",
- "ripplet",
- "serde",
- "serde_json",
 ]
 
 [[package]]
