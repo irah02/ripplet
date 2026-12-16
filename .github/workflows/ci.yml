@@ -92,4 +92,6 @@ jobs:
           gpui_platform = { git = "https://github.com/zed-industries/gpui", branch = "main" }
           TOML
           cargo update -p gpui -p gpui_platform || true
-      - run: cargo test --workspace
+      # gpui-component pins a GPUI release, so its adapter crate can only
+      # follow GPUI main once gpui-component does.
+      - run: cargo test --workspace --exclude ripplet-gpui-component
