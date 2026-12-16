@@ -349,3 +349,156 @@ fn graph_reports_nodes_with_edges_locations_and_counts() {
 fn graph_after_drop_is_smaller(before: usize) -> bool {
     graph().len() < before
 }
+
+// ---------------------------------------------------------------------------
+// Work counts: how many times things run, for the standard graph shapes.
+// Deterministic, so CI can catch algorithmic regressions that timing on
+// shared runners would miss in the noise.
+// ---------------------------------------------------------------------------
+
+fn runs(counter: &Rc<Cell<u32>>) -> u32 {
+    counter.get()
+}
+
+#[test]
+fn work_diamond_recomputes_each_node_once_per_write() {
+    // a -> (b, c) -> d -> effect: one write runs each node exactly once.
+    let (b_runs, c_runs, d_runs, e_runs) =
+        (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)), Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let (bc, cc, dc, ec) = (b_runs.clone(), c_runs.clone(), d_runs.clone(), e_runs.clone());
+    let (_root, a) = Root::new(move || {
+        let a = signal(1);
+        let b = derived(move || {
+            bc.set(bc.get() + 1);
+            a.get() + 1
+        });
+        let c = derived(move || {
+            cc.set(cc.get() + 1);
+            a.get() * 2
+        });
+        let d = derived(move || {
+            dc.set(dc.get() + 1);
+            b.get() + c.get()
+        });
+        effect(move || {
+            ec.set(ec.get() + 1);
+            d.get();
+        });
+        a
+    });
+    assert_eq!((runs(&b_runs), runs(&c_runs), runs(&d_runs), runs(&e_runs)), (1, 1, 1, 1));
+    a.set(2);
+    assert_eq!(
+        (runs(&b_runs), runs(&c_runs), runs(&d_runs), runs(&e_runs)),
+        (2, 2, 2, 2),
+        "no glitches, no double runs"
+    );
+}
+
+#[test]
+fn work_unchanged_memo_stops_propagation() {
+    let downstream = Rc::new(Cell::new(0));
+    let d = downstream.clone();
+    let (_root, a) = Root::new(move || {
+        let a = signal(1);
+        let parity = derived(move || a.get() % 2);
+        let after = derived(move || {
+            d.set(d.get() + 1);
+            parity.get() * 10
+        });
+        effect(move || {
+            after.get();
+        });
+        a
+    });
+    assert_eq!(downstream.get(), 1);
+    a.set(3); // parity unchanged: nothing below it runs
+    a.set(5);
+    assert_eq!(downstream.get(), 1);
+    a.set(4);
+    assert_eq!(downstream.get(), 2);
+}
+
+#[test]
+fn work_batch_runs_an_effect_once_for_many_writes() {
+    let effect_runs = Rc::new(Cell::new(0));
+    let e = effect_runs.clone();
+    let (_root, signals) = Root::new(move || {
+        let signals: Vec<_> = (0..100).map(signal).collect();
+        let all = signals.clone();
+        effect(move || {
+            e.set(e.get() + 1);
+            let _: i32 = all.iter().map(|s| s.get()).sum();
+        });
+        signals
+    });
+    assert_eq!(effect_runs.get(), 1);
+    batch(|| signals.iter().for_each(|s| s.update(|v| *v += 1)));
+    assert_eq!(effect_runs.get(), 2, "100 writes in a batch, one run");
+}
+
+#[test]
+fn work_chain_and_fan_out_are_linear() {
+    // A 100-memo chain: one write recomputes each memo once.
+    let (root, (source, last)) = Root::new(|| {
+        let source = signal(0u64);
+        let mut last = derived(move || source.get() + 1);
+        for _ in 0..99 {
+            let prev = last;
+            last = derived(move || prev.get() + 1);
+        }
+        effect(move || {
+            last.get();
+        });
+        (source, last)
+    });
+    let memo_runs = |root: &Root| -> u64 {
+        graph()
+            .iter()
+            .filter(|n| n.parent == Some(root.id()) && n.kind == NodeKind::Memo)
+            .map(|n| n.changes)
+            .sum()
+    };
+    assert_eq!(memo_runs(&root), 100);
+    source.set(1);
+    assert_eq!(memo_runs(&root), 200, "one recompute per memo per write");
+    assert_eq!(last.get_untracked(), 101);
+
+    // 1000 effects on one signal: one write runs each once.
+    let (fan, source) = Root::new(|| {
+        let source = signal(0u64);
+        for _ in 0..1000 {
+            effect(move || {
+                source.get();
+            });
+        }
+        source
+    });
+    let effect_runs = |root: &Root| -> u64 {
+        graph()
+            .iter()
+            .filter(|n| n.parent == Some(root.id()) && n.kind == NodeKind::Effect)
+            .map(|n| n.changes)
+            .sum()
+    };
+    assert_eq!(effect_runs(&fan), 1000);
+    source.set(1);
+    assert_eq!(effect_runs(&fan), 2000);
+}
+
+#[test]
+fn work_disposal_frees_every_node() {
+    let before = live_nodes();
+    let (root, ()) = Root::new(|| {
+        for i in 0..1000 {
+            let s = signal(i);
+            let m = derived(move || s.get() + 1);
+            effect(move || {
+                m.get();
+            });
+        }
+    });
+    assert_eq!(live_nodes(), before + 3001, "1000 × (signal, memo, effect) + the root");
+    drop(root);
+    assert_eq!(live_nodes(), before);
+}

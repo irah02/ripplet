@@ -29,6 +29,9 @@ jobs:
       - run: cargo doc --workspace --no-deps --exclude ripplet-notes --exclude ripplet-files --exclude ripplet-prism
         env:
           RUSTDOCFLAGS: -D warnings
+      # Benchmarks must keep compiling (timings are too noisy on shared
+      # runners; the work_* tests in ripplet-reactive guard algorithmic cost).
+      - run: cargo bench -p ripplet-reactive --no-run
 
   test:
     strategy:
