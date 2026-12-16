@@ -38,6 +38,7 @@
 //! stateful widgets' entities in [`component_with`]'s setup, which gets the
 //! window and app context. Re-exported as [`gpui_component`].
 
+#![warn(missing_docs)]
 use std::ops::RangeInclusive;
 
 use gpui::{AppContext as _, Hsla, IntoElement, SharedString, Window};
@@ -161,6 +162,7 @@ pub struct Input {
 }
 
 impl Input {
+    /// Grey text shown while the field is empty.
     pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
         self.placeholder = Some(text.into());
         self
@@ -230,10 +232,12 @@ pub struct Slider {
 }
 
 impl Slider {
+    /// Snaps the value to multiples of `step`.
     pub fn step(mut self, step: f32) -> Self {
         self.step = Some(step);
         self
     }
+    /// Lays the slider out top to bottom instead of left to right.
     pub fn vertical(mut self) -> Self {
         self.vertical = true;
         self
@@ -301,6 +305,7 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
         self.searchable = true;
         self
     }
+    /// Text shown while nothing is selected.
     pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
         self.placeholder = Some(text.into());
         self

@@ -22,13 +22,21 @@ use ripplet_reactive::use_context;
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct Theme {
+    /// The window background.
     pub background: Hsla,
+    /// Panels, cards and raised controls.
     pub surface: Hsla,
+    /// Dividers and control outlines.
     pub border: Hsla,
+    /// Body text.
     pub text: Hsla,
+    /// Secondary text: hints, captions, placeholders.
     pub muted: Hsla,
+    /// The highlight colour: primary buttons, selection, focus.
     pub accent: Hsla,
+    /// Text drawn on [`accent`](Self::accent).
     pub accent_text: Hsla,
+    /// Destructive actions and errors.
     pub danger: Hsla,
     /// The keyboard focus ring (see [`crate::focus::focus_ring`]).
     pub focus: Hsla,
@@ -113,19 +121,25 @@ pub fn card() -> Div {
     div().flex().flex_col().gap_2().p_4().rounded(px(6.)).bg(t.surface).border_1().border_color(t.border)
 }
 
+/// A large, bold line of text.
 pub fn heading(text: impl Into<SharedString>) -> Div {
     div().text_xl().font_weight(gpui::FontWeight::SEMIBOLD).child(text.into())
 }
 
+/// A line of text in the theme's muted colour.
 pub fn muted(text: impl Into<SharedString>) -> Div {
     div().text_size(use_theme().scaled(14.)).text_color(use_theme().muted).child(text.into())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
+/// A button's style.
 pub enum Variant {
+    /// The main action: filled with the accent colour.
     Primary,
+    /// A quiet action: no fill until hovered.
     Ghost,
+    /// A destructive action: filled with the danger colour.
     Danger,
 }
 
@@ -211,10 +225,12 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         .child(label)
 }
 
+/// A horizontal flex row with a small gap, items centred.
 pub fn row() -> Div {
     div().flex().flex_row().items_center().gap_2()
 }
 
+/// A vertical flex column with a small gap.
 pub fn column() -> Div {
     div().flex().flex_col().gap_2()
 }

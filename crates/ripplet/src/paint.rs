@@ -27,7 +27,9 @@ use gpui::{Bounds, Corners, Pixels, RenderImage, Window};
 /// A BGRA8 pixel buffer (GPUI's native image layout), straight alpha.
 #[non_exhaustive]
 pub struct PixelBuffer {
+    /// Width in pixels.
     pub width: u32,
+    /// Height in pixels.
     pub height: u32,
     /// `width * height * 4` bytes in B, G, R, A order.
     pub bgra: Vec<u8>,
@@ -64,7 +66,9 @@ pub fn key(value: &impl Hash) -> u64 {
 
 /// Makes floats hashable for [`key`] by their exact bits.
 pub trait FloatKey {
+    /// The exact bit pattern, which can be hashed.
     type Bits: Hash;
+    /// Returns the value's bits.
     fn bits(&self) -> Self::Bits;
 }
 
@@ -104,6 +108,7 @@ pub struct FrameImages {
 }
 
 impl FrameImages {
+    /// An empty cache.
     pub fn new() -> Self {
         Self::default()
     }

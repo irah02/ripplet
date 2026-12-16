@@ -21,16 +21,22 @@ use ripplet_reactive::{Signal, effect, on_cleanup, signal, untrack};
 use crate::scheduler::spawn_local;
 
 #[derive(Clone, Debug, PartialEq)]
+/// The state of an async value: loading, loaded, or failed.
 pub enum AsyncState<T> {
+    /// The first load is in progress.
     Loading,
+    /// The value has loaded.
     Ready(T),
+    /// Loading failed with this message.
     Failed(SharedString),
 }
 
 impl<T> AsyncState<T> {
+    /// `true` while loading.
     pub fn is_loading(&self) -> bool {
         matches!(self, AsyncState::Loading)
     }
+    /// The value, once loaded.
     pub fn ready(&self) -> Option<&T> {
         match self {
             AsyncState::Ready(v) => Some(v),
@@ -61,6 +67,8 @@ impl<T: Clone + 'static> Resource<T> {
     pub fn get(&self) -> Option<T> {
         self.state.with(|s| s.ready().cloned())
     }
+    /// `true` while a load is in progress, including reloads that keep the old
+    /// value showing (tracked).
     pub fn loading(&self) -> bool {
         self.state.with(AsyncState::is_loading)
     }

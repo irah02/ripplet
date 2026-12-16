@@ -56,6 +56,7 @@ impl<T: 'static> Store<T> {
     }
 
     #[track_caller]
+    /// Replaces the whole value and notifies readers.
     pub fn set(&self, value: T) {
         self.state.set(value)
     }
@@ -169,6 +170,7 @@ impl<A> Clone for Dispatch<A> {
 impl<A> Copy for Dispatch<A> {}
 
 impl<A: 'static> Dispatch<A> {
+    /// Sends `action` to the reducer, which updates the store.
     pub fn send(&self, action: A) {
         if let Some(reduce) = untrack(|| self.reduce.is_alive().then(|| self.reduce.with(Rc::clone))) {
             reduce(action)

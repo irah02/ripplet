@@ -63,6 +63,7 @@ pub fn enable() {
     ENABLED.with(|e| e.set(true));
 }
 
+/// Whether stats are being collected on this thread (see [`enable`]).
 pub fn is_enabled() -> bool {
     ENABLED.with(|e| e.get())
 }
@@ -108,6 +109,7 @@ fn trim(recent: &mut VecDeque<(Instant, Loc)>, now: Instant) {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct ComponentStats {
+    /// Where the `component(..)` call is in the source.
     pub location: Loc,
     /// Instances mounted now.
     pub live: usize,
@@ -121,11 +123,13 @@ pub struct ComponentStats {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Snapshot {
+    /// Live reactive nodes by kind.
     pub nodes: NodeStats,
     /// Most rendered in the last second first, then most rendered overall.
     pub components: Vec<ComponentStats>,
 }
 
+/// What devtools know right now: node counts and per-component render stats.
 pub fn snapshot() -> Snapshot {
     let components = STATS.with(|s| {
         let mut s = s.borrow_mut();

@@ -36,6 +36,7 @@ pub struct AppMenu {
 }
 
 impl AppMenu {
+    /// A menu titled `name` with `items`, in order.
     pub fn new(name: impl Into<SharedString>, items: Vec<MenuItem>) -> Self {
         AppMenu { name: name.into(), items }
     }

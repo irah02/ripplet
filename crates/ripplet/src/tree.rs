@@ -37,22 +37,29 @@ use crate::ui::use_theme;
 /// One node of a [`tree_view`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct TreeItem<K> {
+    /// Identifies the item in `selected` and `expanded`; unique in the tree.
     pub key: K,
+    /// The text shown.
     pub label: SharedString,
+    /// An icon before the label.
     pub icon: Option<Icon>,
+    /// Child items, shown when the item is expanded.
     pub children: Vec<TreeItem<K>>,
     /// Show an expand arrow even without children (they load on expand).
     pub expandable: bool,
 }
 
 impl<K> TreeItem<K> {
+    /// An item with `key` and `label` and no children.
     pub fn new(key: K, label: impl Into<SharedString>) -> Self {
         TreeItem { key, label: label.into(), icon: None, children: Vec::new(), expandable: false }
     }
+    /// Shows `icon` before the label.
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
     }
+    /// Sets the item's children.
     pub fn children(mut self, children: impl IntoIterator<Item = TreeItem<K>>) -> Self {
         self.children = children.into_iter().collect();
         self
@@ -117,7 +124,7 @@ pub struct TreeView<K: Clone + Eq + Hash + 'static> {
 }
 
 /// An expandable tree selecting into `selected`; `expanded` holds the
-/// open nodes' keys. See the [module docs](self).
+/// open nodes' keys.
 ///
 /// Rows have debug selectors `<id>-row-<n>` and arrows `<id>-toggle-<n>`,
 /// counting visible rows from 0.

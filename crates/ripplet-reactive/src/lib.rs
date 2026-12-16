@@ -15,6 +15,7 @@
 //! Everything is single-threaded (one runtime per thread), which matches
 //! GPUI, where all UI state lives on the main thread.
 
+#![warn(missing_docs)]
 pub mod collections;
 mod runtime;
 
@@ -132,14 +133,17 @@ impl<T: 'static> Signal<T> {
         with_runtime(|rt| rt.is_alive(self.id))
     }
 
+    /// Read-only view of this signal, for handing to code that must not write it.
     pub fn read_only(&self) -> ReadSignal<T> {
         ReadSignal(*self)
     }
 
+    /// Write-only view of this signal, for handing to code that must not read it.
     pub fn write_only(&self) -> WriteSignal<T> {
         WriteSignal(*self)
     }
 
+    /// Splits the signal into its read and write halves (Solid's `createSignal` shape).
     pub fn split(self) -> (ReadSignal<T>, WriteSignal<T>) {
         (self.read_only(), self.write_only())
     }
@@ -151,6 +155,7 @@ impl<T: Clone + 'static> Signal<T> {
         self.with(T::clone)
     }
 
+    /// Clones the current value without subscribing the current observer.
     pub fn get_untracked(&self) -> T {
         self.with_untracked(T::clone)
     }
@@ -180,17 +185,21 @@ impl<T> Clone for ReadSignal<T> {
 impl<T> Copy for ReadSignal<T> {}
 
 impl<T: 'static> ReadSignal<T> {
+    /// Reads the value by reference and subscribes the current observer.
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         self.0.with(f)
     }
+    /// Reads the value by reference without subscribing.
     pub fn with_untracked<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         self.0.with_untracked(f)
     }
 }
 impl<T: Clone + 'static> ReadSignal<T> {
+    /// Clones the current value and subscribes the current observer.
     pub fn get(&self) -> T {
         self.0.get()
     }
+    /// Clones the current value without subscribing.
     pub fn get_untracked(&self) -> T {
         self.0.get_untracked()
     }
@@ -207,10 +216,12 @@ impl<T> Copy for WriteSignal<T> {}
 
 impl<T: 'static> WriteSignal<T> {
     #[track_caller]
+    /// Replaces the value and notifies readers.
     pub fn set(&self, value: T) {
         self.0.set(value)
     }
     #[track_caller]
+    /// Changes the value in place and notifies readers.
     pub fn update(&self, f: impl FnOnce(&mut T)) {
         self.0.update(f)
     }
@@ -263,11 +274,14 @@ pub fn derived<T: PartialEq + 'static>(f: impl Fn() -> T + 'static) -> Memo<T> {
 }
 
 impl<T: 'static> Memo<T> {
+    /// Reads the memo's value by reference, recomputing it first if a source
+    /// changed, and subscribes the current observer.
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         with_runtime(|rt| rt.track(self.id));
         self.with_untracked(f)
     }
 
+    /// Reads the memo's value by reference (recomputing if needed) without subscribing.
     pub fn with_untracked<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         let value = with_runtime(|rt| {
             rt.update_if_necessary(self.id);
@@ -280,9 +294,11 @@ impl<T: 'static> Memo<T> {
 }
 
 impl<T: Clone + 'static> Memo<T> {
+    /// Clones the memo's current value and subscribes the current observer.
     pub fn get(&self) -> T {
         self.with(T::clone)
     }
+    /// Clones the memo's current value without subscribing.
     pub fn get_untracked(&self) -> T {
         self.with_untracked(T::clone)
     }
@@ -300,6 +316,7 @@ pub struct Effect {
 }
 
 impl Effect {
+    /// Stops the effect now and runs its cleanups, before its owner is disposed.
     pub fn dispose(self) {
         with_runtime(|rt| rt.dispose(self.id));
     }
@@ -386,6 +403,8 @@ impl Root {
         with_runtime(|rt| rt.scoped(None, Some(self.id), f))
     }
 
+    /// This scope's node id: pass it to [`with_owner`] or [`Root::with_parent`]
+    /// to create more state in it later.
     pub fn id(&self) -> NodeId {
         self.id
     }
@@ -454,6 +473,8 @@ impl Observer {
         Observer { id }
     }
 
+    /// Runs `f`, recording what it reads as this observer's dependencies (replacing
+    /// the previous set). A later change to any of them calls `on_invalidate`.
     pub fn track<R>(&self, f: impl FnOnce() -> R) -> R {
         with_runtime(|rt| rt.run_tracked(self.id, f))
     }
@@ -483,13 +504,18 @@ pub fn live_nodes() -> usize {
 pub struct NodeStats {
     /// Scopes: component and `Root` owners.
     pub scopes: usize,
+    /// Signals created with [`signal`] (including store and map entries).
     pub signals: usize,
+    /// Memos created with [`memo`] or [`derived`].
     pub memos: usize,
+    /// Effects created with [`effect`] or [`watch`].
     pub effects: usize,
     /// Render observers, one per mounted component.
     pub renders: usize,
 }
 
+/// Counts this thread's live reactive nodes by kind. Cheap enough for a
+/// devtools panel; see [`live_nodes`] for a single total.
 pub fn node_stats() -> NodeStats {
     with_runtime(|rt| rt.node_stats())
 }
@@ -500,8 +526,11 @@ pub fn node_stats() -> NodeStats {
 pub enum NodeKind {
     /// An ownership scope: a component or a `Root`.
     Scope,
+    /// A writable value: [`signal`].
     Signal,
+    /// A cached derived value: [`memo`] or [`derived`].
     Memo,
+    /// A side effect that re-runs on change: [`effect`] or [`watch`].
     Effect,
     /// A component's render observer.
     Render,
@@ -511,7 +540,9 @@ pub enum NodeKind {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct GraphNode {
+    /// This node's id, stable while it lives.
     pub id: NodeId,
+    /// What kind of node this is.
     pub kind: NodeKind,
     /// The owner (context parent), if any.
     pub parent: Option<NodeId>,
@@ -567,9 +598,13 @@ pub fn expect_context<T: Clone + 'static>() -> T {
 /// A component input that may be static or reactive. Components that read a
 /// prop with [`Prop::get`] inside their render closure stay up to date.
 pub enum Prop<T: 'static> {
+    /// A plain value that never changes.
     Static(T),
+    /// A signal, read (and tracked) on each [`Prop::get`].
     Signal(Signal<T>),
+    /// A memo, read (and tracked) on each [`Prop::get`].
     Memo(Memo<T>),
+    /// A closure computed on each [`Prop::get`]; it may read signals.
     Derived(Rc<dyn Fn() -> T>),
 }
 
@@ -585,10 +620,12 @@ impl<T: Clone + 'static> Clone for Prop<T> {
 }
 
 impl<T: Clone + 'static> Prop<T> {
+    /// A prop computed by `f` each time it is read: `Prop::derive(move || count.get() * 2)`.
     pub fn derive(f: impl Fn() -> T + 'static) -> Self {
         Prop::Derived(Rc::new(f))
     }
 
+    /// The current value. Inside a render or effect, reactive props are tracked.
     pub fn get(&self) -> T {
         match self {
             Prop::Static(v) => v.clone(),

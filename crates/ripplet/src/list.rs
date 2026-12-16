@@ -133,6 +133,7 @@ where
         self.keys.with(Vec::len)
     }
 
+    /// `true` when the list has no items.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

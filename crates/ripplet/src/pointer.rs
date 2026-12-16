@@ -24,8 +24,11 @@ use gpui::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DragPhase {
+    /// The button went down.
     Start,
+    /// The pointer moved with the button held.
     Move,
+    /// The button was released (also sent if the drag is cancelled).
     End,
 }
 
@@ -33,7 +36,9 @@ pub enum DragPhase {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct DragEvent {
+    /// Where in the drag this event is.
     pub phase: DragPhase,
+    /// The button that started the drag.
     pub button: MouseButton,
     /// Pointer position in window coordinates.
     pub position: Point<Pixels>,
@@ -46,6 +51,7 @@ pub struct DragEvent {
     pub delta: Point<Pixels>,
     /// The area's bounds in window coordinates.
     pub bounds: Bounds<Pixels>,
+    /// Modifier keys held during this event.
     pub modifiers: Modifiers,
     /// Clicks in quick succession: 2 for a double-click (on `Start`).
     pub click_count: usize,

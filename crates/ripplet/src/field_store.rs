@@ -39,6 +39,7 @@ pub trait FieldStore: Sized + 'static {
 
 /// What every generated store can do as a whole.
 pub trait FieldStoreOps: Copy + 'static {
+    /// The struct this store holds, field by field.
     type Value;
 
     /// The whole value, read from every field (tracked).

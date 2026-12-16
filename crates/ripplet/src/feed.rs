@@ -178,6 +178,7 @@ where
         self.inner.snapshot.with(|s| s.keys.len())
     }
 
+    /// `true` when the feed holds no items (tracked).
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

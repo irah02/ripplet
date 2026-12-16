@@ -70,6 +70,7 @@ fn panic_message(payload: &(dyn Any + Send)) -> SharedString {
 pub struct ErrorReset(Signal<Option<SharedString>>);
 
 impl ErrorReset {
+    /// Clears the error, so the boundary builds its children again.
     pub fn reset(&self) {
         self.0.set(None);
     }

@@ -1,6 +1,6 @@
 //! Property inspectors: a struct's fields as labelled editors.
 //!
-//! Derive [`Inspect`] next to [`Store`](crate::Store), then show its store
+//! Derive [`Inspect`] next to [`Store`](macro@crate::Store), then show its store
 //! with [`inspector`]:
 //!
 //! ```ignore
@@ -46,25 +46,34 @@ use crate::ui::use_theme;
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct EditorOptions {
+    /// The smallest value the editor accepts.
     pub min: Option<f64>,
+    /// The largest value the editor accepts. With [`min`](Self::min), a number
+    /// also gets a slider.
     pub max: Option<f64>,
+    /// How much one step (arrow key, scrub increment) changes a number.
     pub step: Option<f64>,
+    /// A unit shown after a number, such as `px` or `%`.
     pub suffix: Option<SharedString>,
 }
 
 impl EditorOptions {
+    /// Sets [`min`](Self::min).
     pub fn min(mut self, v: f64) -> Self {
         self.min = Some(v);
         self
     }
+    /// Sets [`max`](Self::max).
     pub fn max(mut self, v: f64) -> Self {
         self.max = Some(v);
         self
     }
+    /// Sets [`step`](Self::step).
     pub fn step(mut self, v: f64) -> Self {
         self.step = Some(v);
         self
     }
+    /// Sets [`suffix`](Self::suffix).
     pub fn suffix(mut self, s: impl Into<SharedString>) -> Self {
         self.suffix = Some(s.into());
         self
@@ -93,7 +102,9 @@ impl<T: Choices> Editable for T {
 /// One row of an inspector.
 #[derive(Clone)]
 pub struct Property {
+    /// The text in the row's label column.
     pub label: SharedString,
+    /// The heading the row is grouped under, if any.
     pub section: Option<SharedString>,
     editor: Rc<dyn Fn() -> AnyElement>,
 }

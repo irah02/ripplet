@@ -31,17 +31,25 @@ use crate::ui::use_theme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
+/// How a [`Toast`] looks: its colour and icon.
 pub enum ToastKind {
+    /// Neutral information.
     Info,
+    /// Something finished well.
     Success,
+    /// Something failed.
     Error,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
+/// A toast message shown by the toaster.
 pub struct Toast {
+    /// Its id, for [`toast::dismiss`].
     pub id: u64,
+    /// How it looks.
     pub kind: ToastKind,
+    /// The text shown.
     pub message: SharedString,
 }
 
@@ -94,16 +102,20 @@ pub mod toast {
         id
     }
 
+    /// Shows an information toast; returns its id.
     pub fn info(message: impl Into<SharedString>) -> u64 {
         show(ToastKind::Info, message)
     }
+    /// Shows a success toast; returns its id.
     pub fn success(message: impl Into<SharedString>) -> u64 {
         show(ToastKind::Success, message)
     }
+    /// Shows an error toast; returns its id.
     pub fn error(message: impl Into<SharedString>) -> u64 {
         show(ToastKind::Error, message)
     }
 
+    /// Removes the toast with `id`, if it's still showing.
     pub fn dismiss(id: u64) {
         toasts().update_if(|l| {
             let before = l.len();

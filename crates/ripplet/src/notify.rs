@@ -29,6 +29,7 @@ pub struct Notification {
 }
 
 impl Notification {
+    /// A notification with `title`; add a body with [`body`](Self::body).
     pub fn new(title: impl Into<SharedString>) -> Self {
         Notification {
             tag: None,

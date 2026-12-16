@@ -7,7 +7,7 @@
 //!
 //! ```ignore
 //! div().flex().gap_2().child(icon(Icon::Brush)).child("Brush")
-//! button_icon("undo", Icon::Undo2).on_click(..)
+//! ui::icon_button("undo", Icon::Undo, "Undo", false).on_click(..)
 //! ```
 
 use std::borrow::Cow;
@@ -18,126 +18,247 @@ use gpui::{AssetSource, Div, IntoElement, ParentElement, SharedString, Styled, c
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Icon {
+    /// Lucide's `arrow-down` icon.
     ArrowDown,
+    /// Lucide's `arrow-left` icon.
     ArrowLeft,
+    /// Lucide's `arrow-right` icon.
     ArrowRight,
+    /// Lucide's `arrow-up` icon.
     ArrowUp,
+    /// Lucide's `bell` icon.
     Bell,
+    /// Lucide's `bold` icon.
     Bold,
+    /// Lucide's `book` icon.
     Book,
+    /// Lucide's `bookmark` icon.
     Bookmark,
+    /// Lucide's `brush` icon.
     Brush,
+    /// Lucide's `calendar` icon.
     Calendar,
+    /// Lucide's `check` icon.
     Check,
+    /// Lucide's `chevron-down` icon.
     ChevronDown,
+    /// Lucide's `chevron-left` icon.
     ChevronLeft,
+    /// Lucide's `chevron-right` icon.
     ChevronRight,
+    /// Lucide's `chevron-up` icon.
     ChevronUp,
+    /// Lucide's `circle` icon.
     Circle,
+    /// Lucide's `clipboard` icon.
     Clipboard,
+    /// Lucide's `clock` icon.
     Clock,
+    /// Lucide's `copy` icon.
     Copy,
+    /// Lucide's `crop` icon.
     Crop,
+    /// Lucide's `cross` icon.
     Cross,
+    /// Lucide's `crosshair` icon.
     Crosshair,
+    /// Lucide's `download` icon.
     Download,
+    /// Lucide's `droplet` icon.
     Droplet,
+    /// Lucide's `ellipsis` icon.
     Ellipsis,
+    /// Lucide's `ellipsis-vertical` icon.
     EllipsisVertical,
+    /// Lucide's `eraser` icon.
     Eraser,
+    /// Lucide's `external-link` icon.
     ExternalLink,
+    /// Lucide's `eye` icon.
     Eye,
+    /// Lucide's `eye-off` icon.
     EyeOff,
+    /// Lucide's `file` icon.
     File,
+    /// Lucide's `file-image` icon.
     FileImage,
+    /// Lucide's `file-plus` icon.
     FilePlus,
+    /// Lucide's `file-text` icon.
     FileText,
+    /// Lucide's `filter` icon.
     Filter,
+    /// Lucide's `flip-horizontal` icon.
     FlipHorizontal,
+    /// Lucide's `flip-vertical` icon.
     FlipVertical,
+    /// Lucide's `folder` icon.
     Folder,
+    /// Lucide's `folder-open` icon.
     FolderOpen,
+    /// Lucide's `folder-plus` icon.
     FolderPlus,
+    /// Lucide's `frame` icon.
     Frame,
+    /// Lucide's `grid-2x2` icon.
     Grid2x2,
+    /// Lucide's `grip-vertical` icon.
     GripVertical,
+    /// Lucide's `hand` icon.
     Hand,
+    /// Lucide's `heart` icon.
     Heart,
+    /// Lucide's `history` icon.
     History,
+    /// Lucide's `house` icon.
     House,
+    /// Lucide's `image` icon.
     Image,
+    /// Lucide's `images` icon.
     Images,
+    /// Lucide's `info` icon.
     Info,
+    /// Lucide's `italic` icon.
     Italic,
+    /// Lucide's `keyboard` icon.
     Keyboard,
+    /// Lucide's `lasso` icon.
     Lasso,
+    /// Lucide's `layers` icon.
     Layers,
+    /// Lucide's `layout-panel-left` icon.
     LayoutPanelLeft,
+    /// Lucide's `link` icon.
     Link,
+    /// Lucide's `lock` icon.
     Lock,
+    /// Lucide's `lock-open` icon.
     LockOpen,
+    /// Lucide's `log-out` icon.
     LogOut,
+    /// Lucide's `mail` icon.
     Mail,
+    /// Lucide's `maximize` icon.
     Maximize,
+    /// Lucide's `menu` icon.
     Menu,
+    /// Lucide's `message-square` icon.
     MessageSquare,
+    /// Lucide's `minimize` icon.
     Minimize,
+    /// Lucide's `minus` icon.
     Minus,
+    /// Lucide's `monitor` icon.
     Monitor,
+    /// Lucide's `moon` icon.
     Moon,
+    /// Lucide's `move` icon.
     Move,
+    /// Lucide's `mouse-pointer-2` icon.
     MousePointer2,
+    /// Lucide's `paint-bucket` icon.
     PaintBucket,
+    /// Lucide's `paintbrush` icon.
     Paintbrush,
+    /// Lucide's `palette` icon.
     Palette,
+    /// Lucide's `pause` icon.
     Pause,
+    /// Lucide's `pen` icon.
     Pen,
+    /// Lucide's `pencil` icon.
     Pencil,
+    /// Lucide's `pipette` icon.
     Pipette,
+    /// Lucide's `play` icon.
     Play,
+    /// Lucide's `plus` icon.
     Plus,
+    /// Lucide's `redo-2` icon.
     Redo2,
+    /// Lucide's `refresh-cw` icon.
     RefreshCw,
+    /// Lucide's `rotate-ccw` icon.
     RotateCcw,
+    /// Lucide's `rotate-cw` icon.
     RotateCw,
+    /// Lucide's `ruler` icon.
     Ruler,
+    /// Lucide's `save` icon.
     Save,
+    /// Lucide's `scan` icon.
     Scan,
+    /// Lucide's `search` icon.
     Search,
+    /// Lucide's `settings` icon.
     Settings,
+    /// Lucide's `settings-2` icon.
     Settings2,
+    /// Lucide's `share` icon.
     Share,
+    /// Lucide's `shapes` icon.
     Shapes,
+    /// Lucide's `sliders-horizontal` icon.
     SlidersHorizontal,
+    /// Lucide's `sliders-vertical` icon.
     SlidersVertical,
+    /// Lucide's `sparkles` icon.
     Sparkles,
+    /// Lucide's `square` icon.
     Square,
+    /// Lucide's `square-dashed` icon.
     SquareDashed,
+    /// Lucide's `star` icon.
     Star,
+    /// Lucide's `sun` icon.
     Sun,
+    /// Lucide's `sun-moon` icon.
     SunMoon,
+    /// Lucide's `swatch-book` icon.
     SwatchBook,
+    /// Lucide's `trash-2` icon.
     Trash2,
+    /// Lucide's `triangle-alert` icon.
     TriangleAlert,
+    /// Lucide's `type` icon.
     Type,
+    /// Lucide's `underline` icon.
     Underline,
+    /// Lucide's `undo-2` icon.
     Undo2,
+    /// Lucide's `upload` icon.
     Upload,
+    /// Lucide's `user` icon.
     User,
+    /// Lucide's `wand-sparkles` icon.
     WandSparkles,
+    /// Lucide's `x` icon.
     X,
+    /// Lucide's `zoom-in` icon.
     ZoomIn,
+    /// Lucide's `zoom-out` icon.
     ZoomOut,
+    /// Lucide's `blend` icon.
     Blend,
+    /// Lucide's `contrast` icon.
     Contrast,
+    /// Lucide's `spline` icon.
     Spline,
+    /// Lucide's `circle-dashed` icon.
     CircleDashed,
+    /// Lucide's `scissors` icon.
     Scissors,
+    /// Lucide's `stamp` icon.
     Stamp,
+    /// Lucide's `arrow-left-right` icon.
     ArrowLeftRight,
+    /// Lucide's `chart-column` icon.
     ChartColumn,
+    /// Lucide's `compass` icon.
     Compass,
+    /// Lucide's `panel-right` icon.
     PanelRight,
+    /// Lucide's `list-filter` icon.
     ListFilter,
 }
 

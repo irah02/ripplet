@@ -1,6 +1,7 @@
 //! Derive macros for [Ripplet](https://docs.rs/ripplet). Use them through
 //! `ripplet`: `use ripplet::prelude::*; #[derive(Store)]`.
 
+#![warn(missing_docs)]
 use proc_macro::TokenStream;
 use proc_macro2::Span;
 use quote::{format_ident, quote};
@@ -18,7 +19,7 @@ pub fn derive_store(input: TokenStream) -> TokenStream {
     expand(input).unwrap_or_else(Error::into_compile_error).into()
 }
 
-/// Generates [`ripplet::inspector::Inspect`] for a struct's field store
+/// Generates `ripplet::inspector::Inspect` for a struct's field store
 /// (derive `Store` too), so `inspector(id, store)` shows each field with an
 /// editor. Field options: `#[inspect(label = "..", min = 0.0, max = 1.0,
 /// step = 0.1, suffix = "px", section = "..", skip)]`. A `#[store(nested)]`

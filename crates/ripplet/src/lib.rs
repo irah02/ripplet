@@ -36,6 +36,7 @@
 //! }
 //! ```
 
+#![warn(missing_docs)]
 pub mod animation;
 pub(crate) mod app;
 mod app_menu;

@@ -19,8 +19,11 @@ use gpui::{PathPromptOptions, SharedString};
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct OpenDialog {
+    /// Whether files can be picked.
     pub files: bool,
+    /// Whether folders can be picked.
     pub directories: bool,
+    /// Whether several items can be picked at once.
     pub multiple: bool,
     /// The confirm button's label, such as "Open" or "Import".
     pub prompt: Option<SharedString>,
@@ -40,6 +43,7 @@ impl OpenDialog {
         self.multiple = true;
         self
     }
+    /// Sets the confirm button's label, such as "Import".
     pub fn prompt(mut self, label: impl Into<SharedString>) -> Self {
         self.prompt = Some(label.into());
         self

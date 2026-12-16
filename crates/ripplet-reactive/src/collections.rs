@@ -63,6 +63,7 @@ where
     K: Clone + Eq + Hash + 'static,
     V: 'static,
 {
+    /// An empty map, owned by the current scope (entries are freed with it).
     pub fn new() -> Self {
         SignalMap {
             entries: signal(Entries { order: Vec::new(), index: HashMap::new(), owner: current_owner() }),
@@ -109,6 +110,7 @@ where
         self.entries.with(|e| e.order.len())
     }
 
+    /// `true` when the map has no entries (tracked, like [`len`](Self::len)).
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

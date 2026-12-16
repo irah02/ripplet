@@ -185,9 +185,13 @@ impl Command {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ParamKind {
+    /// Text.
     String,
+    /// Any number.
     Number,
+    /// A whole number.
     Integer,
+    /// `true` or `false`.
     Boolean,
     /// Any JSON value.
     Json,
@@ -220,31 +224,42 @@ impl ParamKind {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Param {
+    /// The argument's name in [`Args`] and in automation schemas.
     pub name: SharedString,
+    /// What values it accepts.
     pub kind: ParamKind,
+    /// Shown to automation clients (and in the palette's parameter prompt).
     pub description: SharedString,
+    /// Whether a run without it is refused.
     pub required: bool,
 }
 
 impl Param {
+    /// A required parameter of `kind`.
     pub fn new(name: impl Into<SharedString>, kind: ParamKind, description: impl Into<SharedString>) -> Self {
         Param { name: name.into(), kind, description: description.into(), required: true }
     }
+    /// A required text parameter.
     pub fn string(name: impl Into<SharedString>, description: impl Into<SharedString>) -> Self {
         Self::new(name, ParamKind::String, description)
     }
+    /// A required number parameter.
     pub fn number(name: impl Into<SharedString>, description: impl Into<SharedString>) -> Self {
         Self::new(name, ParamKind::Number, description)
     }
+    /// A required whole-number parameter.
     pub fn integer(name: impl Into<SharedString>, description: impl Into<SharedString>) -> Self {
         Self::new(name, ParamKind::Integer, description)
     }
+    /// A required `true`/`false` parameter.
     pub fn boolean(name: impl Into<SharedString>, description: impl Into<SharedString>) -> Self {
         Self::new(name, ParamKind::Boolean, description)
     }
+    /// A required parameter taking any JSON value.
     pub fn json(name: impl Into<SharedString>, description: impl Into<SharedString>) -> Self {
         Self::new(name, ParamKind::Json, description)
     }
+    /// Makes the parameter optional.
     pub fn optional(mut self) -> Self {
         self.required = false;
         self
@@ -256,6 +271,7 @@ impl Param {
 pub struct Args(serde_json::Map<String, Value>);
 
 impl Args {
+    /// No arguments; add them with [`with`](Self::with).
     pub fn new() -> Self {
         Args::default()
     }
@@ -298,13 +314,19 @@ impl Args {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct CommandInfo {
+    /// The command's unique id, such as `file.save`.
     pub id: SharedString,
+    /// The label shown in menus and the palette.
     pub label: SharedString,
+    /// The group shown in the palette, such as `File`.
     pub category: Option<SharedString>,
+    /// A longer explanation, for the palette and automation clients.
     pub description: Option<SharedString>,
     /// The shortcut for display: `Ctrl+Shift+S`, or `⇧⌘S` on macOS.
     pub keys: Option<SharedString>,
+    /// The arguments it takes.
     pub params: Vec<Param>,
+    /// Whether it can run now (its `enabled_when`).
     pub enabled: bool,
     /// Shown in the command palette.
     pub in_palette: bool,

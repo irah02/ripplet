@@ -44,6 +44,8 @@ type WrapWindow =
     std::sync::Arc<dyn Fn(gpui::AnyView, &mut gpui::Window, &mut gpui::App) -> gpui::AnyView + Send + Sync>;
 
 impl App {
+    /// An app whose first window is titled `title`. Configure it with the
+    /// builder methods, then call [`run`](Self::run).
     pub fn new(title: impl Into<SharedString>) -> Self {
         App {
             title: title.into(),
@@ -111,17 +113,20 @@ impl App {
         self
     }
 
+    /// The first window's size in logical pixels (default 960 × 640).
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.width = width;
         self.height = height;
         self
     }
 
+    /// The theme every window provides to its components (default [`Theme::dark`]).
     pub fn theme(mut self, theme: Theme) -> Self {
         self.theme = theme;
         self
     }
 
+    /// Whether closing the last window quits the app (default `true`).
     pub fn quit_on_close(mut self, quit: bool) -> Self {
         self.quit_on_close = quit;
         self
@@ -254,6 +259,7 @@ pub struct NewWindow {
 }
 
 impl NewWindow {
+    /// A window titled `title`, sized 960 × 640 unless [`size`](Self::size) says otherwise.
     pub fn new(title: impl Into<SharedString>) -> Self {
         NewWindow { title: title.into(), width: 640.0, height: 480.0, min_size: None, theme: None }
     }
