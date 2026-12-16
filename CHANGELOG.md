@@ -7,6 +7,9 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+### Fixed
+- Text inputs: a reversed range from the platform IME no longer panics, and IME composition can't put line breaks into a single-line field. Covered by new fuzz tests (random edits, moves, IME calls and undo/redo over emoji, combining marks, CJK and RTL text).
+
 ### Added
 - New crate `ripplet-gpui-component`: use gpui-component (GPUI Kit) widgets in Ripplet apps. `install(app)` initialises it with Ripplet's theme colours (`sync_theme`), registers its icons and wraps windows in its `Root`; `input`, `slider`, `select`, `switch` and `checkbox` bind its widgets to signals both ways. Example: `cargo run -p ripplet-gpui-component --example gallery`.
 - `App::on_start`, `App::wrap_windows` and `App::extra_assets`: hooks for libraries that need initialising, their own window root, or their own assets.
