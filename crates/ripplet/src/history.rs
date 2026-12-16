@@ -21,14 +21,22 @@
 //! ```
 //!
 //! For a stream of edits that should be one step, such as dragging a
-//! slider, use [`UndoHistory::transact_merging`] with the same key.
+//! slider, use [`UndoHistory::transact_merging`] with the same key and label.
 //! [`Command::undoable`](crate::Command::undoable) wraps a command's runs.
 //! For state you can't snapshot cheaply, record your own inverse operations
-//! with [`UndoHistory::push`].
+//! with [`UndoHistory::push`] or [`UndoHistory::push_step`].
 //!
-//! Tracked values are cloned on each transaction: keep big documents in
-//! `Rc`/`Arc`-shared structures so clones are cheap.
+//! Tracked values are cloned once when a step starts, before its first
+//! change: keep big documents in `Rc`/`Arc`-shared structures so that
+//! snapshot is cheap. Consecutive changes merging into the same step keep
+//! only that first before snapshot; the after snapshot is taken lazily when
+//! the step is sealed (by [`UndoHistory::seal`], a transaction that doesn't
+//! merge, undo/redo, or reading the history). Between merged changes no
+//! extra clone of the current value is held, so `Rc::make_mut` edits mutate
+//! in place after the first change instead of deep-copying the document on
+//! every change.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::SharedString;
@@ -38,18 +46,29 @@ use crate::command::{self, Command};
 
 type Op = Rc<dyn Fn()>;
 
-struct Step {
-    label: SharedString,
-    merge: Option<SharedString>,
-    undo: Op,
-    redo: Op,
+fn combine(ops: Vec<Op>) -> Op {
+    let ops = Rc::new(ops);
+    Rc::new(move || ops.iter().for_each(|op| op()))
 }
 
 trait Tracked {
     fn id(&self) -> u64;
-    /// Captures the current value; the returned closure reports the change
-    /// since then, as (restore before, restore after), if any.
-    fn snapshot(&self) -> Box<dyn FnOnce() -> Option<(Op, Op)>>;
+    /// Captures the current value for a change that may follow, or `None` if
+    /// the signal is gone. Comparing against the captured value and building
+    /// restore operations later clone nothing until the step is sealed.
+    fn snapshot(&self) -> Option<Box<dyn Snapshot>>;
+}
+
+trait Snapshot {
+    fn id(&self) -> u64;
+    /// Whether the signal is still alive and now differs from the captured
+    /// value, without cloning it.
+    fn changed(&self) -> bool;
+    /// Captures the current value as a redo operation, or `None` if the
+    /// signal was disposed.
+    fn redo_op(&self) -> Option<Op>;
+    /// Builds the undo operation restoring the captured value.
+    fn into_undo(self: Box<Self>) -> Op;
 }
 
 struct TrackedSignal<T: 'static> {
@@ -62,20 +81,141 @@ impl<T: Clone + PartialEq + 'static> Tracked for TrackedSignal<T> {
         self.id
     }
 
-    fn snapshot(&self) -> Box<dyn FnOnce() -> Option<(Op, Op)>> {
-        let s = self.signal;
-        let before = s.is_alive().then(|| s.get_untracked());
-        Box::new(move || {
-            let before = before?;
-            if !s.is_alive() {
-                return None;
+    fn snapshot(&self) -> Option<Box<dyn Snapshot>> {
+        let signal = self.signal;
+        if !signal.is_alive() {
+            return None;
+        }
+        let before = signal.get_untracked();
+        Some(Box::new(SignalSnapshot { id: self.id, signal, before }))
+    }
+}
+
+struct SignalSnapshot<T: 'static> {
+    id: u64,
+    signal: Signal<T>,
+    before: T,
+}
+
+impl<T: Clone + PartialEq + 'static> Snapshot for SignalSnapshot<T> {
+    fn id(&self) -> u64 {
+        self.id
+    }
+
+    fn changed(&self) -> bool {
+        self.signal.is_alive() && self.signal.with_untracked(|after| after != &self.before)
+    }
+
+    fn redo_op(&self) -> Option<Op> {
+        if !self.signal.is_alive() {
+            return None;
+        }
+        let signal = self.signal;
+        let after = signal.get_untracked();
+        Some(Rc::new(move || signal.set(after.clone())))
+    }
+
+    fn into_undo(self: Box<Self>) -> Op {
+        let SignalSnapshot { id: _, signal, before } = *self;
+        Rc::new(move || signal.set(before.clone()))
+    }
+}
+
+struct OpenStep {
+    entries: Vec<Box<dyn Snapshot>>,
+    /// The redo (after) operation once the current value has been captured
+    /// for inspection or sealing. Cleared before a merged change runs so the
+    /// signal keeps sole ownership while the app mutates its value.
+    after: Option<Op>,
+}
+
+impl OpenStep {
+    fn ensure_after(&mut self) {
+        if self.after.is_none() {
+            self.after = Some(combine(self.entries.iter().filter_map(|entry| entry.redo_op()).collect()));
+        }
+    }
+
+    fn into_ops(mut self) -> (Op, Op) {
+        let redo = self
+            .after
+            .take()
+            .unwrap_or_else(|| combine(self.entries.iter().filter_map(|entry| entry.redo_op()).collect()));
+        let undo = combine(self.entries.into_iter().map(|entry| entry.into_undo()).collect());
+        (undo, redo)
+    }
+}
+
+enum StepState {
+    Open(OpenStep),
+    Sealed { undo: Op, redo: Op },
+}
+
+struct Step {
+    label: SharedString,
+    merge: RefCell<Option<SharedString>>,
+    state: RefCell<StepState>,
+}
+
+impl Step {
+    fn sealed(label: SharedString, merge: Option<SharedString>, undo: Op, redo: Op) -> Self {
+        Step { label, merge: RefCell::new(merge), state: RefCell::new(StepState::Sealed { undo, redo }) }
+    }
+
+    fn open(label: SharedString, merge: Option<SharedString>, entries: Vec<Box<dyn Snapshot>>) -> Self {
+        Step {
+            label,
+            merge: RefCell::new(merge),
+            state: RefCell::new(StepState::Open(OpenStep { entries, after: None })),
+        }
+    }
+
+    fn matches_merge(&self, key: &SharedString, label: &SharedString) -> bool {
+        self.label == *label
+            && self.merge.borrow().as_ref() == Some(key)
+            && matches!(*self.state.borrow(), StepState::Open(_))
+    }
+
+    fn snapshot_ids(&self) -> Vec<u64> {
+        match &*self.state.borrow() {
+            StepState::Open(open) => open.entries.iter().map(|entry| entry.id()).collect(),
+            StepState::Sealed { .. } => Vec::new(),
+        }
+    }
+
+    fn clear_after(&self) {
+        if let StepState::Open(open) = &mut *self.state.borrow_mut() {
+            open.after = None;
+        }
+    }
+
+    fn ensure_after(&self) {
+        if let StepState::Open(open) = &mut *self.state.borrow_mut() {
+            open.ensure_after();
+        }
+    }
+
+    fn add_snapshot(&self, snapshot: Box<dyn Snapshot>) {
+        if let StepState::Open(open) = &mut *self.state.borrow_mut() {
+            open.after = None;
+            if !open.entries.iter().any(|entry| entry.id() == snapshot.id()) {
+                open.entries.push(snapshot);
             }
-            let after = s.get_untracked();
-            (before != after).then(|| {
-                let restore = |v: T| -> Op { Rc::new(move || s.set(v.clone())) };
-                (restore(before), restore(after))
-            })
-        })
+        }
+    }
+
+    /// Captures the after snapshot (if not captured yet) and ends merging.
+    fn close(&self) {
+        self.ensure_after();
+        *self.merge.borrow_mut() = None;
+    }
+
+    fn into_ops(self) -> (Op, Op) {
+        let Step { label: _, merge: _, state } = self;
+        match state.into_inner() {
+            StepState::Open(open) => open.into_ops(),
+            StepState::Sealed { undo, redo } => (undo, redo),
+        }
     }
 }
 
@@ -144,13 +284,21 @@ impl UndoHistory {
     /// Runs `change` and records what it did to the tracked signals as one
     /// undo step. Nested transactions fold into the outermost one; a change
     /// that leaves everything as it was records nothing.
+    ///
+    /// Tracked values are snapshotted before `change`; the step's after
+    /// snapshot is taken when the step is sealed or read (see the
+    /// [module docs](self)).
     pub fn transact<R>(&self, label: impl Into<SharedString>, change: impl FnOnce() -> R) -> R {
         self.record(label.into(), None, change)
     }
 
     /// Like [`transact`](Self::transact), but merges into the previous step
-    /// when that step has the same `key`: a slider drag, typing into a
-    /// field, nudging with arrow keys. Undo then reverts the whole run.
+    /// when that step has the same `key` and `label`: a slider drag, typing
+    /// into a field, nudging with arrow keys. Undo then reverts the whole run.
+    ///
+    /// Only the first change of a run snapshots a tracked value; further
+    /// changes reuse that snapshot and don't clone the current value. The
+    /// after snapshot is taken lazily when the step is sealed or read.
     pub fn transact_merging<R>(
         &self,
         key: impl Into<SharedString>,
@@ -162,28 +310,64 @@ impl UndoHistory {
 
     fn record<R>(&self, label: SharedString, merge: Option<SharedString>, change: impl FnOnce() -> R) -> R {
         let state = self.state;
-        let (outer, tracked) = untrack(|| {
-            let mut out = (false, Vec::new());
+        let mut tracked = Vec::new();
+        let mut existing = Vec::new();
+        let mut outer = false;
+        let mut merging = false;
+        untrack(|| {
             state.update(|s| {
-                out.0 = s.depth == 0 && !s.replaying;
-                s.depth += 1;
-                if out.0 {
-                    out.1 = s.tracked.clone();
+                if s.depth > 0 || s.replaying {
+                    s.depth += 1;
+                    return;
                 }
+                outer = true;
+                s.depth += 1;
+                if let (Some(key), Some(top)) = (merge.as_ref(), s.undo.last())
+                    && top.matches_merge(key, &label)
+                {
+                    top.clear_after();
+                    existing = top.snapshot_ids();
+                    merging = true;
+                    tracked = s.tracked.clone();
+                    return;
+                }
+                if let Some(top) = s.undo.last() {
+                    top.close();
+                }
+                tracked = s.tracked.clone();
             });
-            out
         });
-        let snapshots: Vec<_> = tracked.iter().map(|t| t.snapshot()).collect();
+        let snapshots: Vec<Box<dyn Snapshot>> = if outer {
+            tracked
+                .iter()
+                .filter(|tracked| !merging || !existing.contains(&tracked.id()))
+                .filter_map(|tracked| tracked.snapshot())
+                .collect()
+        } else {
+            Vec::new()
+        };
         let result = batch(change);
         untrack(|| state.update(|s| s.depth -= 1));
-        if outer {
-            let changes: Vec<(Op, Op)> = snapshots.into_iter().filter_map(|finish| finish()).collect();
-            if !changes.is_empty() {
-                let changes = Rc::new(changes);
-                let (u, r) = (changes.clone(), changes);
-                let undo: Op = Rc::new(move || u.iter().for_each(|(before, _)| before()));
-                let redo: Op = Rc::new(move || r.iter().for_each(|(_, after)| after()));
-                self.add(Step { label, merge, undo, redo });
+        if !outer {
+            return result;
+        }
+        if merging {
+            let changed: Vec<_> = snapshots.into_iter().filter(|snapshot| snapshot.changed()).collect();
+            if !changed.is_empty() {
+                untrack(|| {
+                    state.with_untracked(|s| {
+                        if let Some(top) = s.undo.last() {
+                            for snapshot in changed {
+                                top.add_snapshot(snapshot);
+                            }
+                        }
+                    });
+                });
+            }
+        } else {
+            let changed: Vec<_> = snapshots.into_iter().filter(|snapshot| snapshot.changed()).collect();
+            if !changed.is_empty() {
+                self.add(Step::open(label, merge, changed));
             }
         }
         result
@@ -191,50 +375,51 @@ impl UndoHistory {
 
     /// Records a step whose undo and redo you supply, for changes outside
     /// tracked signals. `redo` is not run now: make the change yourself.
+    /// No tracked values are snapshotted.
     pub fn push(&self, label: impl Into<SharedString>, undo: impl Fn() + 'static, redo: impl Fn() + 'static) {
-        if untrack(|| self.state.with(|s| s.replaying)) {
+        if untrack(|| self.state.with_untracked(|s| s.replaying)) {
             return;
         }
-        self.add(Step { label: label.into(), merge: None, undo: Rc::new(undo), redo: Rc::new(redo) });
+        self.add(Step::sealed(label.into(), None, Rc::new(undo), Rc::new(redo)));
+    }
+
+    /// Records a custom step like [`push`](Self::push). `undo` reverts the
+    /// change and `redo` re-applies it; neither is run now.
+    pub fn push_step(
+        &self,
+        label: impl Into<SharedString>,
+        undo: impl Fn() + 'static,
+        redo: impl Fn() + 'static,
+    ) {
+        self.push(label, undo, redo);
     }
 
     fn add(&self, step: Step) {
         let limit = untrack(|| self.limit.get());
         untrack(|| {
             self.state.update(|s| {
-                s.redo.clear();
-                let mergeable =
-                    step.merge.is_some() && s.undo.last().is_some_and(|top| top.merge == step.merge);
-                if mergeable {
-                    let top = s.undo.pop().expect("checked");
-                    let (top_undo, new_undo) = (top.undo, step.undo);
-                    let (top_redo, new_redo) = (top.redo, step.redo);
-                    s.undo.push(Step {
-                        label: step.label,
-                        merge: step.merge,
-                        // Undo the newer change first, then the older one.
-                        undo: Rc::new(move || {
-                            new_undo();
-                            top_undo();
-                        }),
-                        redo: Rc::new(move || {
-                            top_redo();
-                            new_redo();
-                        }),
-                    });
-                } else {
-                    s.undo.push(step);
+                if let Some(top) = s.undo.last() {
+                    top.close();
                 }
+                s.redo.clear();
+                s.undo.push(step);
                 let excess = s.undo.len().saturating_sub(limit);
                 s.undo.drain(..excess);
             })
         });
     }
 
-    /// Ends merging: the next [`transact_merging`](Self::transact_merging)
-    /// starts a new step even with the same key (call it when a drag ends).
+    /// Ends merging and captures the step's after snapshot: the next
+    /// [`transact_merging`](Self::transact_merging) starts a new step even with
+    /// the same key and label (call it when a drag ends).
     pub fn seal(&self) {
-        untrack(|| self.state.update(|s| s.undo.last_mut().into_iter().for_each(|top| top.merge = None)));
+        untrack(|| {
+            self.state.with_untracked(|s| {
+                if let Some(top) = s.undo.last() {
+                    top.close();
+                }
+            });
+        });
     }
 
     /// Reverts the last step. Returns false if there was none.
@@ -252,14 +437,19 @@ impl UndoHistory {
         let step = untrack(|| {
             let mut step = None;
             state.update(|s| {
+                if undo && let Some(top) = s.undo.last() {
+                    top.ensure_after();
+                }
                 step = if undo { s.undo.pop() } else { s.redo.pop() };
                 s.replaying = step.is_some();
             });
             step
         });
-        let Some(mut step) = step else { return false };
-        batch(|| if undo { (step.undo)() } else { (step.redo)() });
-        step.merge = None;
+        let Some(step) = step else { return false };
+        let label = step.label.clone();
+        let (undo_op, redo_op) = step.into_ops();
+        batch(|| if undo { (undo_op)() } else { (redo_op)() });
+        let step = Step::sealed(label, None, undo_op, redo_op);
         untrack(|| {
             state.update(|s| {
                 s.replaying = false;
@@ -279,28 +469,43 @@ impl UndoHistory {
         });
     }
 
+    fn finalize_top(&self) {
+        untrack(|| {
+            self.state.with_untracked(|s| {
+                if let Some(top) = s.undo.last() {
+                    top.ensure_after();
+                }
+            });
+        });
+    }
+
     /// Whether there is a step to undo. Reactive.
     pub fn can_undo(&self) -> bool {
+        self.finalize_top();
         self.state.with(|s| !s.undo.is_empty())
     }
 
     /// Whether there is a step to redo. Reactive.
     pub fn can_redo(&self) -> bool {
+        self.finalize_top();
         self.state.with(|s| !s.redo.is_empty())
     }
 
     /// The label of the step [`undo`](Self::undo) would revert. Reactive.
     pub fn undo_label(&self) -> Option<SharedString> {
+        self.finalize_top();
         self.state.with(|s| s.undo.last().map(|step| step.label.clone()))
     }
 
     /// The label of the step [`redo`](Self::redo) would re-apply. Reactive.
     pub fn redo_label(&self) -> Option<SharedString> {
+        self.finalize_top();
         self.state.with(|s| s.redo.last().map(|step| step.label.clone()))
     }
 
     /// Labels of the undoable steps, oldest first. Reactive; for a history panel.
     pub fn steps(&self) -> Vec<SharedString> {
+        self.finalize_top();
         self.state.with(|s| s.undo.iter().map(|step| step.label.clone()).collect())
     }
 

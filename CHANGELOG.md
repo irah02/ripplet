@@ -9,6 +9,7 @@ the book's *Stability and versioning* chapter.
 
 ### Changed
 
+- `UndoHistory`: merged `transact_merging` steps no longer clone tracked values between changes. The first before snapshot is kept and the after snapshot is taken lazily when the step is sealed, replaced, undone/redone or inspected, so `Rc::make_mut` edits during a drag mutate in place after the first change instead of deep-copying the value on every move. Custom `push`/`push_step` steps take no snapshots.
 - The example apps moved out of this repository, history kept: Prism to [irah02/prism](https://github.com/irah02/prism), Notes and Files to [irah02/ripplet-examples](https://github.com/irah02/ripplet-examples) (`apps/`). Quire, a PDF reader built on the new list and image APIs, lives at [irah02/quire](https://github.com/irah02/quire).
 
 ### Fixed
