@@ -164,5 +164,10 @@ pub fn spawn_background<R: Send + 'static>(
 
 /// Resolves after `duration` (timers run on GPUI's executor).
 pub fn sleep(duration: std::time::Duration) -> gpui::Task<()> {
-    with(|s| s.background.timer(duration))
+    // GPUI 0.3's `timer` returns a `Task`, later versions a `Timer` future:
+    // spawning it as a task works with both.
+    with(|s| {
+        let timer = s.background.timer(duration);
+        s.background.spawn(timer)
+    })
 }

@@ -8,6 +8,8 @@ the book's *Stability and versioning* chapter.
 ## [Unreleased]
 
 ### Fixed
+
+- `sleep` compiles against upcoming GPUI, whose `timer` returns a `Timer` future rather than a `Task`; its signature is unchanged.
 - Text inputs: a reversed range from the platform IME no longer panics, and IME composition can't put line breaks into a single-line field. Covered by new fuzz tests (random edits, moves, IME calls and undo/redo over emoji, combining marks, CJK and RTL text).
 
 ### Added
