@@ -22,4 +22,4 @@ Ripplet is a UI framework, so the most relevant issues are in code that
 handles untrusted input: image decoding, persisted state, deep links and
 routing, clipboard contents, and the automation server (`ripplet::automation`),
 which apps should only expose to trusted local clients. Vulnerabilities in
-GPUI itself should go to the [Zed project](https://github.com/zed-industries/zed/security).
+GPUI itself should go to the [GPUI project](https://github.com/zed-industries/gpui/security).
