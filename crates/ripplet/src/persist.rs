@@ -111,6 +111,44 @@ where
     value
 }
 
+/// Like [`persisted`], for a type that isn't stored as itself: `save`
+/// converts the value to a serializable form, and `load` converts it back
+/// (`None` when the stored form no longer means anything, say an option that
+/// was removed, which falls back to `default`).
+///
+/// Use it for types with borrowed data, types from other crates, or to store
+/// a stable name instead of a value whose shape might change:
+///
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn main() {
+/// // Which panel is open, stored by name.
+/// let panel: Signal<Option<&'static str>> = persisted_with(
+///     "panel",
+///     Some("thumbnails"),
+///     |p| p.map(str::to_string),
+///     |name: Option<String>| match name.as_deref() {
+///         None => Some(None),
+///         Some(n) => ["thumbnails", "outline"].into_iter().find(|p| *p == n).map(Some),
+///     },
+/// );
+/// # }
+/// ```
+pub fn persisted_with<T, S>(
+    key: &str,
+    default: T,
+    save: impl Fn(&T) -> S + 'static,
+    load_from: impl FnOnce(S) -> Option<T>,
+) -> Signal<T>
+where
+    T: 'static,
+    S: Serialize + DeserializeOwned,
+{
+    let value = signal(load::<S>(key).and_then(load_from).unwrap_or(default));
+    save_on_change(key, move || value.with(|v| serde_json::to_value(save(v))));
+    value
+}
+
 /// A [`SignalMap`] initialised from storage and saved on every change, like
 /// [`persisted`]. Stored as a list of `[key, value]` pairs, so keys needn't
 /// be strings. Reading a key still tracks that key only; saving reads them
@@ -229,6 +267,41 @@ mod tests {
         set_location(&file); // simulate a restart
         let (_root, again) = Root::new(|| persisted("todos", Vec::<String>::new()));
         assert_eq!(again.get(), vec!["a", "b"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn converted_values_round_trip_and_unknown_ones_fall_back() {
+        let dir = std::env::temp_dir().join(format!("ripplet-persist-with-{}", std::process::id()));
+        let file = dir.join("state.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        set_location(&file);
+        const PANELS: [&str; 2] = ["thumbnails", "outline"];
+        let open = || {
+            persisted_with(
+                "panel",
+                "thumbnails",
+                |p: &&'static str| p.to_string(),
+                |name: String| PANELS.into_iter().find(|p| *p == name),
+            )
+        };
+
+        let (root, panel) = Root::new(open);
+        assert_eq!(panel.get(), "thumbnails");
+        panel.set("outline");
+        drop(root);
+        assert!(std::fs::read_to_string(&file).unwrap().contains("\"outline\""));
+
+        set_location(&file); // restart: the stored name comes back as the value
+        let (root, panel) = Root::new(open);
+        assert_eq!(panel.get(), "outline");
+        drop(root);
+
+        // A name that no longer means anything falls back to the default.
+        std::fs::write(&file, r#"{"panel": "layers"}"#).unwrap();
+        set_location(&file);
+        let (_root, panel) = Root::new(open);
+        assert_eq!(panel.get(), "thumbnails");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

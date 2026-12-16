@@ -98,7 +98,7 @@ pub use menu::{ContextMenu, MenuItem, context_menu, menu, popover, tooltip};
 pub use notify::{Notification, dismiss_notification, notify};
 pub use palette::command_palette;
 #[cfg(feature = "persist")]
-pub use persist::{persisted, persisted_map};
+pub use persist::{persisted, persisted_map, persisted_with};
 pub use pointer::{DragEvent, DragPhase, drag_area};
 pub use resource::{AsyncState, Resource, resource};
 /// `#[derive(Store)]`: a field-level store (see [`FieldStore`]).
@@ -155,7 +155,7 @@ pub mod prelude {
     pub use crate::{SelectableText, selectable_text};
     pub use crate::{modal, shortcut, shortcut_when, split, toast};
     #[cfg(feature = "persist")]
-    pub use crate::{persisted, persisted_map};
+    pub use crate::{persisted, persisted_map, persisted_with};
     pub use gpui::prelude::*;
     pub use gpui::{
         AnyElement, Div, ElementId, Hsla, SharedString, StyleRefinement, Window, div, hsla, px, rems,
