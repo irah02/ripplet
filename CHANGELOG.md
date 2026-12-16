@@ -7,6 +7,11 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-17
+
+### Fixed
+- macOS: text renders. Ripplet now enables `gpui_platform`'s `font-kit` feature; without it, GPUI's macOS backend uses a no-op text system, so apps drew every widget but no text.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added
