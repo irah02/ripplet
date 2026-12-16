@@ -13,6 +13,7 @@ the book's *Stability and versioning* chapter.
 - Text inputs: a reversed range from the platform IME no longer panics, and IME composition can't put line breaks into a single-line field. Covered by new fuzz tests (random edits, moves, IME calls and undo/redo over emoji, combining marks, CJK and RTL text).
 
 ### Added
+- `paint::AsyncImages`: a GPU image cache for pixels that arrive later (document pages, map tiles, decoded photos). Views `want` what they show and paint it, or `get_or_nearest` stand-in while it loads; `finish` reports what's missing and frees unused images beyond a memory budget. `paint::snap_to_pixels`, `device_size` and `paint_pixel_exact` keep images on the device pixel grid so they aren't resampled.
 - `persisted_with(key, default, save, load)`: a persisted signal for a type stored in another form, such as an enum or `&'static str` stored by name; a stored value `load` rejects falls back to the default.
 - `variable_list(rows, &handle, render_row)` with `ListHandle`: a virtualized list whose rows each have their own height, measured as they're drawn (chat messages, thumbnails of mixed page sizes). `ListHandle::scroll_to_reveal` and `remeasure`.
 - New crate `ripplet-gpui-component`: use gpui-component (GPUI Kit) widgets in Ripplet apps. `install(app)` initialises it with Ripplet's theme colours (`sync_theme`), registers its icons and wraps windows in its `Root`; `input`, `slider`, `select`, `switch` and `checkbox` bind its widgets to signals both ways. Example: `cargo run -p ripplet-gpui-component --example gallery`.
