@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ripplet-reactive", "crates/ripplet-macros", "crates/ripplet", "apps/*"]
+members = ["crates/ripplet-reactive", "crates/ripplet-macros", "crates/ripplet", "crates/ripplet-gpui-component", "apps/*"]
 # Copied out by `cargo generate`, not built here.
 exclude = ["templates"]
 

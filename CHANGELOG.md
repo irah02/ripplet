@@ -8,6 +8,8 @@ the book's *Stability and versioning* chapter.
 ## [Unreleased]
 
 ### Added
+- New crate `ripplet-gpui-component`: use gpui-component (GPUI Kit) widgets in Ripplet apps. `install(app)` initialises it with Ripplet's theme colours (`sync_theme`), registers its icons and wraps windows in its `Root`; `input`, `slider`, `select`, `switch` and `checkbox` bind its widgets to signals both ways. Example: `cargo run -p ripplet-gpui-component --example gallery`.
+- `App::on_start`, `App::wrap_windows` and `App::extra_assets`: hooks for libraries that need initialising, their own window root, or their own assets.
 - Devtools Graph tab: the live reactive graph as a tree by owner (scopes, signals, memos, effects, renders), each labelled with its type and where it was created, recently changed nodes marked; select one for its write/run count and its edges (what it reads, what reads it), and click an edge to follow it. `RIPPLET_DEVTOOLS=graph` opens on it.
 - `reactive::graph()`: a snapshot of every live node (`GraphNode`: kind, owner, sources, subscribers, creation location, value type, change count). Signals, memos, effects, watches and roots record where they were created (`#[track_caller]`); `reactive::set_debug_location` lets frameworks label scopes they create for user code.
 

@@ -1,0 +1,20 @@
+[package]
+name = "ripplet-gpui-component"
+description = "Use gpui-component widgets from Ripplet, bound to signals"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+ripplet = { path = "../ripplet", version = "1.1.0" }
+gpui = { workspace = true }
+gpui-component = "1.0.0"
+gpui-kit-assets = "1.0.0"
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+ripplet = { path = "../ripplet", features = ["test-support"] }

@@ -28,7 +28,20 @@ pub struct App {
     // AssertUnwindSafe: the builder is plain configuration; keeps `App`
     // UnwindSafe as it was in 1.0.
     assets: Option<std::panic::AssertUnwindSafe<Box<dyn gpui::AssetSource>>>,
+    hooks: std::panic::AssertUnwindSafe<Hooks>,
 }
+
+/// What extensions (such as component-library adapters) add to an app.
+#[derive(Default)]
+struct Hooks {
+    on_start: Vec<OnStart>,
+    wrap_windows: Option<WrapWindow>,
+    extra_assets: Vec<Box<dyn gpui::AssetSource>>,
+}
+
+type OnStart = Box<dyn FnOnce(&Theme, &mut gpui::App) + Send + Sync>;
+type WrapWindow =
+    std::sync::Arc<dyn Fn(gpui::AnyView, &mut gpui::Window, &mut gpui::App) -> gpui::AnyView + Send + Sync>;
 
 impl App {
     pub fn new(title: impl Into<SharedString>) -> Self {
@@ -44,6 +57,7 @@ impl App {
             devtools: std::env::var_os("RIPPLET_DEVTOOLS").is_some_and(|v| v != "0"),
             automation: false,
             assets: None,
+            hooks: Default::default(),
         }
     }
 
@@ -67,6 +81,33 @@ impl App {
     /// Ripplet's [icons](crate::icons) are always available as well.
     pub fn assets(mut self, source: impl gpui::AssetSource) -> Self {
         self.assets = Some(std::panic::AssertUnwindSafe(Box::new(source)));
+        self
+    }
+
+    /// Runs `f` once GPUI has started, after Ripplet's own setup and before
+    /// the first window opens, with the app's theme. For libraries that need
+    /// initialising, such as `gpui_component::init`. Calls run in order.
+    pub fn on_start(mut self, f: impl FnOnce(&Theme, &mut gpui::App) + Send + Sync + 'static) -> Self {
+        self.hooks.on_start.push(Box::new(f));
+        self
+    }
+
+    /// Wraps every window's root view (Ripplet's, holding the app) in the
+    /// view `wrap` returns: for component libraries whose windows need their
+    /// own root, such as gpui-component's `Root`. A later call replaces an
+    /// earlier one.
+    pub fn wrap_windows(
+        mut self,
+        wrap: impl Fn(gpui::AnyView, &mut gpui::Window, &mut gpui::App) -> gpui::AnyView + Send + Sync + 'static,
+    ) -> Self {
+        self.hooks.wrap_windows = Some(std::sync::Arc::new(wrap));
+        self
+    }
+
+    /// Another asset source, searched after the app's own [`assets`](Self::assets)
+    /// (and after earlier extra sources): for a library's icons.
+    pub fn extra_assets(mut self, source: impl gpui::AssetSource) -> Self {
+        self.hooks.extra_assets.push(Box::new(source));
         self
     }
 
@@ -126,7 +167,11 @@ impl App {
             devtools,
             automation,
             assets,
+            hooks: std::panic::AssertUnwindSafe(hooks),
         } = self;
+        let Hooks { on_start, wrap_windows, extra_assets } = hooks;
+        let sources: Vec<Box<dyn gpui::AssetSource>> =
+            assets.map(|a| a.0).into_iter().chain(extra_assets).collect();
         let automation = match automation {
             true => match crate::automation::Options::from_args(std::env::args().skip(1)) {
                 Ok(options) => Some(options),
@@ -143,7 +188,7 @@ impl App {
         set_app_name(app_id.as_deref().unwrap_or(&title));
         #[cfg(feature = "persist")]
         crate::persist::set_default_location(app_id.as_deref().unwrap_or(&title));
-        gpui_platform::application().with_assets(crate::icons::Assets(assets.map(|a| a.0))).run(
+        gpui_platform::application().with_assets(crate::icons::Assets(sources)).run(
             move |cx: &mut gpui::App| {
                 // Names the app in notifications (and Windows' taskbar grouping).
                 cx.set_app_identity(app_id.as_deref().unwrap_or(&title), &title);
@@ -169,9 +214,13 @@ impl App {
                     })
                     .detach();
                 }
+                for f in on_start {
+                    f(&theme, cx);
+                }
                 let font_family = font_family.or_else(|| default_font_family(cx));
-                WINDOW_DEFAULTS
-                    .with(|d| *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id }));
+                WINDOW_DEFAULTS.with(|d| {
+                    *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id, wrap: wrap_windows })
+                });
                 open_window(cx, NewWindow::new(title).size(width, height), root);
                 cx.activate(true);
                 if let Some(options) = automation {
@@ -188,6 +237,7 @@ struct WindowDefaults {
     theme: Theme,
     font_family: Option<SharedString>,
     app_id: Option<String>,
+    wrap: Option<WrapWindow>,
 }
 
 thread_local! {
@@ -245,10 +295,12 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
         theme: Theme::dark(),
         font_family: None,
         app_id: None,
+        wrap: None,
     });
     let NewWindow { title, width, height, min_size, theme } = new;
     let theme = theme.unwrap_or(defaults.theme);
     let font_family = defaults.font_family;
+    let wrap = defaults.wrap;
     let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -266,9 +318,22 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
         let shell = cx.new(|cx| Shell::new(root, font_family, window, cx));
         // Keep the theme scope alive as long as the window's root view.
         shell.update(cx, |shell, cx| shell.root.update(cx, |root, _| root.retain(theme_root)));
-        shell
+        let view: gpui::AnyView = match &wrap {
+            Some(wrap) => wrap(shell.into(), window, cx),
+            None => shell.into(),
+        };
+        cx.new(|_| Frame(view))
     })
     .detach_and_log_err(cx);
+}
+
+/// A window's root view: the shell, or what an extension wrapped it in.
+struct Frame(gpui::AnyView);
+
+impl Render for Frame {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        self.0.clone()
+    }
 }
 
 /// The window's root view: the app plus the overlay layer (toasts) above it.

@@ -560,17 +560,25 @@ fn file(name: &str) -> Option<&'static [u8]> {
 
 /// Serves Ripplet's assets (the icons), then falls back to the app's own
 /// asset source, if it set one with [`App::assets`](crate::App::assets).
-pub(crate) struct Assets(pub Option<Box<dyn AssetSource>>);
+/// Ripplet's icons, then each further source in order (the app's own
+/// assets first). A source that fails or has nothing for a path passes it
+/// on; the last failure is reported if none had it.
+pub(crate) struct Assets(pub Vec<Box<dyn AssetSource>>);
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         if let Some(name) = path.strip_prefix(PREFIX).and_then(|p| p.strip_suffix(".svg")) {
             return Ok(file(name).map(Cow::Borrowed));
         }
-        match &self.0 {
-            Some(app) => app.load(path),
-            None => Ok(None),
+        let mut failure = None;
+        for source in &self.0 {
+            match source.load(path) {
+                Ok(Some(bytes)) => return Ok(Some(bytes)),
+                Ok(None) => {}
+                Err(e) => failure = Some(e),
+            }
         }
+        failure.map_or(Ok(None), Err)
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
@@ -578,8 +586,10 @@ impl AssetSource for Assets {
         if PREFIX.starts_with(path) || path.starts_with(PREFIX) {
             out.extend(Icon::ALL.iter().map(|i| i.path()));
         }
-        if let Some(app) = &self.0 {
-            out.extend(app.list(path)?);
+        for source in &self.0 {
+            if let Ok(found) = source.list(path) {
+                out.extend(found);
+            }
         }
         Ok(out)
     }
@@ -591,7 +601,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_embedded_and_served() {
-        let assets = Assets(None);
+        let assets = Assets(Vec::new());
         for icon in Icon::ALL {
             let bytes = assets.load(&icon.path()).unwrap().unwrap_or_else(|| panic!("{icon:?} missing"));
             assert!(bytes.starts_with(b"<svg"), "{icon:?}");
