@@ -686,7 +686,7 @@ mod tests {
     use doc::Doc;
     use ripplet::automation::handle_mcp;
     use ripplet::gpui;
-    use ripplet::testing::{click, drag, mount_app, press};
+    use ripplet::testing::{click, drag, mount_app, press, settle};
     use ripplet_prism::engine::Blend;
     use std::rc::Rc;
 
@@ -705,6 +705,22 @@ mod tests {
         let doc = ws.new_document(None, (w, h), false);
         let cx = mount_app(cx, move || app(ws));
         (ws, doc, cx)
+    }
+
+    #[gpui::test]
+    fn closing_a_document_frees_its_state(cx: &mut gpui::TestAppContext) {
+        let (ws, _, cx) = setup(cx, 200, 100);
+        let second = ws.new_document(None, (64, 64), false);
+        settle(cx);
+        let zoom = panels::zoom_percent(second);
+        assert!(zoom.is_alive() && second.zoom.is_alive());
+        ws.close(second.id);
+        settle(cx);
+        assert!(!zoom.is_alive(), "the status bar's zoom signal went with the document");
+        assert!(!second.zoom.is_alive(), "the document's own state was freed");
+        // A new document can't reuse a stale cache entry.
+        let third = ws.new_document(None, (64, 64), false);
+        assert!(panels::zoom_percent(third).is_alive());
     }
 
     #[gpui::test]

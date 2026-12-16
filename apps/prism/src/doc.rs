@@ -243,6 +243,18 @@ impl PartialEq for Doc {
 }
 
 impl Doc {
+    /// Runs `f` in this document's reactive scope: what it creates is
+    /// freed when the document closes. Runs in the current scope if the
+    /// document has none (in tests that build a `Doc` directly).
+    pub fn in_scope<R>(&self, f: impl FnOnce() -> R) -> R {
+        let id = self.id;
+        let root = ROOTS.with(|r| r.borrow().get(&id).map(|root| root.id()));
+        match root {
+            Some(root) => ripplet::reactive::with_owner(Some(root), f),
+            None => f(),
+        }
+    }
+
     fn create(id: u64, name: String, layers: Vec<Layer>, size: (u32, u32)) -> Doc {
         let history = UndoHistory::new().with_limit(80);
         let first_active = layers.last().map_or(0, |l| l.id);

@@ -224,69 +224,76 @@ pub fn navigator(doc: Doc) -> impl IntoElement {
         )
 }
 
+type PerDoc = std::cell::RefCell<std::collections::HashMap<u64, Signal<f32>>>;
+
+/// One signal per document, made by `make` in the document's scope: closing
+/// the document frees it and drops the cache entry.
+fn per_doc(
+    cache: &'static std::thread::LocalKey<PerDoc>,
+    doc: Doc,
+    make: impl FnOnce() -> Signal<f32>,
+) -> Signal<f32> {
+    if let Some(s) = cache.with(|c| c.borrow().get(&doc.id).copied()) {
+        return s;
+    }
+    let id = doc.id;
+    let s = doc.in_scope(|| {
+        on_cleanup(move || {
+            let _ = cache.try_with(|c| c.borrow_mut().remove(&id));
+        });
+        make()
+    });
+    cache.with(|c| c.borrow_mut().insert(id, s));
+    s
+}
+
 /// The zoom in percent, for the status bar's field, synced both ways.
 pub fn zoom_percent(doc: Doc) -> Signal<f32> {
-    thread_local! {
-        static PERCENT: std::cell::RefCell<std::collections::HashMap<u64, Signal<f32>>> = Default::default();
-    }
-    PERCENT.with(|z| {
-        *z.borrow_mut().entry(doc.id).or_insert_with(|| {
-            let (root, s) = ripplet::reactive::Root::new(|| {
-                let s = signal((doc.zoom.get_untracked() * 100.).round());
-                effect(move || {
-                    let target = s.get().clamp(1., 3200.) / 100.;
-                    untrack(|| {
-                        if (doc.zoom.get() - target).abs() > 0.004 {
-                            doc.zoom_center(target / doc.zoom.get());
-                        }
-                    });
-                });
-                effect(move || {
-                    let z = (doc.zoom.get() * 100.).round();
-                    untrack(|| {
-                        if (s.get() - z).abs() >= 1. {
-                            s.set(z);
-                        }
-                    });
-                });
-                s
+    thread_local! { static PERCENT: PerDoc = Default::default(); }
+    per_doc(&PERCENT, doc, move || {
+        let s = signal((doc.zoom.get_untracked() * 100.).round());
+        effect(move || {
+            let target = s.get().clamp(1., 3200.) / 100.;
+            untrack(|| {
+                if (doc.zoom.get() - target).abs() > 0.004 {
+                    doc.zoom_center(target / doc.zoom.get());
+                }
             });
-            std::mem::forget(root);
-            s
-        })
+        });
+        effect(move || {
+            let z = (doc.zoom.get() * 100.).round();
+            untrack(|| {
+                if (s.get() - z).abs() >= 1. {
+                    s.set(z);
+                }
+            });
+        });
+        s
     })
 }
 
 /// The zoom as a log-scale signal for a slider, synced both ways.
 fn zoom_signal(doc: Doc) -> Signal<f32> {
-    thread_local! {
-        static ZOOMS: std::cell::RefCell<std::collections::HashMap<u64, Signal<f32>>> = Default::default();
-    }
-    ZOOMS.with(|z| {
-        *z.borrow_mut().entry(doc.id).or_insert_with(|| {
-            let (root, s) = ripplet::reactive::Root::new(|| {
-                let s = signal(doc.zoom.get_untracked().ln());
-                effect(move || {
-                    let target = s.get();
-                    untrack(|| {
-                        if (doc.zoom.get().ln() - target).abs() > 1e-3 {
-                            doc.zoom_to(target.exp());
-                        }
-                    });
-                });
-                effect(move || {
-                    let z = doc.zoom.get().ln();
-                    untrack(|| {
-                        if (s.get() - z).abs() > 1e-3 {
-                            s.set(z);
-                        }
-                    });
-                });
-                s
+    thread_local! { static ZOOMS: PerDoc = Default::default(); }
+    per_doc(&ZOOMS, doc, move || {
+        let s = signal(doc.zoom.get_untracked().ln());
+        effect(move || {
+            let target = s.get();
+            untrack(|| {
+                if (doc.zoom.get().ln() - target).abs() > 1e-3 {
+                    doc.zoom_to(target.exp());
+                }
             });
-            std::mem::forget(root);
-            s
-        })
+        });
+        effect(move || {
+            let z = doc.zoom.get().ln();
+            untrack(|| {
+                if (s.get() - z).abs() > 1e-3 {
+                    s.set(z);
+                }
+            });
+        });
+        s
     })
 }
 
