@@ -69,15 +69,23 @@ history.transact("Add layer", || doc.update(|d| d.add_layer()));
 * `Command::undoable(history)` records every run of a command as one step,
   labelled with the command's label.
 * `transact_merging(key, label, f)` merges consecutive changes with the same
-  key into one step, for slider drags and arrow-key nudges; `seal()` ends
-  the run.
-* `push(label, undo, redo)` records your own inverse operations for state
-  that isn't in tracked signals.
+  key into one step, for slider drags and arrow-key nudges;
+  `seal()` ends the run. Reading the history doesn't end a run, so a history
+  panel can stay live during a drag.
+* `push(label, undo, redo)` (or `push_step`) records your own inverse
+  operations for state that isn't in tracked signals. It takes no snapshots.
 * `can_undo`, `undo_label`, `steps` and friends are reactive, for toolbar
   buttons and a history panel.
 
-Tracked values are cloned on each transaction, so keep large documents in
-`Rc`/`Arc`-shared structures (`im` or `rpds` collections work well).
+Tracked values are cloned once when a step starts, not on every change.
+During a merged run the history keeps only the first before snapshot and
+takes the after snapshot lazily when the step is sealed or inspected
+(`seal()`, a different key or label, undo/redo, or reading the history).
+Between changes of a drag it therefore holds no extra clone of the current
+value, so `Rc::make_mut` edits in place after the first change instead of
+deep-copying the whole document on every pointer move. Keep large documents
+in `Rc`/`Arc`-shared structures (`im` or `rpds` collections work well) so
+the one before snapshot is cheap.
 
 ## The command palette
 

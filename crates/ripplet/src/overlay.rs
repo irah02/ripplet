@@ -1,14 +1,20 @@
 //! Toasts and modal dialogs.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn delete() {}
+//! # fn main() {
+//! # let e = "timeout";
+//! # let open = signal(false);
 //! // From anywhere (event handlers, async tasks):
 //! toast::success("Saved");
 //! toast::error(format!("Upload failed: {e}"));
 //!
 //! // A dialog, open while `open` is true. Escape or a backdrop click closes it.
 //! modal(open, "Delete project?", move || {
-//!     ui::row().child(ui::button("yes", "Delete", Variant::Danger).on_click(...))
-//! })
+//!     ui::row().child(ui::button("yes", "Delete", Variant::Danger).on_click(move |_, _, _| delete()))
+//! });
+//! # }
 //! ```
 //!
 //! [`crate::App`] renders the toast layer for you. If you embed Ripplet in an
@@ -31,17 +37,25 @@ use crate::ui::use_theme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
+/// How a [`Toast`] looks: its colour and icon.
 pub enum ToastKind {
+    /// Neutral information.
     Info,
+    /// Something finished well.
     Success,
+    /// Something failed.
     Error,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
+/// A toast message shown by the toaster.
 pub struct Toast {
+    /// Its id, for [`toast::dismiss`].
     pub id: u64,
+    /// How it looks.
     pub kind: ToastKind,
+    /// The text shown.
     pub message: SharedString,
 }
 
@@ -94,16 +108,20 @@ pub mod toast {
         id
     }
 
+    /// Shows an information toast; returns its id.
     pub fn info(message: impl Into<SharedString>) -> u64 {
         show(ToastKind::Info, message)
     }
+    /// Shows a success toast; returns its id.
     pub fn success(message: impl Into<SharedString>) -> u64 {
         show(ToastKind::Success, message)
     }
+    /// Shows an error toast; returns its id.
     pub fn error(message: impl Into<SharedString>) -> u64 {
         show(ToastKind::Error, message)
     }
 
+    /// Removes the toast with `id`, if it's still showing.
     pub fn dismiss(id: u64) {
         toasts().update_if(|l| {
             let before = l.len();
@@ -118,9 +136,23 @@ pub mod toast {
     }
 }
 
+/// The cache style of an overlay with nothing to show: no space in the
+/// layout.
+pub(crate) fn closed_overlay() -> gpui::StyleRefinement {
+    use gpui::Styled as _;
+    gpui::StyleRefinement::default().absolute().size_0()
+}
+
+/// The cache style of an overlay positioned inside its parent: the parent's
+/// whole area, taking no space in its layout.
+pub(crate) fn fill_overlay() -> gpui::StyleRefinement {
+    use gpui::Styled as _;
+    gpui::StyleRefinement::default().absolute().inset_0()
+}
+
 /// The toast stack, bottom-right. Click a toast to dismiss it.
 pub fn toaster() -> Component {
-    component(|| {
+    let toaster = component(|| {
         move |_: &mut Window, _: &mut App| {
             let t = use_theme();
             let list = toasts().get();
@@ -156,7 +188,11 @@ pub fn toaster() -> Component {
                 }),
             )
         }
-    })
+    });
+    // Driven only by its own signal: skip it when an ancestor re-renders. The
+    // cached slot fills the parent, so toasts sit at its bottom-right as
+    // before.
+    toaster.cached(fill_overlay())
 }
 
 /// A modal dialog shown while `open` is true. Escape and clicks on the
@@ -167,9 +203,31 @@ pub fn modal<E: IntoElement>(
     title: impl Into<SharedString>,
     body: impl Fn() -> E + 'static,
 ) -> Component {
+    wide_modal(open, title, 560., body)
+}
+
+/// A [`modal`] that may grow to `max_width` logical pixels (560 for
+/// [`modal`]) when its body needs the room, such as a grid of tools or a
+/// picker; it never gets wider than the window minus a margin.
+///
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn main() {
+/// let open = signal(false);
+/// let picker = wide_modal(open, "All Tools", 900., || div().child("…"));
+/// # }
+/// ```
+#[track_caller]
+pub fn wide_modal<E: IntoElement>(
+    open: Signal<bool>,
+    title: impl Into<SharedString>,
+    max_width: f32,
+    body: impl Fn() -> E + 'static,
+) -> Component {
     // Title and body are props: they stay current as the parent re-renders.
-    let props = ModalProps { title: title.into(), body: Rc::new(move || body().into_any_element()) };
-    Component::with_props(std::panic::Location::caller(), props, move |props, _, cx| {
+    let props =
+        ModalProps { title: title.into(), body: Rc::new(move || body().into_any_element()), max_width };
+    let dialog = Component::with_props(std::panic::Location::caller(), props, move |props, _, cx| {
         shortcut_when("escape", move || open.get(), move |_, _| open.set(false));
         let card_focus = cx.focus_handle();
         // Focus on the page when the dialog opened, given back when it closes.
@@ -197,8 +255,11 @@ pub fn modal<E: IntoElement>(
             if !is_open {
                 return div().into_any_element();
             }
-            let ModalProps { title, body } =
-                props.with(|p| ModalProps { title: p.title.clone(), body: p.body.clone() });
+            let ModalProps { title, body, max_width } = props.with(|p| ModalProps {
+                title: p.title.clone(),
+                body: p.body.clone(),
+                max_width: p.max_width,
+            });
             let t = use_theme();
             let viewport = window.viewport_size();
             let card = div()
@@ -209,7 +270,7 @@ pub fn modal<E: IntoElement>(
                 .role(gpui::Role::Dialog)
                 .aria_label(title.clone())
                 .min_w(px(320.))
-                .max_w(px(560.))
+                .max_w(px(max_width.min(f32::from(viewport.width) - 48.).max(320.)))
                 .p_5()
                 .flex()
                 .flex_col()
@@ -243,12 +304,17 @@ pub fn modal<E: IntoElement>(
             .with_priority(1)
             .into_any_element()
         }
-    })
+    });
+    // Closed, it renders nothing: skip it when an ancestor re-renders (opening
+    // changes `open`, which re-renders it anyway). Open, it re-renders with
+    // its parent so a body that captures the parent's values stays current.
+    if open.get_untracked() { dialog } else { dialog.cached(closed_overlay()) }
 }
 
 struct ModalProps {
     title: SharedString,
     body: Rc<dyn Fn() -> AnyElement>,
+    max_width: f32,
 }
 
 /// The body is a new closure every parent render and can't be compared.

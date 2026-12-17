@@ -22,7 +22,17 @@ use ripplet_reactive::{Memo, current_owner, derived, untrack, with_owner};
 /// component's setup and call [`Feed::render`] in render; give the element a
 /// height (`.flex_1()`, `.h_full()`).
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # #[derive(Clone, PartialEq)]
+/// # struct Message {
+/// #     id: u32,
+/// # }
+/// # fn bubble(_: &Message) -> Div {
+/// #     div()
+/// # }
+/// # fn load_older() {}
+/// # fn main() {
 /// component(move || {
 ///     let messages = signal(Vec::<Message>::new());
 ///     let log = feed(move || messages.get(), |m| m.id, |m: &Message| bubble(m))
@@ -30,7 +40,8 @@ use ripplet_reactive::{Memo, current_owner, derived, untrack, with_owner};
 ///         .follow_tail()
 ///         .on_reach_start(move || load_older());
 ///     move |_, _| div().size_full().child(log.render().size_full())
-/// })
+/// });
+/// # }
 /// ```
 ///
 /// Rows are identified by key: a component inside a row keeps its state
@@ -178,6 +189,7 @@ where
         self.inner.snapshot.with(|s| s.keys.len())
     }
 
+    /// `true` when the feed holds no items (tracked).
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

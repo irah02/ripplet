@@ -1,11 +1,16 @@
 //! Text fields bound to a `Signal<String>`: single-line [`text_input`] and
 //! multi-line, wrapping [`text_area`].
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn save(_: String) {}
+//! # fn main() {
+//! # let notes = signal(String::new());
 //! let name = signal(String::new());
 //! // in render:
-//! text_input(name).placeholder("Your name").on_submit(move |text| save(text))
-//! text_area(notes).rows(3, 10).placeholder("Notes")
+//! text_input(name).placeholder("Your name").on_submit(move |text| save(text));
+//! text_area(notes).rows(3, 10).placeholder("Notes");
+//! # }
 //! ```
 //!
 //! Both share one editor: grapheme-aware cursor movement, word motions,
@@ -171,8 +176,15 @@ pub fn text_area(value: Signal<String>) -> TextArea {
 /// edit: message bodies, logs, error details. It wraps, inherits the
 /// surrounding font and colour, and updates when `text` changes.
 ///
-/// ```ignore
-/// div().text_sm().child(selectable_text(message.body.clone()))
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # struct Message {
+/// #     body: String,
+/// # }
+/// # fn main() {
+/// # let message = Message { body: String::new() };
+/// div().text_sm().child(selectable_text(message.body.clone()));
+/// # }
 /// ```
 #[track_caller]
 pub fn selectable_text(text: impl Into<SharedString>) -> SelectableText {
@@ -1016,11 +1028,7 @@ impl InputState {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            let text = if self.mode.multiline() {
-                text.replace("\r\n", "\n")
-            } else {
-                text.replace(['\r', '\n'], " ")
-            };
+            let text = self.accepted(&text);
             self.edit(self.selected_range.clone(), &text, EditKind::Other, window);
         }
     }
@@ -1192,8 +1200,20 @@ impl InputState {
         self.offset_to_utf16(range.start)..self.offset_to_utf16(range.end)
     }
 
+    /// A platform range (UTF-16, maybe reversed or past the end) as an
+    /// ordered byte range on character boundaries.
     fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
-        self.offset_from_utf16(range.start)..self.offset_from_utf16(range.end)
+        let (a, b) = (self.offset_from_utf16(range.start), self.offset_from_utf16(range.end));
+        a.min(b)..a.max(b)
+    }
+
+    /// Text as this field accepts it: no line breaks in a single line.
+    fn accepted(&self, text: &str) -> String {
+        if self.mode.multiline() {
+            text.replace("\r\n", "\n")
+        } else {
+            text.replace("\r\n", " ").replace(['\r', '\n'], " ")
+        }
     }
 
     // ----- boundaries -------------------------------------------------------
@@ -1315,8 +1335,7 @@ impl EntityInputHandler for InputState {
             .map(|r| self.range_from_utf16(r))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
-        let new_text =
-            if self.mode.multiline() { new_text.to_string() } else { new_text.replace(['\r', '\n'], " ") };
+        let new_text = self.accepted(new_text);
         if composing {
             // The composition's start was already recorded: commit without a new step.
             self.content.replace_range(range.clone(), &new_text);
@@ -1352,6 +1371,8 @@ impl EntityInputHandler for InputState {
             .map(|r| self.range_from_utf16(r))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        let new_text = self.accepted(new_text);
+        let new_text = new_text.as_str();
         if self.marked_range.is_none() {
             self.history.record(self.snapshot(), EditKind::Other);
         }
@@ -1669,3 +1690,166 @@ trait WhenAria: Sized {
     }
 }
 impl<T> WhenAria for T {}
+
+#[cfg(test)]
+mod fuzz {
+    //! Random edits, moves and IME calls with awkward text; every step must
+    //! leave the editor consistent.
+    use super::*;
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n.max(1) as u64) as usize
+        }
+    }
+
+    const PIECES: &[&str] = &[
+        "a",
+        "Z",
+        " ",
+        "é",
+        "e\u{301}",
+        "👩‍👩‍👧",
+        "🇮🇳",
+        "中文",
+        "مرحبا",
+        "\n",
+        "\r\n",
+        "--",
+        "😀",
+        "\u{200d}",
+        "ab cd",
+        "",
+    ];
+
+    fn check(s: &InputState, step: usize, op: &str) {
+        let len = s.content.len();
+        let r = &s.selected_range;
+        let ctx =
+            || format!("step {step} after {op}: {:?} sel {:?} marked {:?}", s.content, r, s.marked_range);
+        assert!(r.start <= r.end && r.end <= len, "selection out of order or bounds, {}", ctx());
+        assert!(s.content.is_char_boundary(r.start) && s.content.is_char_boundary(r.end), "{}", ctx());
+        if let Some(m) = &s.marked_range {
+            assert!(m.start <= m.end && m.end <= len, "marked range out of bounds, {}", ctx());
+            assert!(s.content.is_char_boundary(m.start) && s.content.is_char_boundary(m.end), "{}", ctx());
+        }
+        if !s.mode.multiline() {
+            assert!(!s.content.contains(['\n', '\r']), "newline in a single-line field, {}", ctx());
+        }
+        assert_eq!(s.value.get_untracked(), s.content, "signal out of sync, {}", ctx());
+    }
+
+    fn run(cx: &mut gpui::TestAppContext, mode: Mode, masked: bool, seed: u64) {
+        let cx = cx.add_empty_window();
+        let (_root, value) = ripplet_reactive::Root::new(|| signal(String::new()));
+        let state = cx.update(|_, cx| {
+            cx.new(|cx| InputState {
+                focus_handle: cx.focus_handle(),
+                content: String::new(),
+                selected_range: 0..0,
+                selection_reversed: false,
+                marked_range: None,
+                goal_x: None,
+                layout: None,
+                last_bounds: None,
+                scroll: point(px(0.), px(0.)),
+                is_selecting: false,
+                masked,
+                mode,
+                history: History::default(),
+                value,
+                revision: signal(0),
+            })
+        });
+        let mut rng = Rng(seed);
+        for step in 0..3000 {
+            let op = rng.below(24);
+            let piece = PIECES[rng.below(PIECES.len())].to_string();
+            let len16 = state.read_with(cx, |s, _| s.content.encode_utf16().count());
+            // Ranges a platform IME might send: in bounds, past the end, or reversed.
+            let mut r = || {
+                let a = rng.below(len16 + 3);
+                let b = rng.below(len16 + 3);
+                if rng.below(4) == 0 { a.max(b)..a.min(b) } else { a.min(b)..a.max(b) }
+            };
+            let (r1, r2) = (r(), r());
+            let name = format!("op {op} {piece:?} {r1:?} {r2:?}");
+            cx.update(|window, cx| {
+                state.update(cx, |s, cx| match op {
+                    0..=3 => s.replace_text_in_range(None, &piece, window, cx),
+                    4 => s.replace_text_in_range(Some(r1), &piece, window, cx),
+                    5 => s.replace_and_mark_text_in_range(Some(r1), &piece, Some(r2), window, cx),
+                    6 => s.replace_and_mark_text_in_range(None, &piece, None, window, cx),
+                    7 => s.unmark_text(window, cx),
+                    8 => s.set_selected_text_range(r1, window, cx),
+                    9 => {
+                        let mut actual = None;
+                        let _ = s.text_for_range(r1, &mut actual, window, cx);
+                    }
+                    10 => s.left(&Left, window, cx),
+                    11 => s.right(&Right, window, cx),
+                    12 => s.word_left(&WordLeft, window, cx),
+                    13 => s.word_right(&WordRight, window, cx),
+                    14 => s.select_left(&SelectLeft, window, cx),
+                    15 => s.select_word_right(&SelectWordRight, window, cx),
+                    16 => s.backspace(&Backspace, window, cx),
+                    17 => s.delete(&Delete, window, cx),
+                    18 => s.delete_word_left(&DeleteWordLeft, window, cx),
+                    19 => s.select_all(&SelectAll, window, cx),
+                    20 => s.undo(&Undo, window, cx),
+                    21 => s.redo(&Redo, window, cx),
+                    22 => s.home(&Home, window, cx),
+                    _ => s.end(&End, window, cx),
+                })
+            });
+            state.read_with(cx, |s, _| check(s, step, &name));
+        }
+        // Undoing everything and redoing everything returns to the end state.
+        cx.update(|window, cx| state.update(cx, |s, cx| s.unmark_text(window, cx)));
+        let end = state.read_with(cx, |s, _| s.content.clone());
+        let steps = state.read_with(cx, |s, _| s.history.undo.len());
+        for _ in 0..steps {
+            cx.update(|window, cx| state.update(cx, |s, cx| s.undo(&Undo, window, cx)));
+        }
+        for _ in 0..steps {
+            cx.update(|window, cx| state.update(cx, |s, cx| s.redo(&Redo, window, cx)));
+        }
+        state.read_with(cx, |s, _| {
+            assert_eq!(s.content, end, "seed {seed}: undo all then redo all");
+            check(s, usize::MAX, "undo/redo round trip");
+        });
+    }
+
+    #[gpui::test]
+    fn single_line_survives_random_editing(cx: &mut gpui::TestAppContext) {
+        for seed in 1..=8u64 {
+            run(cx, Mode::SingleLine, false, seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        }
+    }
+
+    #[gpui::test]
+    fn multi_line_survives_random_editing(cx: &mut gpui::TestAppContext) {
+        for seed in 1..=8u64 {
+            run(
+                cx,
+                Mode::MultiLine { min_rows: 1, max_rows: 10 },
+                false,
+                seed.wrapping_mul(0xD1B5_4A32_D192_ED03),
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn masked_field_survives_random_editing(cx: &mut gpui::TestAppContext) {
+        for seed in 1..=4u64 {
+            run(cx, Mode::SingleLine, true, seed.wrapping_mul(0x94D0_49BB_1331_11EB));
+        }
+    }
+}

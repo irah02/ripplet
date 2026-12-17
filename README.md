@@ -113,32 +113,18 @@ fn main() {
 
 ## Examples and apps
 
-In this repository, under [`apps/`](apps), built only on Ripplet's public API and tested
-headlessly:
+Built only on Ripplet's public API, each in its own repository:
 
-* **Prism** (`cargo run --release -p ripplet-prism [image]`): a layered image editor in the
-  style of pro suites. Documents in tabs, each with its own undo history; a tiled canvas where
-  only changed tiles are recomposited; pixel layers with blend modes, opacity and locks;
-  non-destructive adjustment layers (curves, levels, hue/saturation and more); marquee,
-  ellipse and lasso selections that confine painting and filters; blur, sharpen, noise and
-  stylize filters previewed live off the UI thread; crop, resize, rotate; brush, eraser,
-  fill, gradient, eyedropper, move and zoom tools; docked Properties, Adjustments, Colour,
-  Swatches, Navigator, Histogram, Layers and History panels; open PNG/JPEG/WebP, save
-  layered `.prism` documents, export. Every action is a command, so an AI agent can edit
-  images with it: `prism --mcp`.
-* **Notes** (`cargo run -p ripplet-notes`): notes saved as you type, live search, a virtual
-  list sidebar, keyed editors, context menus and toasts. Every action is a command, so it has
-  a shortcut, a menu item, a palette entry and undo, and AI agents can use the app over MCP
-  (`notes --mcp`).
-* **Files** (`cargo run -p ripplet-files -- [folder]`): a file browser with folders listed on
-  background threads, a reducer for back/forward history, breadcrumbs, keyboard navigation,
-  a filter, hidden files, and image and text previews.
-
-Elsewhere:
-
+* **[Quire](https://github.com/irah02/quire)**: a fast PDF reader and workbench on the PdfCraft
+  engine. Pages are rendered pixel-exact on a thread pool, with find, thumbnails, outline, tabs
+  and every action a command.
+* **[Prism](https://github.com/irah02/prism)**: a layered image editor in the style of pro
+  suites. It has documents in tabs with undo, a tiled canvas, blend modes, non-destructive
+  adjustment layers, selections, live-previewed filters, docked panels, and MCP (`prism --mcp`).
 * **[ripplet-examples](https://github.com/irah02/ripplet-examples)**: a counter, a routing
-  showcase, TodoMVC with persistence and shortcuts, a validated sign-up form, and a
-  searchable 100,000-row list.
+  showcase, TodoMVC, a validated sign-up form, a searchable 100,000-row list, and two small
+  apps: **Notes** (notes saved as you type, search, context menus, MCP) and **Files** (a file
+  browser with background listing, history, previews).
 * **[Solar System](https://github.com/irah02/solar-explorer)**: a photoreal, interactive 3D
   orrery: ray-traced planets on all CPU cores, Earth's city lights and clouds, Saturn's rings,
   and a fly-to camera.

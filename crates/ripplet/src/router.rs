@@ -1,13 +1,31 @@
 //! Client-side routing, in the spirit of Next.js / React Router.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn home() -> Div {
+//! #     div()
+//! # }
+//! # fn user_page(_: String) -> Div {
+//! #     div()
+//! # }
+//! # fn docs(_: Option<String>) -> Div {
+//! #     div()
+//! # }
+//! # fn not_found(_: &str) -> Div {
+//! #     div()
+//! # }
+//! # fn shell(_: AnyElement) -> Div {
+//! #     div()
+//! # }
+//! # fn main() {
 //! Router::new()
 //!     .route("/", |_| home())
 //!     .route("/users/:id", |p| user_page(p.get("id").unwrap_or_default()))
 //!     .route("/docs/*rest", |p| docs(p.get("rest")))
 //!     .fallback(|p| not_found(p.path()))
-//!     .layout(|outlet| shell(outlet))
-//!     .into_component()
+//!     .layout(|outlet, _, _| shell(outlet))
+//!     .into_component();
+//! # }
 //! ```
 //!
 //! Each matched URL gets its own component instance, so navigating from
@@ -61,6 +79,7 @@ impl Navigator {
         })
     }
 
+    /// Navigates to `href`, adding it to the history.
     pub fn push(&self, href: impl Into<String>) {
         let href = href.into();
         let current = self.location.get_untracked();
@@ -74,10 +93,12 @@ impl Navigator {
         });
     }
 
+    /// Navigates to `href`, replacing the current history entry.
     pub fn replace(&self, href: impl Into<String>) {
         self.location.set(href.into());
     }
 
+    /// Goes to the previous page, if any.
     pub fn go_back(&self) {
         let Some(previous) = self.back.with_untracked(|b| b.last().cloned()) else { return };
         ripplet_reactive::batch(|| {
@@ -89,6 +110,7 @@ impl Navigator {
         });
     }
 
+    /// Goes to the next page after going back, if any.
     pub fn go_forward(&self) {
         let Some(next) = self.forward.with_untracked(|f| f.last().cloned()) else { return };
         ripplet_reactive::batch(|| {
@@ -100,10 +122,12 @@ impl Navigator {
         });
     }
 
+    /// Whether [`go_back`](Self::go_back) has somewhere to go (tracked).
     pub fn can_go_back(&self) -> bool {
         self.back.with(|b| !b.is_empty())
     }
 
+    /// Whether [`go_forward`](Self::go_forward) has somewhere to go (tracked).
     pub fn can_go_forward(&self) -> bool {
         self.forward.with(|f| !f.is_empty())
     }
@@ -136,6 +160,7 @@ impl Params {
     pub fn query(&self, name: &str) -> Option<String> {
         self.query.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
     }
+    /// The current path, such as `/notes/42`.
     pub fn path(&self) -> &str {
         &self.path
     }
@@ -250,6 +275,7 @@ impl Default for Router {
 }
 
 impl Router {
+    /// A router with no routes, starting at `/`.
     pub fn new() -> Self {
         Router { initial: "/".into(), routes: Vec::new(), fallback: None, layout: None }
     }
@@ -283,6 +309,7 @@ impl Router {
     }
 
     #[track_caller]
+    /// Builds the router's component, to place in the app's tree.
     pub fn into_component(self) -> Component {
         let Router { initial, routes, fallback, layout } = self;
         component(move || {

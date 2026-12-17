@@ -1,11 +1,17 @@
 //! [`error_boundary`] and [`suspense`].
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn profile_page() -> Div {
+//! #     div()
+//! # }
+//! # fn main() {
 //! error_boundary(
 //!     |error, reset| div().child(format!("Something broke: {error}")).child(
 //!         ui::button("retry", "Try again", Variant::Primary).on_click(move |_, _, _| reset.reset())),
 //!     || suspense(|| ui::muted("Loading…"), || profile_page()),
-//! )
+//! );
+//! # }
 //! ```
 
 use std::any::Any;
@@ -70,6 +76,7 @@ fn panic_message(payload: &(dyn Any + Send)) -> SharedString {
 pub struct ErrorReset(Signal<Option<SharedString>>);
 
 impl ErrorReset {
+    /// Clears the error, so the boundary builds its children again.
     pub fn reset(&self) {
         self.0.set(None);
     }

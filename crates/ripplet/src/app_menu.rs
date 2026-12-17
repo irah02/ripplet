@@ -4,7 +4,18 @@
 //! native application menu bar, so render [`menu_bar`] at the top of the
 //! window: it draws the same menus there, and nothing on macOS.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # #[derive(Clone, Copy)]
+//! # struct State;
+//! # impl State {
+//! #     fn new_chat(&self) {}
+//! # }
+//! # fn body() -> Div {
+//! #     div()
+//! # }
+//! # fn main() {
+//! # let state = State;
 //! component_with(move |_, cx| {
 //!     set_app_menus(cx, vec![
 //!         AppMenu::new("File", vec![
@@ -14,7 +25,8 @@
 //!         ]),
 //!     ]);
 //!     move |_, _| div().flex_col().child(menu_bar()).child(body())
-//! })
+//! });
+//! # }
 //! ```
 
 use std::cell::RefCell;
@@ -36,6 +48,7 @@ pub struct AppMenu {
 }
 
 impl AppMenu {
+    /// A menu titled `name` with `items`, in order.
     pub fn new(name: impl Into<SharedString>, items: Vec<MenuItem>) -> Self {
         AppMenu { name: name.into(), items }
     }
@@ -125,8 +138,12 @@ type MenuShape = (SharedString, Vec<(SharedString, Option<SharedString>, bool, b
 /// appearing. Menus are only replaced when something visible changed.
 /// Lives as long as the current component or scope.
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn setup(cx: &mut ripplet::gpui::App) {
 /// app_menus(cx, || vec![AppMenu::new("Edit", vec![command::menu_item("edit.undo")])]);
+/// # }
+/// # fn main() {}
 /// ```
 pub fn app_menus(cx: &mut gpui::App, build: impl Fn() -> Vec<AppMenu> + 'static) {
     let app = cx.to_async();

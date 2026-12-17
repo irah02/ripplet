@@ -2,7 +2,23 @@
 //! shortcut, command-palette entry, undo step and automation (CLI, JSON
 //! lines and MCP, see [`crate::automation`]) from that one definition.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::command::Value;
+//! # use ripplet::prelude::*;
+//! # #[derive(Clone)]
+//! # struct Layer {
+//! #     name: String,
+//! # }
+//! # #[derive(Clone)]
+//! # struct Doc {
+//! #     layers: Vec<Layer>,
+//! # }
+//! # impl Doc {
+//! #     fn add_layer(&mut self) {}
+//! # }
+//! # fn main() {
+//! # let doc = store(Doc { layers: Vec::new() });
+//! # let history = UndoHistory::new();
 //! component(move || {
 //!     command::register(
 //!         Command::new("layer.add", "Add layer")
@@ -23,7 +39,8 @@
 //!             }),
 //!     );
 //!     move |_, _| div().child(menu_bar()) // menus: command::menu_item("layer.add")
-//! })
+//! });
+//! # }
 //! ```
 //!
 //! A command lives as long as the component (or scope) that registered it.
@@ -59,6 +76,8 @@ pub struct Command {
     category: Option<SharedString>,
     description: Option<SharedString>,
     keys: Option<SharedString>,
+    /// More shortcuts for the same command, not shown in menus.
+    also_keys: Vec<SharedString>,
     params: Vec<Param>,
     enabled: Option<Rc<dyn Fn() -> bool>>,
     history: Option<UndoHistory>,
@@ -78,6 +97,7 @@ impl Command {
             category: None,
             description: None,
             keys: None,
+            also_keys: Vec::new(),
             params: Vec::new(),
             enabled: None,
             history: None,
@@ -103,6 +123,15 @@ impl Command {
     /// Keyboard shortcut, in [`crate::shortcut`] syntax (`"mod-s"`).
     pub fn keys(mut self, keys: impl Into<SharedString>) -> Self {
         self.keys = Some(keys.into());
+        self
+    }
+
+    /// Another shortcut for the command, besides [`keys`](Self::keys): it
+    /// runs the command too, but menus and the palette show only the main
+    /// one. For keypad keys (`"mod-add"` next to `"mod-="`) and
+    /// alternatives such as `"mod-y"` for Redo.
+    pub fn also_keys(mut self, keys: impl Into<SharedString>) -> Self {
+        self.also_keys.push(keys.into());
         self
     }
 
@@ -185,9 +214,13 @@ impl Command {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ParamKind {
+    /// Text.
     String,
+    /// Any number.
     Number,
+    /// A whole number.
     Integer,
+    /// `true` or `false`.
     Boolean,
     /// Any JSON value.
     Json,
@@ -220,31 +253,42 @@ impl ParamKind {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Param {
+    /// The argument's name in [`Args`] and in automation schemas.
     pub name: SharedString,
+    /// What values it accepts.
     pub kind: ParamKind,
+    /// Shown to automation clients (and in the palette's parameter prompt).
     pub description: SharedString,
+    /// Whether a run without it is refused.
     pub required: bool,
 }
 
 impl Param {
+    /// A required parameter of `kind`.
     pub fn new(name: impl Into<SharedString>, kind: ParamKind, description: impl Into<SharedString>) -> Self {
         Param { name: name.into(), kind, description: description.into(), required: true }
     }
+    /// A required text parameter.
     pub fn string(name: impl Into<SharedString>, description: impl Into<SharedString>) -> Self {
         Self::new(name, ParamKind::String, description)
     }
+    /// A required number parameter.
     pub fn number(name: impl Into<SharedString>, description: impl Into<SharedString>) -> Self {
         Self::new(name, ParamKind::Number, description)
     }
+    /// A required whole-number parameter.
     pub fn integer(name: impl Into<SharedString>, description: impl Into<SharedString>) -> Self {
         Self::new(name, ParamKind::Integer, description)
     }
+    /// A required `true`/`false` parameter.
     pub fn boolean(name: impl Into<SharedString>, description: impl Into<SharedString>) -> Self {
         Self::new(name, ParamKind::Boolean, description)
     }
+    /// A required parameter taking any JSON value.
     pub fn json(name: impl Into<SharedString>, description: impl Into<SharedString>) -> Self {
         Self::new(name, ParamKind::Json, description)
     }
+    /// Makes the parameter optional.
     pub fn optional(mut self) -> Self {
         self.required = false;
         self
@@ -256,6 +300,7 @@ impl Param {
 pub struct Args(serde_json::Map<String, Value>);
 
 impl Args {
+    /// No arguments; add them with [`with`](Self::with).
     pub fn new() -> Self {
         Args::default()
     }
@@ -298,13 +343,19 @@ impl Args {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct CommandInfo {
+    /// The command's unique id, such as `file.save`.
     pub id: SharedString,
+    /// The label shown in menus and the palette.
     pub label: SharedString,
+    /// The group shown in the palette, such as `File`.
     pub category: Option<SharedString>,
+    /// A longer explanation, for the palette and automation clients.
     pub description: Option<SharedString>,
     /// The shortcut for display: `Ctrl+Shift+S`, or `⇧⌘S` on macOS.
     pub keys: Option<SharedString>,
+    /// The arguments it takes.
     pub params: Vec<Param>,
+    /// Whether it can run now (its `enabled_when`).
     pub enabled: bool,
     /// Shown in the command palette.
     pub in_palette: bool,
@@ -374,7 +425,7 @@ pub fn register(command: Command) {
         "ripplet: command `{}` has no handler (call .run or .run_with)",
         command.id
     );
-    if let Some(keys) = &command.keys {
+    for keys in command.keys.iter().chain(&command.also_keys) {
         let chord = Chord::parse(keys).unwrap_or_else(|e| panic!("ripplet: command `{}`: {e}", command.id));
         let id = command.id.clone();
         let enabled = command.enabled.clone();
@@ -407,6 +458,15 @@ fn find(id: &str) -> Option<Command> {
 pub fn is_registered(id: &str) -> bool {
     revision().get();
     find(id).is_some()
+}
+
+/// Whether the command `id` exists and is enabled now (tracked: reading it in
+/// a render re-renders when that changes). For input that should do nothing,
+/// rather than report an error, when the command can't run, such as a mouse
+/// button bound to Undo.
+pub fn is_enabled(id: &str) -> bool {
+    revision().get();
+    find(id).is_some_and(|c| c.is_enabled())
 }
 
 /// Runs a registered command. Checks that it exists, is enabled and got its
@@ -556,6 +616,16 @@ pub fn format_keys(keys: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn is_enabled_follows_enabled_when_and_unknown_ids_are_disabled() {
+        let can = ripplet_reactive::signal(false);
+        register(Command::new("test.is-enabled", "T").enabled_when(move || can.get()).run(|| {}));
+        assert!(!is_enabled("test.is-enabled"));
+        can.set(true);
+        assert!(is_enabled("test.is-enabled"));
+        assert!(!is_enabled("test.no-such-command"));
+    }
 
     #[test]
     fn formats_keys() {

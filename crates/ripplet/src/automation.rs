@@ -43,8 +43,11 @@ pub struct Options {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
+/// How an automation client talks to the app.
 pub enum Protocol {
+    /// The Model Context Protocol (`--mcp`): commands become MCP tools.
     Mcp,
+    /// One JSON request per line on stdin, one JSON reply per line on stdout (`--json`).
     JsonLines,
 }
 

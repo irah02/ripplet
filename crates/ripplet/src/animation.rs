@@ -2,28 +2,37 @@
 //! clock. They are plain values you step once per frame, which keeps them
 //! deterministic and easy to test.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::animation::{FrameClock, Spring};
+//! # fn draw_at(_: f32) {}
+//! # fn main() {
+//! # let mut clock = FrameClock::new();
 //! let mut zoom = Spring::new(100.0);
 //! zoom.set_target(20.0);               // e.g. on scroll
 //! // every frame (call window.request_animation_frame() to keep going):
 //! let dt = clock.tick();
 //! zoom.step(dt);
 //! draw_at(zoom.value);
+//! # }
 //! ```
 
 use std::time::Instant;
 
 /// Easing curves mapping `t` in `0..=1` to progress.
 pub mod ease {
+    /// No easing: progress proportional to time.
     pub fn linear(t: f32) -> f32 {
         t
     }
+    /// Fast start, gentle stop (cubic). Good for things entering.
     pub fn out_cubic(t: f32) -> f32 {
         1.0 - (1.0 - t).powi(3)
     }
+    /// Gentle start and stop (cubic). Good for moves between two places.
     pub fn in_out_cubic(t: f32) -> f32 {
         if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
     }
+    /// Gentle start and stop (sine): softer than [`in_out_cubic`].
     pub fn in_out_sine(t: f32) -> f32 {
         -((std::f32::consts::PI * t).cos() - 1.0) / 2.0
     }
@@ -42,8 +51,11 @@ pub struct FrameClock {
 }
 
 impl FrameClock {
+    /// The longest step [`tick`](Self::tick) reports, in seconds: a stall (a hidden
+    /// window, a debugger pause) advances animations by at most this much.
     pub const MAX_DT: f32 = 1.0 / 15.0;
 
+    /// A clock whose first [`tick`](Self::tick) returns 0.
     pub fn new() -> Self {
         Self::default()
     }
@@ -62,8 +74,11 @@ impl FrameClock {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct Spring {
+    /// The current position.
     pub value: f32,
+    /// The current speed, in units per second.
     pub velocity: f32,
+    /// Where the spring is heading.
     pub target: f32,
     /// Angular frequency squared (higher = faster).
     pub stiffness: f32,
@@ -77,10 +92,13 @@ impl Spring {
         Self::with_params(value, 90.0, 1.0)
     }
 
+    /// A spring with explicit [`stiffness`](Self::stiffness) and
+    /// [`damping_ratio`](Self::damping_ratio).
     pub fn with_params(value: f32, stiffness: f32, damping_ratio: f32) -> Self {
         Spring { value, velocity: 0.0, target: value, stiffness, damping_ratio }
     }
 
+    /// Sets a new target, keeping the current velocity for a smooth retarget.
     pub fn set_target(&mut self, target: f32) {
         self.target = target;
     }
@@ -109,6 +127,7 @@ impl Spring {
         }
     }
 
+    /// `true` once the spring is at its target and (nearly) still.
     pub fn is_settled(&self) -> bool {
         (self.target - self.value).abs() < 1e-4 * self.target.abs().max(1.0) && self.velocity.abs() < 1e-3
     }
@@ -118,14 +137,20 @@ impl Spring {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct Tween {
+    /// The starting value.
     pub from: f32,
+    /// The ending value.
     pub to: f32,
+    /// Length in seconds.
     pub duration: f32,
+    /// Seconds advanced so far.
     pub elapsed: f32,
+    /// Maps linear progress (0 to 1) to eased progress, e.g. [`ease::out_cubic`].
     pub easing: fn(f32) -> f32,
 }
 
 impl Tween {
+    /// A tween from `from` to `to` over `duration` seconds, shaped by `easing`.
     pub fn new(from: f32, to: f32, duration: f32, easing: fn(f32) -> f32) -> Self {
         Tween { from, to, duration, elapsed: 0.0, easing }
     }
@@ -135,6 +160,7 @@ impl Tween {
         Tween { from: value, to: value, duration: 0.0, elapsed: 0.0, easing: ease::linear }
     }
 
+    /// Advances by `dt` seconds, stopping at the end.
     pub fn step(&mut self, dt: f32) {
         self.elapsed = (self.elapsed + dt).min(self.duration);
     }
@@ -149,10 +175,12 @@ impl Tween {
         (self.easing)(self.progress())
     }
 
+    /// The eased value at the current time.
     pub fn value(&self) -> f32 {
         self.from + (self.to - self.from) * self.eased()
     }
 
+    /// `true` once the full duration has elapsed.
     pub fn is_done(&self) -> bool {
         self.progress() >= 1.0
     }

@@ -1,13 +1,18 @@
 //! Native file dialogs, as async functions you can await from any UI code
 //! (commands, click handlers, effects).
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::dialogs::{self, OpenDialog};
+//! # use ripplet::prelude::*;
+//! # fn open_document(_: std::path::PathBuf) {}
+//! # fn main() {
 //! spawn_local(async move {
 //!     if let Some(paths) = dialogs::open(OpenDialog::files().multiple().prompt("Open")).await {
 //!         for path in paths { open_document(path) }
 //!     }
 //! })
 //! .detach();
+//! # }
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -19,8 +24,11 @@ use gpui::{PathPromptOptions, SharedString};
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct OpenDialog {
+    /// Whether files can be picked.
     pub files: bool,
+    /// Whether folders can be picked.
     pub directories: bool,
+    /// Whether several items can be picked at once.
     pub multiple: bool,
     /// The confirm button's label, such as "Open" or "Import".
     pub prompt: Option<SharedString>,
@@ -40,6 +48,7 @@ impl OpenDialog {
         self.multiple = true;
         self
     }
+    /// Sets the confirm button's label, such as "Import".
     pub fn prompt(mut self, label: impl Into<SharedString>) -> Self {
         self.prompt = Some(label.into());
         self

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ripplet-reactive", "crates/ripplet-macros", "crates/ripplet", "apps/*"]
+members = ["crates/ripplet-reactive", "crates/ripplet-macros", "crates/ripplet", "crates/ripplet-gpui-component"]
 # Copied out by `cargo generate`, not built here.
 exclude = ["templates"]
 
@@ -16,7 +16,8 @@ categories = ["gui"]
 
 [workspace.dependencies]
 gpui = "0.3.0"
-gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+# `font-kit`: without it, GPUI's macOS backend renders no text.
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11", "font-kit"] }
 futures = "0.3"
 ripplet-reactive = { path = "crates/ripplet-reactive", version = "1.1.0" }
 ripplet-macros = { path = "crates/ripplet-macros", version = "1.1.0" }

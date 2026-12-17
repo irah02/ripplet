@@ -26,6 +26,10 @@ out from the given style alone, so it needs a definite size. For lists use
   component re-renders that component, not the page.
 * Use `derived` to compute once and share, and `select` on stores so readers
   only wake for their slice.
+* Keep undoable documents in `Rc`/`Arc`: a new undo step clones tracked values
+  once before its first change, and merged gesture steps take their after
+  snapshot lazily, so `Rc::make_mut` doesn't copy the document on every
+  pointer move. See [Commands and undo](commands.md#undo-and-redo).
 * Do heavy work with `spawn_background`, and repaint custom pixels through
   `paint::FrameImages`.
 * Optimise dependencies in debug builds (`[profile.dev.package."*"] opt-level = 2`).
@@ -62,10 +66,17 @@ and press Ctrl+Shift+D (Cmd+Shift+D on macOS) to show the devtools panel.
   renders since start, and renders in the last second. Busy components
   turn red.
 
+The Performance tab and optional HUD (`App::perf_hud(true)` or
+`RIPPLET_DEVTOOLS=perf`, toggled at runtime with the `devtools.perf_hud`
+command) show frame time (last, average and worst over the last 2 s), frames
+over the 16.7 ms budget, component renders per frame and the components that
+spent the most time rendering in the last second; see [Devtools](devtools.md).
+
 A component re-renders when something it reads changes, and also when
 GPUI redraws the path above a changed view: if a component next to a
 fast-changing one shows the same render rate, wrap the busy part with
 `.cached(..)` (see above).
 
-`ripplet::devtools::snapshot()` returns the same numbers, so you can
-assert on them in tests (call `ripplet::devtools::enable()` first).
+`ripplet::devtools::snapshot()` returns the Overview numbers and
+`devtools::perf_snapshot()` the Performance numbers, so you can assert on
+them in tests (call `ripplet::devtools::enable()` first).

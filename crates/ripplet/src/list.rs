@@ -1,13 +1,15 @@
 //! Lists: keyed rows that keep their state ([`for_each`], like Solid's `<For>`
-//! or React's `key`), and virtualized lists for 10k+ rows ([`virtual_list`]).
+//! or React's `key`), and virtualized lists for 10k+ rows: [`virtual_list`]
+//! when rows share one height, [`variable_list`] when they don't.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, StyleRefinement, Styled,
-    UniformList, Window, div, uniform_list,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, List, ListAlignment, ListOffset, ListState,
+    ParentElement, StyleRefinement, Styled, UniformList, Window, div, list, px, uniform_list,
 };
 use ripplet_reactive::{Memo, Signal, current_owner, derived, memo, untrack, with_owner};
 
@@ -21,12 +23,23 @@ use crate::component::Component;
 /// `Memo<T>` that updates when *that* item changes, so editing one row re-renders
 /// only that row.
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # #[derive(Clone, PartialEq)]
+/// # struct Todo {
+/// #     id: u32,
+/// # }
+/// # fn todo_row(_: Memo<Todo>) -> Component {
+/// #     component(|| move |_, _| div())
+/// # }
+/// # fn main() {
+/// # let todo = Todo { id: 0 };
 /// component(move || {
-///     let todos = signal(vec![...]);
+///     let todos = signal(vec![todo]);
 ///     let rows = for_each(move || todos.get(), |t| t.id, |todo: Memo<Todo>| todo_row(todo));
 ///     move |_, _| div().children(rows.render())
-/// })
+/// });
+/// # }
 /// ```
 pub struct ForEach<T: 'static, K: 'static> {
     /// Distinguishes this list's rows from another list's with the same keys.
@@ -133,6 +146,7 @@ where
         self.keys.with(Vec::len)
     }
 
+    /// `true` when the list has no items.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -180,9 +194,13 @@ impl<T: PartialEq + 'static> ListSource<T> for Memo<Vec<T>> {
 /// 3 keeps its state while row 3 exists, whatever item is shown there. For
 /// state that follows an item, keep it in the item or in a store.
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn main() {
+/// # let lines = signal(vec![String::new()]);
 /// virtual_list("log", lines, |i, line: &String| div().h_6().child(format!("{i}: {line}")))
-///     .h_full()
+///     .h_full();
+/// # }
 /// ```
 pub fn virtual_list<T, E>(
     id: impl Into<ElementId>,
@@ -209,6 +227,136 @@ where
                         div().id(("ripplet-row", i)).w_full().child(row).into_any_element()
                     })
                     .collect::<Vec<AnyElement>>()
+            })
+        })
+    })
+    .w_full()
+}
+
+/// The state of a [`variable_list`]: the rows' measured heights and the
+/// scroll position. Create it once, in a component's setup, and pass it to
+/// the list each render.
+///
+/// It is a cheap handle (clones share the same state).
+#[derive(Clone)]
+pub struct ListHandle {
+    state: ListState,
+    /// The row count the state was last told about.
+    count: Rc<Cell<usize>>,
+    /// A row to reveal once the list knows it has that many rows.
+    pending_reveal: Rc<Cell<Option<usize>>>,
+}
+
+impl ListHandle {
+    /// An empty list's state, scrolled to the top.
+    pub fn new() -> Self {
+        ListHandle {
+            state: ListState::new(0, ListAlignment::Top, px(200.)),
+            count: Rc::new(Cell::new(0)),
+            pending_reveal: Rc::new(Cell::new(None)),
+        }
+    }
+
+    /// Scrolls to show row `index`: just enough if it has been drawn (its
+    /// height is known), otherwise to put it at the top of the list. The
+    /// list moves the next time it's drawn, so call it from an event handler
+    /// or before the list's view re-renders. Called before the list has
+    /// that many rows (say, in the render that first builds it), it waits
+    /// until it does.
+    pub fn scroll_to_reveal(&self, index: usize) {
+        if index >= self.count.get() {
+            // GPUI would clamp it to the end, and rows inserted later would
+            // push the anchor past them.
+            self.pending_reveal.set(Some(index));
+            return;
+        }
+        self.pending_reveal.set(None);
+        if self.state.bounds_for_item(index).is_some() {
+            self.state.scroll_to_reveal_item(index);
+        } else {
+            // GPUI places unmeasured rows by the heights it knows, which
+            // lands short of far rows: go to the row itself.
+            self.state.scroll_to(ListOffset { item_ix: index, offset_in_item: px(0.) });
+        }
+    }
+
+    /// Forgets every row's measured height, for when rows changed size
+    /// without the row count changing (say, a text size setting changed).
+    /// Rows in view are measured again as they're drawn.
+    pub fn remeasure(&self) {
+        let count = self.count.get();
+        self.state.splice(0..count, count);
+    }
+
+    /// The underlying GPUI list state, for anything this handle doesn't cover.
+    pub fn state(&self) -> &ListState {
+        &self.state
+    }
+}
+
+impl Default for ListHandle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A virtualized, scrollable list whose rows can each have their own height.
+/// Only the rows in view are built and measured, so it handles very long
+/// lists of mixed content (chat messages, page thumbnails of mixed sizes,
+/// search results with previews). Call in render, with a [`ListHandle`]
+/// created in setup; give it a height (e.g. `.h_full()` or `.flex_1()`).
+///
+/// When rows are added or removed at the end, the heights already measured
+/// are kept; any other change in the row count is treated as an edit at the
+/// end too, so rows whose size changed are re-measured when drawn. Call
+/// [`ListHandle::remeasure`] when rows change height in place.
+///
+/// Rows see the context of the component that rendered the list, and may
+/// contain components; as in [`virtual_list`], a row's identity is its index.
+///
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn main() {
+/// component(|| {
+///     let messages = signal(vec![String::from("Hi!"), String::from("A longer message\nover two lines")]);
+///     let handle = ListHandle::new();
+///     move |_, _| {
+///         variable_list(messages, &handle, |_, text: &String| div().p_2().child(text.clone())).h_full()
+///     }
+/// });
+/// # }
+/// ```
+pub fn variable_list<T, E>(
+    rows: impl ListSource<T>,
+    handle: &ListHandle,
+    render_row: impl Fn(usize, &T) -> E + 'static,
+) -> List
+where
+    T: 'static,
+    E: IntoElement,
+{
+    rows.track();
+    let count = rows.with_rows(<[T]>::len);
+    let old = handle.count.replace(count);
+    if count > old {
+        handle.state.splice(old..old, count - old);
+    } else if count < old {
+        handle.state.splice(count..old, 0);
+    }
+    if let Some(index) = handle.pending_reveal.get()
+        && index < count
+    {
+        handle.scroll_to_reveal(index);
+    }
+    let owner = current_owner();
+    list(handle.state.clone(), move |i, _window, _cx| {
+        with_owner(owner, || {
+            rows.with_rows(|all| match all.get(i) {
+                Some(row) => {
+                    let row = crate::component::key_scope(|| render_row(i, row).into_any_element());
+                    div().id(("ripplet-vrow", i)).w_full().child(row).into_any_element()
+                }
+                None => div().into_any_element(),
             })
         })
     })

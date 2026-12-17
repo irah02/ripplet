@@ -7,6 +7,49 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+### Performance
+- Closed dialogs, the command palette and the toast stack no longer re-render whenever an ancestor does (they are cached views; their own signals still update them). In Quire, together with caching its own title and status bars, component renders per scrolled frame fell from 29 to 6.
+
+### Added
+- `Command::also_keys(..)`: more shortcuts for a command besides its main one (menus show only the main one), e.g. keypad `mod-add` next to `mod-=`.
+- `command::is_enabled(id)`: whether a command exists and can run now, for input that should silently do nothing otherwise.
+- `window_size()`: the window's content size in logical pixels, tracked, for layouts that adapt to the window (how many columns a grid has).
+- Devtools count *wasted* renders: a component re-rendered only because an ancestor did, though nothing it reads changed. `ComponentStats::recent_wasted_renders`, and the perf HUD shows them, to find what to `.cached(..)`.
+- `wide_modal(open, title, max_width, body)`: a modal dialog that may grow wider than `modal`'s 560 px, for grids and pickers; it stays inside the window.
+- Icons: `BookOpen`, `FileDown`, `FileLock`, `FileOutput`, `Files`, `Gauge`, `Highlighter`, `Merge`, `PenTool`, `Printer`, `ShieldCheck`, `Signature`, `Split`, and for annotation tools `CircleDot`, `Cloud`, `LineSquiggle`, `MessageSquareQuote`, `MoveUpRight`, `Paperclip`, `PenLine`, `Pentagon`, `Slash`, `StickyNote`, `Strikethrough`, `TextCursorInput` (Lucide).
+
+### Changed
+- Linux: on hybrid-graphics machines (an Intel or AMD GPU driving the displays plus a discrete card), apps render on the display GPU. GPUI preferred the discrete card, which woke it from sleep (over a second at startup), loaded its driver (hundreds of MB) and copied every frame across. `RIPPLET_GPU=any`, `GPUI_DEVICE_ID` or the Vulkan loader's own variables override it.
+
+### Changed
+
+- `UndoHistory`: merged `transact_merging` steps no longer clone tracked values between changes. The first before snapshot is kept and the after snapshot is taken lazily when the step is sealed, replaced, undone/redone or inspected, so `Rc::make_mut` edits during a drag mutate in place after the first change instead of deep-copying the value on every move. Custom `push`/`push_step` steps take no snapshots.
+- The example apps moved out of this repository, history kept: Prism to [irah02/prism](https://github.com/irah02/prism), Notes and Files to [irah02/ripplet-examples](https://github.com/irah02/ripplet-examples) (`apps/`). Quire, a PDF reader built on the new list and image APIs, lives at [irah02/quire](https://github.com/irah02/quire).
+
+### Fixed
+
+- The app template's manifest is now `Cargo.toml.liquid`, so Cargo no longer fails with `invalid character '{' in package name: '{{project-name}}'` when a crate depends on Ripplet from git and Cargo scans every `Cargo.toml` in the checkout. `cargo generate` still renders it to `Cargo.toml`.
+- `sleep` compiles against upcoming GPUI, whose `timer` returns a `Timer` future rather than a `Task`; its signature is unchanged.
+- Text inputs: a reversed range from the platform IME no longer panics, and IME composition can't put line breaks into a single-line field. Covered by new fuzz tests (random edits, moves, IME calls and undo/redo over emoji, combining marks, CJK and RTL text).
+
+### Added
+- The app template now ships a `packaging/` folder (placeholder icon SVG and PNG, `.desktop` entry, `Info.plist`) and a GitHub Actions release workflow triggered by `v*` tags: Windows zip, universal macOS app (ad-hoc signed, not notarized) and Linux AppImage built with linuxdeploy.
+- Devtools Performance tab and optional HUD (`App::perf_hud(true)`, `RIPPLET_DEVTOOLS=perf`, or the `devtools.perf_hud` command / Ctrl+Shift+H): frame time (last, average and worst over the last 2 s), frames over the 16.7 ms budget, component renders per frame, and the top components by render time in the last second. Render closures are timed with `Instant`; `devtools::perf_snapshot()` returns the numbers, `devtools::perf_hud(..)` / `is_perf_hud()` control the HUD, and `ComponentStats::recent_render_time` carries recent render time. Hooks stay at a flag check when devtools are off.
+- `debounced(source, duration)` and `throttled(source, duration)`: read-only timed signals for search-as-you-type and live histograms. Debounced waits for the source to be quiet; throttled updates at most once per interval and always delivers the latest value at the end. Pending timers are cancelled when the owner is disposed, and they run on the test clock with `advance_clock` in headless tests.
+- `task(work)`: background work with reactive progress, status and result. The returned `TaskHandle` exposes `progress()` (0..=1), `status()` (`TaskStatus::{Running, Done, Cancelled, Failed}`), `result()`, and `cancel()`; dropping the handle cancels the task too. The closure receives a `TaskCtx` with `cancelled()` and `progress(f32)`, runs on the background executor, and returns `Option<T>`. `restartable(source, work)` is the latest-wins variant: it cancels the previous run whenever its source signal changes and publishes only the newest result, with `.debounce(duration)` to wait for a quiet period.
+- `paint::AsyncImages`: a GPU image cache for pixels that arrive later (document pages, map tiles, decoded photos). Views `want` what they show and paint it, or `get_or_nearest` stand-in while it loads; `finish` reports what's missing and frees unused images beyond a memory budget. `paint::snap_to_pixels`, `device_size` and `paint_pixel_exact` keep images on the device pixel grid so they aren't resampled.
+- `persisted_with(key, default, save, load)`: a persisted signal for a type stored in another form, such as an enum or `&'static str` stored by name; a stored value `load` rejects falls back to the default.
+- `variable_list(rows, &handle, render_row)` with `ListHandle`: a virtualized list whose rows each have their own height, measured as they're drawn (chat messages, thumbnails of mixed page sizes). `ListHandle::scroll_to_reveal` and `remeasure`.
+- New crate `ripplet-gpui-component`: use gpui-component (GPUI Kit) widgets in Ripplet apps. `install(app)` initialises it with Ripplet's theme colours (`sync_theme`), registers its icons and wraps windows in its `Root`; `input`, `slider`, `select`, `switch` and `checkbox` bind its widgets to signals both ways. Example: `cargo run -p ripplet-gpui-component --example gallery`.
+- `App::on_start`, `App::wrap_windows` and `App::extra_assets`: hooks for libraries that need initialising, their own window root, or their own assets.
+- Devtools Graph tab: the live reactive graph as a tree by owner (scopes, signals, memos, effects, renders), each labelled with its type and where it was created, recently changed nodes marked; select one for its write/run count and its edges (what it reads, what reads it), and click an edge to follow it. `RIPPLET_DEVTOOLS=graph` opens on it.
+- `reactive::graph()`: a snapshot of every live node (`GraphNode`: kind, owner, sources, subscribers, creation location, value type, change count). Signals, memos, effects, watches and roots record where they were created (`#[track_caller]`); `reactive::set_debug_location` lets frameworks label scopes they create for user code.
+
+## [1.1.1] - 2026-12-17
+
+### Fixed
+- macOS: text renders. Ripplet now enables `gpui_platform`'s `font-kit` feature; without it, GPUI's macOS backend uses a no-op text system, so apps drew every widget but no text.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added

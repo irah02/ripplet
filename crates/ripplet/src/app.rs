@@ -11,8 +11,14 @@ use crate::ui::Theme;
 
 /// Opens a window running a root component.
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn app_root() -> Component {
+/// #     component(|| move |_, _| div())
+/// # }
+/// # fn main() {
 /// ripplet::App::new("My app").size(900., 640.).run(|| app_root());
+/// # }
 /// ```
 pub struct App {
     title: SharedString,
@@ -24,14 +30,31 @@ pub struct App {
     fonts: Vec<&'static [u8]>,
     font_family: Option<SharedString>,
     devtools: bool,
+    perf_hud: bool,
     automation: bool,
     // AssertUnwindSafe: the builder is plain configuration; keeps `App`
     // UnwindSafe as it was in 1.0.
     assets: Option<std::panic::AssertUnwindSafe<Box<dyn gpui::AssetSource>>>,
+    hooks: std::panic::AssertUnwindSafe<Hooks>,
 }
 
+/// What extensions (such as component-library adapters) add to an app.
+#[derive(Default)]
+struct Hooks {
+    on_start: Vec<OnStart>,
+    wrap_windows: Option<WrapWindow>,
+    extra_assets: Vec<Box<dyn gpui::AssetSource>>,
+}
+
+type OnStart = Box<dyn FnOnce(&Theme, &mut gpui::App) + Send + Sync>;
+type WrapWindow =
+    std::sync::Arc<dyn Fn(gpui::AnyView, &mut gpui::Window, &mut gpui::App) -> gpui::AnyView + Send + Sync>;
+
 impl App {
+    /// An app whose first window is titled `title`. Configure it with the
+    /// builder methods, then call [`run`](Self::run).
     pub fn new(title: impl Into<SharedString>) -> Self {
+        let env = std::env::var_os("RIPPLET_DEVTOOLS");
         App {
             title: title.into(),
             width: 960.0,
@@ -41,9 +64,11 @@ impl App {
             app_id: None,
             fonts: Vec::new(),
             font_family: None,
-            devtools: std::env::var_os("RIPPLET_DEVTOOLS").is_some_and(|v| v != "0"),
+            devtools: env.as_ref().is_some_and(|v| v != "0"),
+            perf_hud: env.as_ref().is_some_and(|v| v == "perf"),
             automation: false,
             assets: None,
+            hooks: Default::default(),
         }
     }
 
@@ -52,6 +77,26 @@ impl App {
     /// when the app runs with `RIPPLET_DEVTOOLS=1`. See [`crate::devtools`].
     pub fn devtools(mut self, on: bool) -> Self {
         self.devtools = on;
+        self
+    }
+
+    /// Shows the frame-time performance HUD over every window and enables
+    /// devtools. Also on when the app runs with `RIPPLET_DEVTOOLS=perf`; the
+    /// `devtools.perf_hud` command toggles it at runtime and
+    /// [`devtools::perf_hud`](crate::devtools::perf_hud) does the same from
+    /// code. See [`crate::devtools`].
+    ///
+    /// ```no_run
+    /// # use ripplet::prelude::*;
+    /// # fn app_root() -> Component {
+    /// #     component(|| move |_, _| div())
+    /// # }
+    /// # fn main() {
+    /// ripplet::App::new("My app").perf_hud(true).run(app_root);
+    /// # }
+    /// ```
+    pub fn perf_hud(mut self, on: bool) -> Self {
+        self.perf_hud = on;
         self
     }
 
@@ -70,17 +115,47 @@ impl App {
         self
     }
 
+    /// Runs `f` once GPUI has started, after Ripplet's own setup and before
+    /// the first window opens, with the app's theme. For libraries that need
+    /// initialising, such as `gpui_component::init`. Calls run in order.
+    pub fn on_start(mut self, f: impl FnOnce(&Theme, &mut gpui::App) + Send + Sync + 'static) -> Self {
+        self.hooks.on_start.push(Box::new(f));
+        self
+    }
+
+    /// Wraps every window's root view (Ripplet's, holding the app) in the
+    /// view `wrap` returns: for component libraries whose windows need their
+    /// own root, such as gpui-component's `Root`. A later call replaces an
+    /// earlier one.
+    pub fn wrap_windows(
+        mut self,
+        wrap: impl Fn(gpui::AnyView, &mut gpui::Window, &mut gpui::App) -> gpui::AnyView + Send + Sync + 'static,
+    ) -> Self {
+        self.hooks.wrap_windows = Some(std::sync::Arc::new(wrap));
+        self
+    }
+
+    /// Another asset source, searched after the app's own [`assets`](Self::assets)
+    /// (and after earlier extra sources): for a library's icons.
+    pub fn extra_assets(mut self, source: impl gpui::AssetSource) -> Self {
+        self.hooks.extra_assets.push(Box::new(source));
+        self
+    }
+
+    /// The first window's size in logical pixels (default 960 × 640).
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.width = width;
         self.height = height;
         self
     }
 
+    /// The theme every window provides to its components (default [`Theme::dark`]).
     pub fn theme(mut self, theme: Theme) -> Self {
         self.theme = theme;
         self
     }
 
+    /// Whether closing the last window quits the app (default `true`).
     pub fn quit_on_close(mut self, quit: bool) -> Self {
         self.quit_on_close = quit;
         self
@@ -124,9 +199,16 @@ impl App {
             fonts,
             font_family,
             devtools,
+            perf_hud,
             automation,
             assets,
+            hooks: std::panic::AssertUnwindSafe(hooks),
         } = self;
+        let Hooks { on_start, wrap_windows, extra_assets } = hooks;
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        prefer_display_gpu();
+        let sources: Vec<Box<dyn gpui::AssetSource>> =
+            assets.map(|a| a.0).into_iter().chain(extra_assets).collect();
         let automation = match automation {
             true => match crate::automation::Options::from_args(std::env::args().skip(1)) {
                 Ok(options) => Some(options),
@@ -137,13 +219,14 @@ impl App {
             },
             false => None,
         };
-        if devtools {
+        if devtools || perf_hud {
             crate::devtools::enable();
+            crate::devtools::perf_hud(perf_hud);
         }
         set_app_name(app_id.as_deref().unwrap_or(&title));
         #[cfg(feature = "persist")]
         crate::persist::set_default_location(app_id.as_deref().unwrap_or(&title));
-        gpui_platform::application().with_assets(crate::icons::Assets(assets.map(|a| a.0))).run(
+        gpui_platform::application().with_assets(crate::icons::Assets(sources)).run(
             move |cx: &mut gpui::App| {
                 // Names the app in notifications (and Windows' taskbar grouping).
                 cx.set_app_identity(app_id.as_deref().unwrap_or(&title), &title);
@@ -169,9 +252,13 @@ impl App {
                     })
                     .detach();
                 }
+                for f in on_start {
+                    f(&theme, cx);
+                }
                 let font_family = font_family.or_else(|| default_font_family(cx));
-                WINDOW_DEFAULTS
-                    .with(|d| *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id }));
+                WINDOW_DEFAULTS.with(|d| {
+                    *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id, wrap: wrap_windows })
+                });
                 open_window(cx, NewWindow::new(title).size(width, height), root);
                 cx.activate(true);
                 if let Some(options) = automation {
@@ -188,6 +275,7 @@ struct WindowDefaults {
     theme: Theme,
     font_family: Option<SharedString>,
     app_id: Option<String>,
+    wrap: Option<WrapWindow>,
 }
 
 thread_local! {
@@ -204,6 +292,7 @@ pub struct NewWindow {
 }
 
 impl NewWindow {
+    /// A window titled `title`, sized 960 × 640 unless [`size`](Self::size) says otherwise.
     pub fn new(title: impl Into<SharedString>) -> Self {
         NewWindow { title: title.into(), width: 640.0, height: 480.0, min_size: None, theme: None }
     }
@@ -229,10 +318,19 @@ impl NewWindow {
 
 /// Opens another window running `root()`, from any event handler:
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # #[derive(Clone, Copy)]
+/// # struct State;
+/// # fn settings(_: State) -> Component {
+/// #     component(|| move |_, _| div())
+/// # }
+/// # fn main() {
+/// # let state = State;
 /// ui::button("prefs", "Settings…", Variant::Ghost).on_click(move |_, _, cx| {
 ///     ripplet::open_window(cx, NewWindow::new("Settings").size(480., 360.), move || settings(state));
-/// })
+/// });
+/// # }
 /// ```
 ///
 /// The window gets the app's theme, font, toasts and focus handling. It
@@ -245,10 +343,12 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
         theme: Theme::dark(),
         font_family: None,
         app_id: None,
+        wrap: None,
     });
     let NewWindow { title, width, height, min_size, theme } = new;
     let theme = theme.unwrap_or(defaults.theme);
     let font_family = defaults.font_family;
+    let wrap = defaults.wrap;
     let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -266,9 +366,22 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
         let shell = cx.new(|cx| Shell::new(root, font_family, window, cx));
         // Keep the theme scope alive as long as the window's root view.
         shell.update(cx, |shell, cx| shell.root.update(cx, |root, _| root.retain(theme_root)));
-        shell
+        let view: gpui::AnyView = match &wrap {
+            Some(wrap) => wrap(shell.into(), window, cx),
+            None => shell.into(),
+        };
+        cx.new(|_| Frame(view))
     })
     .detach_and_log_err(cx);
+}
+
+/// A window's root view: the shell, or what an extension wrapped it in.
+struct Frame(gpui::AnyView);
+
+impl Render for Frame {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        self.0.clone()
+    }
 }
 
 /// The window's root view: the app plus the overlay layer (toasts) above it.
@@ -307,8 +420,50 @@ impl Shell {
     }
 }
 
+thread_local! {
+    static WINDOW_SIZE: std::cell::Cell<Option<ripplet_reactive::Signal<(f32, f32)>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+fn window_size_signal() -> ripplet_reactive::Signal<(f32, f32)> {
+    WINDOW_SIZE.with(|w| match w.get() {
+        Some(s) => s,
+        None => {
+            let (root, s) = ripplet_reactive::Root::new(|| ripplet_reactive::signal((0., 0.)));
+            std::mem::forget(root); // app-lifetime
+            w.set(Some(s));
+            s
+        }
+    })
+}
+
+/// The app window's content size in logical pixels, tracked: a component
+/// that reads it re-renders when the window is resized, e.g. to choose how
+/// many columns a grid has. `(0, 0)` before the first frame.
+///
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn main() {
+/// let columns = component(|| move |_, _| {
+///     let (width, _) = window_size();
+///     let n = if width > 1100. { 4 } else if width > 800. { 3 } else { 2 };
+///     div().grid().grid_cols(n)
+/// });
+/// # }
+/// ```
+pub fn window_size() -> (f32, f32) {
+    window_size_signal().get()
+}
+
 impl Render for Shell {
-    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        let _frame = crate::devtools::frame();
+        let viewport = window.viewport_size();
+        let size = (f32::from(viewport.width), f32::from(viewport.height));
+        let signal = window_size_signal();
+        if signal.get_untracked() != size {
+            signal.set(size);
+        }
         FIRST_RENDER.with(|f| f.set(true));
         let root = div().track_focus(&self.focus);
         let root = match &self.font_family {
@@ -320,7 +475,7 @@ impl Render for Shell {
             .size_full()
             .relative()
             .child(self.root.clone())
-            .child(self.toaster.clone())
+            .child(self.toaster.clone().cached(crate::overlay::fill_overlay()))
             .children(self.devtools.clone())
     }
 }
@@ -392,4 +547,141 @@ pub fn app_data_dir() -> Option<std::path::PathBuf> {
     let dir = data_dir_for(&name)?;
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
+}
+
+/// On hybrid-graphics Linux machines (an integrated GPU driving the
+/// displays plus a discrete NVIDIA or AMD card), renders on the GPU that
+/// drives the displays.
+///
+/// GPUI ranks discrete GPUs first unless it can tell which GPU the
+/// compositor uses, which it often can't. On a laptop that means waking the
+/// discrete card from its power-saving sleep (over a second at startup),
+/// loading its driver (hundreds of MB), copying every frame across to the
+/// display GPU, and draining the battery. A UI app gains nothing from it,
+/// so Ripplet hides the other GPUs' Vulkan drivers from GPUI, which keeps
+/// the discrete card asleep.
+///
+/// Nothing changes when the user chose already (`GPUI_DEVICE_ID`,
+/// `VK_LOADER_DRIVERS_SELECT`, `VK_ICD_FILENAMES` or `VK_DRIVER_FILES` is
+/// set), with `RIPPLET_GPU=any`, or when the display GPU is the only one or
+/// isn't Intel or AMD.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn prefer_display_gpu() {
+    const USER_CHOICES: &[&str] =
+        &["GPUI_DEVICE_ID", "VK_LOADER_DRIVERS_SELECT", "VK_ICD_FILENAMES", "VK_DRIVER_FILES"];
+    if USER_CHOICES.iter().any(|k| std::env::var_os(k).is_some())
+        || std::env::var("RIPPLET_GPU").is_ok_and(|v| v == "any")
+    {
+        return;
+    }
+    let Some(choice) = display_gpu_choice(std::path::Path::new("/sys/class/drm")) else { return };
+    // Only hide the other drivers when the display GPU's own one is installed.
+    let needle = choice.driver_glob.trim_matches('*');
+    let installed = ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d", "/usr/local/share/vulkan/icd.d"]
+        .iter()
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flatten()
+        .flatten()
+        .any(|entry| entry.file_name().to_string_lossy().contains(needle));
+    if !installed {
+        return;
+    }
+    // SAFETY: called at the start of `App::run`, before GPUI starts its
+    // threads; nothing else reads the environment concurrently.
+    unsafe {
+        std::env::set_var("VK_LOADER_DRIVERS_SELECT", choice.driver_glob);
+        std::env::set_var("GPUI_DEVICE_ID", format!("{:#06x}", choice.device));
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd", test))]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct GpuChoice {
+    pub(crate) device: u32,
+    pub(crate) driver_glob: &'static str,
+}
+
+/// Reads `<drm>/card*/device/{vendor,device,boot_vga}`: when there is more
+/// than one GPU and the boot (display) GPU is Intel or AMD, returns its
+/// device id and a Vulkan loader glob matching only its driver.
+#[cfg(any(target_os = "linux", target_os = "freebsd", test))]
+pub(crate) fn display_gpu_choice(drm: &std::path::Path) -> Option<GpuChoice> {
+    let read_hex = |path: std::path::PathBuf| -> Option<u32> {
+        let text = std::fs::read_to_string(path).ok()?;
+        u32::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()
+    };
+    let mut gpus = Vec::new();
+    for entry in std::fs::read_dir(drm).ok()?.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        // card0, card1…, not connectors like card0-DP-1.
+        if !name.strip_prefix("card").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        {
+            continue;
+        }
+        let dev = entry.path().join("device");
+        let (Some(vendor), Some(device)) = (read_hex(dev.join("vendor")), read_hex(dev.join("device")))
+        else {
+            continue;
+        };
+        let boot = read_hex(dev.join("boot_vga")) == Some(1);
+        if !gpus.iter().any(|&(v, d, _)| (v, d) == (vendor, device)) {
+            gpus.push((vendor, device, boot));
+        }
+    }
+    if gpus.len() < 2 {
+        return None;
+    }
+    let &(vendor, device, _) = gpus.iter().find(|g| g.2)?;
+    let driver_glob = match vendor {
+        0x8086 => "*intel*",
+        0x1002 => "*radeon*",
+        _ => return None,
+    };
+    Some(GpuChoice { device, driver_glob })
+}
+
+#[cfg(test)]
+mod gpu_tests {
+    use super::{GpuChoice, display_gpu_choice};
+
+    fn card(root: &std::path::Path, name: &str, vendor: &str, device: &str, boot: Option<&str>) {
+        let dev = root.join(name).join("device");
+        std::fs::create_dir_all(&dev).unwrap();
+        std::fs::write(dev.join("vendor"), format!("{vendor}\n")).unwrap();
+        std::fs::write(dev.join("device"), format!("{device}\n")).unwrap();
+        if let Some(boot) = boot {
+            std::fs::write(dev.join("boot_vga"), format!("{boot}\n")).unwrap();
+        }
+    }
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("ripplet-gpu-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn hybrid_laptops_render_on_the_display_gpu() {
+        let drm = temp("hybrid");
+        card(&drm, "card0", "0x10de", "0x2520", Some("0"));
+        card(&drm, "card1", "0x8086", "0x9a68", Some("1"));
+        std::fs::create_dir_all(drm.join("card1-eDP-1")).unwrap();
+        assert_eq!(display_gpu_choice(&drm), Some(GpuChoice { device: 0x9a68, driver_glob: "*intel*" }));
+        card(&drm, "card1", "0x1002", "0x1638", Some("1"));
+        assert_eq!(display_gpu_choice(&drm), Some(GpuChoice { device: 0x1638, driver_glob: "*radeon*" }));
+    }
+
+    #[test]
+    fn single_gpus_and_discrete_displays_are_left_alone() {
+        let drm = temp("single");
+        card(&drm, "card0", "0x8086", "0x9a68", Some("1"));
+        assert_eq!(display_gpu_choice(&drm), None, "only one GPU");
+        card(&drm, "card1", "0x10de", "0x2520", Some("0"));
+        card(&drm, "card0", "0x8086", "0x9a68", Some("0"));
+        card(&drm, "card1", "0x10de", "0x2520", Some("1"));
+        assert_eq!(display_gpu_choice(&drm), None, "the display GPU is NVIDIA");
+        assert_eq!(display_gpu_choice(&drm.join("missing")), None);
+    }
 }

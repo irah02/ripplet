@@ -6,11 +6,27 @@
 //! a whole drag becomes one undo step. The history must `track` the signal
 //! (as for any undoable change).
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # struct Brush {
+//! #     size: Signal<f32>,
+//! #     color: Signal<Hsla>,
+//! # }
+//! # struct Layer {
+//! #     opacity: Signal<f32>,
+//! # }
+//! # fn main() {
+//! # let brush = Brush { size: signal(100.0), color: signal(hsla(0.0, 0.0, 0.0, 1.0)) };
+//! # let layer = Layer { opacity: signal(1.0) };
+//! # let history = UndoHistory::new();
+//! # let _ = history.track(brush.size);
+//! # let _ = history.track(brush.color);
+//! # let _ = history.track(layer.opacity);
 //! div()
 //!     .child(number_field("size", brush.size).label("Size").range(1., 500.).suffix("px"))
 //!     .child(slider("opacity", layer.opacity, 0.0..=1.0).history(history, "Opacity"))
-//!     .child(color_picker("color", brush.color).history(history, "Brush colour"))
+//!     .child(color_picker("color", brush.color).history(history, "Brush colour"));
+//! # }
 //! ```
 
 use std::ops::RangeInclusive;
@@ -199,6 +215,7 @@ pub struct NumberField {
 }
 
 impl NumberField {
+    /// Limits the value to `min..=max`.
     pub fn range(mut self, min: f32, max: f32) -> Self {
         self.range = min..=max;
         self
@@ -223,6 +240,8 @@ impl NumberField {
         self.suffix = Some(suffix.into());
         self
     }
+    /// Makes each edit (a drag, an arrow-key run, a typed value) one step in
+    /// `history`, labelled `label`.
     pub fn history(mut self, history: UndoHistory, label: impl Into<SharedString>) -> Self {
         self.recorder = Recorder(Some((history, label.into())));
         self
@@ -397,6 +416,7 @@ impl ColorPicker {
         self.alpha = false;
         self
     }
+    /// Makes each drag or hex edit one step in `history`, labelled `label`.
     pub fn history(mut self, history: UndoHistory, label: impl Into<SharedString>) -> Self {
         self.recorder = Recorder(Some((history, label.into())));
         self
@@ -685,6 +705,7 @@ impl Curves {
         self.size = size;
         self
     }
+    /// Makes each point drag, add or remove one step in `history`, labelled `label`.
     pub fn history(mut self, history: UndoHistory, label: impl Into<SharedString>) -> Self {
         self.recorder = Recorder(Some((history, label.into())));
         self
@@ -845,11 +866,14 @@ impl IntoElement for Curves {
 /// One colour stop of a gradient, at `position` in 0..=1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GradientStop {
+    /// Where the stop sits along the gradient, from 0 to 1.
     pub position: f32,
+    /// The stop's colour.
     pub color: Hsla,
 }
 
 impl GradientStop {
+    /// A stop at `position` (0 to 1) with `color`.
     pub fn new(position: f32, color: impl Into<Hsla>) -> Self {
         GradientStop { position, color: color.into() }
     }
@@ -896,6 +920,7 @@ pub struct GradientEditor {
 }
 
 impl GradientEditor {
+    /// Makes each stop drag, add or remove one step in `history`, labelled `label`.
     pub fn history(mut self, history: UndoHistory, label: impl Into<SharedString>) -> Self {
         self.recorder = Recorder(Some((history, label.into())));
         self

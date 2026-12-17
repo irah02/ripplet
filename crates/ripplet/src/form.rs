@@ -3,7 +3,10 @@
 //! Errors are derived values: they update as the user types, and they show
 //! once a field was edited or the form was submitted.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn sign_up(_email: String, _password: String) {}
+//! # fn main() {
 //! component(|| {
 //!     let form = form();
 //!     let email = form.field(signal(String::new()), [rules::required("Enter your email"), rules::email()]);
@@ -15,7 +18,8 @@
 //!             .child(ui::button("go", "Sign up", Variant::Primary)
 //!                 .on_click(move |_, _, _| form.submit(|| sign_up(email.get(), password.get()))))
 //!     }
-//! })
+//! });
+//! # }
 //! ```
 
 use std::rc::Rc;
@@ -99,6 +103,7 @@ impl Form {
 }
 
 impl<T: Clone + 'static> Field<T> {
+    /// The field's current value (tracked).
     pub fn get(&self) -> T {
         self.value.get()
     }
@@ -114,6 +119,7 @@ impl<T: Clone + 'static> Field<T> {
         self.error.get()
     }
 
+    /// `true` when every rule passes (tracked), whether or not the field was edited.
     pub fn is_valid(&self) -> bool {
         self.error.with(Option::is_none)
     }
@@ -123,6 +129,7 @@ impl<T: Clone + 'static> Field<T> {
 pub mod rules {
     use super::*;
 
+    /// A rule that fails with the message `check` returns.
     pub fn custom<T: 'static>(check: impl Fn(&T) -> Option<SharedString> + 'static) -> Rule<T> {
         Rc::new(check)
     }
@@ -133,11 +140,13 @@ pub mod rules {
         custom(move |v: &String| v.trim().is_empty().then(|| message.clone()))
     }
 
+    /// Fails with `message` when the text has fewer than `n` characters.
     pub fn min_len(n: usize, message: impl Into<SharedString>) -> Rule<String> {
         let message = message.into();
         custom(move |v: &String| (v.chars().count() < n).then(|| message.clone()))
     }
 
+    /// Fails with `message` when the text has more than `n` characters.
     pub fn max_len(n: usize, message: impl Into<SharedString>) -> Rule<String> {
         let message = message.into();
         custom(move |v: &String| (v.chars().count() > n).then(|| message.clone()))

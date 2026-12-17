@@ -142,6 +142,118 @@ fn merging_steps_and_limits(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn merged_changes_do_not_clone_tracked_values_between_changes(cx: &mut TestAppContext) {
+    let _cx = mount(cx, || component(|| move |_, _| div()));
+    struct Buffer {
+        bytes: Vec<u8>,
+        clones: std::rc::Rc<std::cell::Cell<usize>>,
+    }
+    impl PartialEq for Buffer {
+        fn eq(&self, other: &Self) -> bool {
+            self.bytes == other.bytes
+        }
+    }
+    impl Clone for Buffer {
+        fn clone(&self) -> Self {
+            self.clones.set(self.clones.get() + 1);
+            Buffer { bytes: self.bytes.clone(), clones: self.clones.clone() }
+        }
+    }
+
+    let clones = std::rc::Rc::new(std::cell::Cell::new(0));
+    let h = UndoHistory::new();
+    let data = h.track(signal(std::rc::Rc::new(Buffer { bytes: vec![0; 1024], clones: clones.clone() })));
+    for i in 0..5u8 {
+        h.transact_merging("brush", "Brush", || {
+            data.update(|d| {
+                let strong = std::rc::Rc::strong_count(d);
+                if i == 0 {
+                    assert_eq!(strong, 2, "the first change holds its before snapshot");
+                } else {
+                    assert_eq!(strong, 1, "no extra Rc held between merged changes");
+                }
+                std::rc::Rc::make_mut(d).bytes.push(i);
+            });
+        });
+    }
+
+    assert_eq!(clones.get(), 1, "only the first change copies the buffer");
+    assert_eq!(data.with_untracked(std::rc::Rc::strong_count), 1, "the after snapshot is lazy");
+    h.seal();
+    assert_eq!(data.with_untracked(std::rc::Rc::strong_count), 2, "sealing takes the after snapshot");
+    assert_eq!(clones.get(), 1, "cloning the Rc doesn't copy the buffer");
+
+    assert_eq!(h.steps(), ["Brush"]);
+    assert!(h.undo());
+    assert_eq!(data.with_untracked(|d| d.bytes.clone()), vec![0; 1024]);
+    assert!(h.redo());
+    let mut expected = vec![0u8; 1024];
+    expected.extend(0..5);
+    assert_eq!(data.with_untracked(|d| d.bytes.clone()), expected);
+    assert_eq!(clones.get(), 1);
+}
+
+#[gpui::test]
+fn custom_steps_undo_and_redo(cx: &mut TestAppContext) {
+    let _cx = mount(cx, || component(|| move |_, _| div()));
+    let h = UndoHistory::new();
+    let value = std::rc::Rc::new(std::cell::Cell::new(0));
+    let (u, r) = (value.clone(), value.clone());
+    h.push("Paint", move || u.set(0), move || r.set(1));
+    value.set(1);
+    assert_eq!(h.steps(), ["Paint"]);
+    assert_eq!(h.undo_label().as_deref(), Some("Paint"));
+    assert!(h.undo());
+    assert_eq!(value.get(), 0);
+    assert_eq!(h.redo_label().as_deref(), Some("Paint"));
+    assert!(h.redo());
+    assert_eq!(value.get(), 1);
+    assert!(!h.redo());
+
+    let (u, r) = (value.clone(), value.clone());
+    h.push_step("Ink", move || u.set(1), move || r.set(2));
+    value.set(2);
+    assert_eq!(h.steps(), ["Paint", "Ink"]);
+    assert!(h.undo());
+    assert_eq!(value.get(), 1);
+    assert!(h.redo());
+    assert_eq!(value.get(), 2);
+}
+
+#[gpui::test]
+fn seal_ends_merging_and_reads_do_not_break_runs(cx: &mut TestAppContext) {
+    let _cx = mount(cx, || component(|| move |_, _| div()));
+    let h = UndoHistory::new();
+    let v = h.track(signal(0));
+
+    h.transact_merging("drag", "Drag", || v.set(1));
+    assert_eq!(h.steps(), ["Drag"], "reading the history takes the after snapshot");
+    h.transact_merging("drag", "Drag", || v.set(2));
+    assert_eq!(h.steps(), ["Drag"], "reading doesn't end the run");
+
+    h.seal();
+    h.seal();
+    h.transact_merging("drag", "Drag", || v.set(3));
+    assert_eq!(h.steps(), ["Drag", "Drag"]);
+    h.transact_merging("other", "Other", || v.set(4));
+    assert_eq!(h.steps(), ["Drag", "Drag", "Other"]);
+    h.transact_merging("other", "Different", || v.set(5));
+    assert_eq!(h.steps(), ["Drag", "Drag", "Other"], "the same key merges whatever the label");
+
+    for (expected, step) in [(3, "Other"), (2, "Drag"), (0, "Drag")] {
+        assert_eq!(h.undo_label().as_deref(), Some(step));
+        assert!(h.undo());
+        assert_eq!(v.get_untracked(), expected);
+    }
+    assert!(!h.can_undo());
+    for expected in [2, 3, 5] {
+        assert!(h.redo());
+        assert_eq!(v.get_untracked(), expected);
+    }
+    assert!(!h.redo());
+}
+
+#[gpui::test]
 fn undoable_commands_and_undo_keys_yield_to_text_fields(cx: &mut TestAppContext) {
     let slot = std::rc::Rc::new(std::cell::Cell::new(None));
     let s = slot.clone();
@@ -319,4 +431,25 @@ mod automation {
         let list = handle_json(&json!({"list": true}));
         assert!(list["ok"].as_array().unwrap().iter().any(|c| c["id"] == "layer.add"));
     }
+}
+
+#[gpui::test]
+fn also_keys_run_the_command_but_menus_show_the_main_shortcut(cx: &mut TestAppContext) {
+    let count = signal(0);
+    let cx = mount(cx, move || {
+        component(move || {
+            command::register(
+                Command::new("zoom.in", "Zoom In")
+                    .keys("mod-=")
+                    .also_keys("mod-add")
+                    .run(move || count.update(|c| *c += 1)),
+            );
+            move |_, _| div()
+        })
+    });
+    press(cx, &format!("{MOD}-="));
+    press(cx, &format!("{MOD}-add"));
+    assert_eq!(count.get_untracked(), 2, "both shortcuts run it");
+    let info = command::commands().into_iter().find(|c| c.id == "zoom.in").unwrap();
+    assert_eq!(info.keys.as_deref(), Some(command::format_keys("mod-=").as_str()));
 }

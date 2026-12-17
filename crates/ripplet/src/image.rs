@@ -1,4 +1,4 @@
-//! [`image`]: decodes encoded image bytes or a file off the UI thread and
+//! [`image()`]: decodes encoded image bytes or a file off the UI thread and
 //! shows the result, freeing the GPU texture when the image changes or the
 //! component unmounts.
 //!
@@ -6,8 +6,12 @@
 //! dropped explicitly, so showing `img(ImageSource::Render(..))` for avatars
 //! or QR codes that come and go leaks GPU memory. `image` owns that lifecycle.
 //!
-//! ```ignore
-//! div().size(px(48.)).rounded_full().overflow_hidden().child(image(avatar_bytes.clone()))
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn main() {
+//! # let avatar_bytes = Vec::<u8>::new();
+//! div().size(px(48.)).rounded_full().overflow_hidden().child(image(avatar_bytes.clone()));
+//! # }
 //! ```
 
 use std::cell::RefCell;
@@ -27,11 +31,13 @@ use crate::paint::PixelBuffer;
 use crate::scheduler::{free_image_later, spawn_background, spawn_local};
 use crate::ui::use_theme;
 
-/// What [`image`] shows: encoded bytes (PNG, JPEG, GIF, WebP) or a file.
+/// What [`image()`] shows: encoded bytes (PNG, JPEG, GIF, WebP) or a file.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub enum ImageData {
+    /// Encoded image bytes (PNG, JPEG, GIF or WebP).
     Bytes(Arc<[u8]>),
+    /// A path to an image file, loaded on a background thread.
     File(PathBuf),
 }
 
@@ -76,7 +82,7 @@ pub fn image(data: impl Into<ImageData>) -> Image {
     Image { data: data.into(), fit: ObjectFit::Contain, location: Location::caller(), key: None }
 }
 
-/// Builder returned by [`image`]. Usable directly as a child element.
+/// Builder returned by [`image()`]. Usable directly as a child element.
 pub struct Image {
     data: ImageData,
     fit: ObjectFit,

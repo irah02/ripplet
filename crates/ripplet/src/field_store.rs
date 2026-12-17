@@ -6,7 +6,12 @@
 //! signal per field, so a view that reads `doc.zoom` doesn't re-render when
 //! `doc.title` changes:
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # #[derive(Store, Clone, PartialEq)]
+//! # struct Brush {
+//! #     size: f32,
+//! # }
 //! #[derive(Store, Clone, PartialEq)]
 //! struct Doc {
 //!     title: String,
@@ -14,13 +19,17 @@
 //!     #[store(nested)]
 //!     brush: Brush, // Brush derives Store too: doc.brush.size is a signal
 //! }
-//!
-//! let doc = field_store(Doc { .. });   // a DocStore, Copy
+//! # fn main() {
+//! # let initial = Doc { title: String::new(), zoom: 1.0, brush: Brush { size: 1.0 } };
+//! # let loaded = Doc { title: String::new(), zoom: 2.0, brush: Brush { size: 1.0 } };
+//! # let history = UndoHistory::new();
+//! let doc = field_store(initial);      // a DocStore, Copy
 //! doc.zoom.set(2.0);                   // only readers of zoom update
 //! doc.brush.size.update(|s| *s += 1.0);
 //! let snapshot: Doc = doc.get();       // the whole value (reads every field)
 //! doc.set(loaded);                     // sets only the fields that differ
 //! doc.track(&history);                 // every field in undo snapshots
+//! # }
 //! ```
 //!
 //! Plain fields need `Clone + PartialEq`. The generated store is named
@@ -39,6 +48,7 @@ pub trait FieldStore: Sized + 'static {
 
 /// What every generated store can do as a whole.
 pub trait FieldStoreOps: Copy + 'static {
+    /// The struct this store holds, field by field.
     type Value;
 
     /// The whole value, read from every field (tracked).

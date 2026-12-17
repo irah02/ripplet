@@ -46,6 +46,60 @@ let textures = resource(|| (), |_| async {
 signals), and `sleep(duration)` is a timer. Keep the returned task alive, or
 `.detach()` it, or drop it in `on_cleanup` to cancel.
 
+### Tasks with progress and cancellation
+
+For synchronous work that reports progress and can be stopped — extracting a
+batch of PDF pages, decoding many files — use `task`. It runs on the
+background executor and returns a reactive handle:
+
+```rust
+let extraction = task(|ctx: TaskCtx| {
+    for i in 0..n {
+        if ctx.cancelled() {
+            return None;
+        }
+        ctx.progress(i as f32 / n as f32);
+        extract_page(i);
+    }
+    Some(pages)
+});
+```
+
+`extraction.progress()` (0..=1), `extraction.status()` and
+`extraction.result()` are signals: read them in render to show a progress
+bar, a spinner or a retry button. `status()` is `TaskStatus::Running`,
+`Done`, `Cancelled` or `Failed` (a panic in the closure). Return `Some`
+with the result or `None` once cancelled.
+
+Dropping the handle cancels the task, as does `extraction.cancel()`. Keep the
+handle in a component setup (and move it into render, or store it in a signal)
+and the work stops when the component unmounts. Check `ctx.cancelled()`
+between chunks so the background thread returns quickly.
+
+### Latest wins: `restartable`
+
+When only the newest result matters — filter previews while typing, search
+results, a rendered page after zooming — `restartable(source, work)` reruns
+whenever `source` changes, cancels the previous run, and never publishes a
+stale result:
+
+```rust
+let query = signal(String::new());
+let previews = restartable(query, |query, ctx: TaskCtx| {
+    if ctx.cancelled() {
+        return None;
+    }
+    Some(filter_previews(&query))
+})
+.debounce(Duration::from_millis(150));
+```
+
+`source` can be a signal, a memo, or a closure that reads signals. Without
+`.debounce(..)` a run starts as soon as the source changes; with it, rapid
+changes coalesce and the run starts after the quiet period. The handle has
+the same `progress()`, `status()`, `result()` and `cancel()` methods as
+`task`, and cancels the current run when dropped.
+
 ## Data from other threads: `channel` and `listen`
 
 Signals live on the UI thread. When data comes from somewhere else (a

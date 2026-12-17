@@ -1,15 +1,37 @@
 //! Tab bars: panel groups ("Layers · Channels · History") and document
 //! tabs with close buttons.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # use ripplet::ui::column;
+//! # #[derive(Clone, Copy, PartialEq)]
+//! # enum Panel {
+//! #     Layers,
+//! #     History,
+//! # }
+//! # struct Doc {
+//! #     id: u32,
+//! #     title: String,
+//! # }
+//! # fn layers() -> Div {
+//! #     div()
+//! # }
+//! # fn history() -> Div {
+//! #     div()
+//! # }
+//! # fn close(_: u32) {}
+//! # fn main() {
+//! # let docs = vec![Doc { id: 0, title: String::new() }];
+//! # let current = signal(0u32);
 //! let panel = signal(Panel::Layers);
 //! column()
 //!     .child(tab_bar("right", panel, [(Panel::Layers, "Layers"), (Panel::History, "History")]))
-//!     .child(match panel.get() { Panel::Layers => layers(), Panel::History => history() })
+//!     .child(match panel.get() { Panel::Layers => layers(), Panel::History => history() });
 //!
 //! tab_bar("docs", current, docs.iter().map(|d| (d.id, d.title.clone())))
 //!     .document()
-//!     .on_close(move |id| close(id))
+//!     .on_close(move |id| close(id));
+//! # }
 //! ```
 //!
 //! Tabs are findable in tests as `<id>-tab-<n>` (and their close buttons as

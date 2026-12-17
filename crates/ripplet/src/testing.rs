@@ -4,7 +4,7 @@
 //! Enable with `ripplet = { version = "…", features = ["test-support"] }` in
 //! `[dev-dependencies]`. Find elements by `.debug_selector(|| "name".into())`.
 //!
-//! ```ignore
+//! ```no_run
 //! #[gpui::test]
 //! fn increments(cx: &mut gpui::TestAppContext) {
 //!     let cx = ripplet::testing::mount(cx, counter);

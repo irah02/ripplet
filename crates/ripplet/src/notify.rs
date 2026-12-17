@@ -1,7 +1,30 @@
 //! System notifications: [`notify`] posts to the operating system's
 //! notification center (not in-app UI; for that see `toast`).
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # struct Contact {
+//! #     name: String,
+//! # }
+//! # struct Message {
+//! #     text: String,
+//! # }
+//! # struct Chat {
+//! #     id: String,
+//! # }
+//! # #[derive(Clone, Copy)]
+//! # struct State;
+//! # impl State {
+//! #     fn open(&self, _: &str) {}
+//! #     fn mark_read(&self, _: &str) {}
+//! # }
+//! # fn main() {
+//! # let contact = Contact { name: String::new() };
+//! # let message = Message { text: String::new() };
+//! # let chat = Chat { id: String::new() };
+//! # let state = State;
+//! # let chat_id = String::new();
+//! # let chat_id2 = String::new();
 //! notify(
 //!     Notification::new(&contact.name)
 //!         .body(&message.text)
@@ -9,6 +32,7 @@
 //!         .on_click(move |_, _| state.open(&chat_id))
 //!         .action("Mark read", move |_, _| state.mark_read(&chat_id2)),
 //! );
+//! # }
 //! ```
 
 use std::cell::RefCell;
@@ -29,6 +53,7 @@ pub struct Notification {
 }
 
 impl Notification {
+    /// A notification with `title`; add a body with [`body`](Self::body).
     pub fn new(title: impl Into<SharedString>) -> Self {
         Notification {
             tag: None,

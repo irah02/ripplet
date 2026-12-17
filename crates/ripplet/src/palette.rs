@@ -26,8 +26,14 @@ thread_local! {
 /// The command palette, opened with Ctrl+Shift+P (⇧⌘P on macOS) or by
 /// running the `palette.open` command. Put one in your root component:
 ///
-/// ```ignore
-/// div().size_full().child(app_body()).child(command_palette())
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn app_body() -> Div {
+/// #     div()
+/// # }
+/// # fn main() {
+/// div().size_full().child(app_body()).child(command_palette());
+/// # }
 /// ```
 ///
 /// It lists the registered commands that need no arguments, best matches
@@ -216,6 +222,9 @@ pub fn command_palette() -> Component {
             .into_any_element()
         }
     })
+    // Driven only by its own signals, and drawn over the window when open:
+    // skip it when an ancestor re-renders.
+    .cached(crate::overlay::closed_overlay())
 }
 
 fn remember(id: &SharedString) {

@@ -25,6 +25,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Every public item documented (missing_docs) and no broken doc links.
+      - run: cargo doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+      # Benchmarks must keep compiling (timings are too noisy on shared
+      # runners; the work_* tests in ripplet-reactive guard algorithmic cost).
+      - run: cargo bench -p ripplet-reactive --no-run
 
   test:
     strategy:
@@ -81,8 +88,10 @@ jobs:
           mkdir -p .cargo
           cat >> .cargo/config.toml <<'TOML'
           [patch.crates-io]
-          gpui = { git = "https://github.com/zed-industries/zed", branch = "main" }
-          gpui_platform = { git = "https://github.com/zed-industries/zed", branch = "main" }
+          gpui = { git = "https://github.com/zed-industries/gpui", branch = "main" }
+          gpui_platform = { git = "https://github.com/zed-industries/gpui", branch = "main" }
           TOML
           cargo update -p gpui -p gpui_platform || true
-      - run: cargo test --workspace
+      # gpui-component pins a GPUI release, so its adapter crate can only
+      # follow GPUI main once gpui-component does.
+      - run: cargo test --workspace --exclude ripplet-gpui-component

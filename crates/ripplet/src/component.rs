@@ -1,6 +1,7 @@
 //! Components: Solid-style "setup once, render reactively" views on GPUI.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::prelude::*;
 //! fn counter(start: i32) -> Component {
 //!     component(move || {
 //!         let count = signal(start);                 // setup: runs once
@@ -9,6 +10,7 @@
 //!         }
 //!     })
 //! }
+//! # fn main() {}
 //! ```
 //!
 //! Each component is backed by its own GPUI entity, and a signal change
@@ -17,7 +19,7 @@
 //! [`Component::cached`] so GPUI can skip them.
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::panic::Location;
 use std::rc::Rc;
@@ -82,7 +84,8 @@ thread_local! {
 /// if they changed (`!=`), the component re-renders with them. Read them in
 /// render with `props.with(..)` / `props.get()`.
 ///
-/// ```ignore
+/// ```no_run
+/// # use ripplet::prelude::*;
 /// fn badge(label: String, count: u32) -> Component {
 ///     component_props((label, count), |props| {
 ///         let hovered = signal(false);             // instance state survives
@@ -92,6 +95,7 @@ thread_local! {
 ///         }
 ///     })
 /// }
+/// # fn main() {}
 /// ```
 #[track_caller]
 pub fn component_props<P, R, E>(props: P, setup: impl FnOnce(Signal<P>) -> R + 'static) -> Component
@@ -169,6 +173,10 @@ impl Component {
     /// `style` alone (it is not measured from its content), so give it a
     /// definite size, e.g. `StyleRefinement::default().size_full()`.
     ///
+    /// Its content is then laid out on its own, inside that size: it is not
+    /// stretched by the parent's flex layout any more. Give the content's
+    /// root `size_full()` (or `w_full()`) where it should fill the slot.
+    ///
     /// Without caching, GPUI re-renders every view on the path from the
     /// window root to a changed view, plus their uncached children. That is
     /// usually cheap; cache large or expensive subtrees.
@@ -228,6 +236,10 @@ pub struct Mounted {
     /// The instance's props signal (`Signal<P>`), for [`component_props`].
     props: Option<Box<dyn Any>>,
     observer: Observer,
+    /// Set when something `render` read changed; cleared by each render.
+    /// A render without it was caused by an ancestor (devtools call it
+    /// wasted).
+    changed: Rc<Cell<bool>>,
     retained: Vec<Root>,
     // Declared last: dropped after the observer, disposing all owned state.
     _root: Root,
@@ -251,12 +263,21 @@ impl Mounted {
             let render = crate::boundary::catch(boundary, || setup(window, cx));
             (boundary, render)
         });
+        // Devtools' graph shows the scope at the `component(..)` call.
+        ripplet_reactive::set_debug_location(root.id(), location);
         // A failed setup renders nothing; its boundary shows the fallback.
         let render =
             render.unwrap_or_else(|| Box::new(|_: &mut Window, _: &mut App| gpui::Empty.into_any_element()));
         let props = PENDING_PROPS.with(|p| p.borrow_mut().take());
-        let observer = root.run(|| Observer::new(move || scheduler::invalidate(entity_id)));
-        Mounted { render, location, boundary, props, observer, retained: Vec::new(), _root: root }
+        let changed = Rc::new(Cell::new(true));
+        let observer = root.run(|| {
+            let changed = changed.clone();
+            Observer::new(move || {
+                changed.set(true);
+                scheduler::invalidate(entity_id);
+            })
+        });
+        Mounted { render, location, boundary, props, observer, changed, retained: Vec::new(), _root: root }
     }
 
     /// Mounts a component as a standalone GPUI view, e.g. as a window root
@@ -273,7 +294,8 @@ impl Mounted {
 
 impl Render for Mounted {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::devtools::rendered(self.location);
+        let wasted = !self.changed.replace(false);
+        let _render_timer = crate::devtools::rendered(self.location, wasted);
         let render = &mut self.render;
         let boundary = self.boundary;
         PositionalKeys::scope(|| {

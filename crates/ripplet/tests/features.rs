@@ -152,6 +152,16 @@ fn toasts_show_and_dismiss_on_click(cx: &mut TestAppContext) {
     assert_eq!(shown[0].message.as_ref(), "Saved");
     let selector = sel(format!("toast-{}", shown[0].id));
     assert!(exists(cx, selector));
+    // The toast stack is a cached view: toasts still sit at the window's
+    // bottom-right corner, not at its top-left.
+    let window = cx.debug_bounds("save").expect("painted").origin;
+    let toast_at = cx.debug_bounds(selector).expect("toast painted");
+    let viewport = cx.update(|window, _| window.viewport_size());
+    assert!(
+        f32::from(toast_at.origin.x) > f32::from(window.x) + f32::from(viewport.width) / 2.
+            && f32::from(toast_at.origin.y) > f32::from(window.y) + f32::from(viewport.height) / 2.,
+        "toast at {toast_at:?} in a {viewport:?} window"
+    );
     click(cx, selector);
     assert!(toast::current().is_empty());
 }
@@ -235,6 +245,73 @@ fn virtual_list_builds_only_visible_rows_and_tracks_changes(cx: &mut TestAppCont
 
     handle.get().unwrap().update(|r| r[0] = "changed".into());
     assert!(exists(cx, "changed"), "content changes re-render the list");
+}
+
+#[gpui::test]
+fn variable_list_measures_rows_of_different_heights(cx: &mut TestAppContext) {
+    let built = Rc::new(Cell::new(0usize));
+    let rows: Rc<Cell<Option<Signal<Vec<u32>>>>> = Rc::default();
+    let handle: Rc<Cell<Option<ListHandle>>> = Rc::default();
+    let (built2, rows2, handle2) = (built.clone(), rows.clone(), handle.clone());
+    let cx = mount(cx, move || {
+        component(move || {
+            // Row i is 10 px tall when even, 300 px when odd.
+            let items = signal((0..10_000).collect::<Vec<u32>>());
+            let list = ListHandle::new();
+            rows2.set(Some(items));
+            let h = list.clone();
+            handle2.set(Some(h));
+            let built = built2.clone();
+            move |_, _| {
+                let built = built.clone();
+                div().size(px(400.)).child(
+                    variable_list(items, &list, move |_, &n: &u32| {
+                        built.set(built.get() + 1);
+                        let height = if n % 2 == 0 { 10. } else { 300. };
+                        div().h(px(height)).debug_selector(move || format!("v{n}")).child(n.to_string())
+                    })
+                    .h_full(),
+                )
+            }
+        })
+    });
+    // 400 px shows rows 0..=2 (10 + 300 + 10), and row 3 starts in view.
+    assert!(exists(cx, "v0") && exists(cx, "v2") && exists(cx, "v3"));
+    assert!(!exists(cx, "v8"), "rows past the view aren't drawn");
+    assert!(built.get() < 100, "built {} rows", built.get());
+
+    let (items, list) = (rows.take().unwrap(), handle.take().unwrap());
+    list.scroll_to_reveal(5000);
+    cx.update(|window, _| window.refresh());
+    assert!(exists(cx, "v5000"), "scrolls to a far row");
+
+    items.update(|v| v.truncate(3));
+    cx.run_until_parked();
+    assert!(exists(cx, "v0"), "shrinking the list keeps it working");
+    assert!(!exists(cx, "v5000"));
+}
+
+#[gpui::test]
+fn variable_list_reveals_a_row_asked_for_before_the_list_has_rows(cx: &mut TestAppContext) {
+    let cx = mount(cx, move || {
+        component(move || {
+            let items = signal((0..50).collect::<Vec<u32>>());
+            let list = ListHandle::new();
+            move |_, _| {
+                // As a view that follows a current item does on its first
+                // render: before variable_list has told GPUI about the rows.
+                list.scroll_to_reveal(0);
+                div().size(px(400.)).child(
+                    variable_list(items, &list, |_, &n: &u32| {
+                        div().h(px(100.)).debug_selector(move || format!("w{n}")).child(n.to_string())
+                    })
+                    .h_full(),
+                )
+            }
+        })
+    });
+    assert!(exists(cx, "w0"), "the list starts at the row asked for, not at the end");
+    assert!(!exists(cx, "w49"));
 }
 
 #[gpui::test]
@@ -457,3 +534,27 @@ fn resource_refetches_on_source_only(cx: &mut TestAppContext) {
 }
 
 type SignalPair = (Signal<u32>, Signal<u32>);
+
+#[gpui::test]
+fn window_size_tracks_resizes(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let seen: Rc<Cell<(f32, f32)>> = Rc::default();
+    let record = seen.clone();
+    let cx = mount_app(cx, move || {
+        let record = record.clone();
+        component(move || {
+            let record = record.clone();
+            move |_, _| {
+                record.set(window_size());
+                div().size_full()
+            }
+        })
+    });
+    ripplet::testing::settle(cx);
+    let first = seen.get();
+    assert!(first.0 > 0. && first.1 > 0., "{first:?}");
+    cx.simulate_resize(gpui::size(px(640.), px(480.)));
+    ripplet::testing::settle(cx);
+    assert_eq!(seen.get(), (640., 480.));
+}

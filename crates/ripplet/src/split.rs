@@ -1,8 +1,18 @@
 //! Resizable split panes.
 //!
-//! ```ignore
+//! ```no_run
+//! # use ripplet::gpui::{div, Div};
+//! # use ripplet::{persisted, split};
+//! # fn tree_view() -> Div {
+//! #     div()
+//! # }
+//! # fn editor() -> Div {
+//! #     div()
+//! # }
+//! # fn main() {
 //! let sidebar = persisted("sidebar-width", 260.0f32);
-//! split("main", sidebar, tree_view(), editor()).min(160.).max(480.)
+//! split("main", sidebar, tree_view(), editor()).min(160.).max(480.);
+//! # }
 //! ```
 //!
 //! `size` is the first pane's width (or height, with

@@ -94,6 +94,46 @@ Embed an icon and version info with the `winresource` crate from a
 or ship an MSIX package. Sign the executable or installer to avoid
 SmartScreen warnings.
 
+## Releasing with GitHub Actions
+
+The app template ships a release workflow in
+`.github/workflows/release.yml` and its assets in `packaging/`. Pushing a
+`v*` tag builds all three platforms and attaches the artifacts to a GitHub
+release:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Running the workflow by hand (`workflow_dispatch`) builds the same artifacts
+without creating a release. The workflow has three build jobs:
+
+* **Linux**: builds the release binary and bundles an AppImage with
+  [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy), using the
+  `.desktop` entry and PNG icon from `packaging/`. It excludes
+  `libxkbcommon` so the AppImage uses the target system's copy (bundling it
+  can clash with X11/Wayland input). The target machine still needs a Vulkan
+  driver. The artifact is `<app>-linux-x86_64.AppImage`.
+* **Windows**: builds the release binary and zips the `.exe` with
+  `README.md` as `<app>-windows-x86_64.zip`. The binary is not signed, so
+  SmartScreen warns until you sign it.
+* **macOS**: builds Apple Silicon and Intel binaries, joins them with `lipo`
+  into a universal executable, wraps it in an `.app` bundle with
+  `Info.plist`, and turns the packaging PNG into an `.icns` icon with
+  `sips` and `iconutil`. It is **ad-hoc signed** (`codesign --sign -`) so
+  Apple Silicon Macs will run it, and **not notarized**: Gatekeeper warns on
+  other Macs until you sign with a Developer ID certificate and notarize it
+  (see [macOS](#macos)). The artifact is `<app>-macos-universal.zip`.
+
+`packaging/` is filled in from the template's project name, title and app
+id (`dev.example.<crate_name>`): a placeholder icon (`dev.example.<crate_name>.svg`
+and `.png`), a matching `.desktop` entry and `Info.plist`. Replace the
+placeholder icon with your own before releasing (keep the same file names),
+and keep the versions in `Info.plist` in sync with `Cargo.toml`. If you
+change the app id, update it in `src/main.rs`, the `APP_ID` in the workflow,
+the desktop entry and `Info.plist`, and rename the packaging files to match.
+
 ## Checklist
 
 * Release profile, app id and title set.

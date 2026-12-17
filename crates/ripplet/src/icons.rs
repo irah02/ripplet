@@ -5,9 +5,13 @@
 //! `assets/icons/LICENSE`), drawn at a 1.75 stroke. They're embedded in the
 //! binary and served to GPUI under `ripplet/icons/`.
 //!
-//! ```ignore
-//! div().flex().gap_2().child(icon(Icon::Brush)).child("Brush")
-//! button_icon("undo", Icon::Undo2).on_click(..)
+//! ```no_run
+//! # use ripplet::prelude::*;
+//! # fn undo() {}
+//! # fn main() {
+//! div().flex().gap_2().child(icon(Icon::Brush)).child("Brush");
+//! ui::icon_button("undo", Icon::Undo2, "Undo", false).on_click(move |_, _, _| undo());
+//! # }
 //! ```
 
 use std::borrow::Cow;
@@ -18,127 +22,298 @@ use gpui::{AssetSource, Div, IntoElement, ParentElement, SharedString, Styled, c
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Icon {
+    /// Lucide's `arrow-down` icon.
     ArrowDown,
+    /// Lucide's `arrow-left` icon.
     ArrowLeft,
+    /// Lucide's `arrow-right` icon.
     ArrowRight,
+    /// Lucide's `arrow-up` icon.
     ArrowUp,
+    /// Lucide's `bell` icon.
     Bell,
+    /// Lucide's `bold` icon.
     Bold,
+    /// Lucide's `book` icon.
     Book,
+    /// Lucide's `bookmark` icon.
     Bookmark,
+    /// Lucide's `brush` icon.
     Brush,
+    /// Lucide's `calendar` icon.
     Calendar,
+    /// Lucide's `check` icon.
     Check,
+    /// Lucide's `chevron-down` icon.
     ChevronDown,
+    /// Lucide's `chevron-left` icon.
     ChevronLeft,
+    /// Lucide's `chevron-right` icon.
     ChevronRight,
+    /// Lucide's `chevron-up` icon.
     ChevronUp,
+    /// Lucide's `circle` icon.
     Circle,
+    /// Lucide's `clipboard` icon.
     Clipboard,
+    /// Lucide's `clock` icon.
     Clock,
+    /// Lucide's `copy` icon.
     Copy,
+    /// Lucide's `crop` icon.
     Crop,
+    /// Lucide's `cross` icon.
     Cross,
+    /// Lucide's `crosshair` icon.
     Crosshair,
+    /// Lucide's `download` icon.
     Download,
+    /// Lucide's `droplet` icon.
     Droplet,
+    /// Lucide's `ellipsis` icon.
     Ellipsis,
+    /// Lucide's `ellipsis-vertical` icon.
     EllipsisVertical,
+    /// Lucide's `eraser` icon.
     Eraser,
+    /// Lucide's `external-link` icon.
     ExternalLink,
+    /// Lucide's `eye` icon.
     Eye,
+    /// Lucide's `eye-off` icon.
     EyeOff,
+    /// Lucide's `file` icon.
     File,
+    /// Lucide's `file-image` icon.
     FileImage,
+    /// Lucide's `file-plus` icon.
     FilePlus,
+    /// Lucide's `file-text` icon.
     FileText,
+    /// Lucide's `filter` icon.
     Filter,
+    /// Lucide's `flip-horizontal` icon.
     FlipHorizontal,
+    /// Lucide's `flip-vertical` icon.
     FlipVertical,
+    /// Lucide's `folder` icon.
     Folder,
+    /// Lucide's `folder-open` icon.
     FolderOpen,
+    /// Lucide's `folder-plus` icon.
     FolderPlus,
+    /// Lucide's `frame` icon.
     Frame,
+    /// Lucide's `grid-2x2` icon.
     Grid2x2,
+    /// Lucide's `grip-vertical` icon.
     GripVertical,
+    /// Lucide's `hand` icon.
     Hand,
+    /// Lucide's `heart` icon.
     Heart,
+    /// Lucide's `history` icon.
     History,
+    /// Lucide's `house` icon.
     House,
+    /// Lucide's `image` icon.
     Image,
+    /// Lucide's `images` icon.
     Images,
+    /// Lucide's `info` icon.
     Info,
+    /// Lucide's `italic` icon.
     Italic,
+    /// Lucide's `keyboard` icon.
     Keyboard,
+    /// Lucide's `lasso` icon.
     Lasso,
+    /// Lucide's `layers` icon.
     Layers,
+    /// Lucide's `layout-panel-left` icon.
     LayoutPanelLeft,
+    /// Lucide's `link` icon.
     Link,
+    /// Lucide's `lock` icon.
     Lock,
+    /// Lucide's `lock-open` icon.
     LockOpen,
+    /// Lucide's `log-out` icon.
     LogOut,
+    /// Lucide's `mail` icon.
     Mail,
+    /// Lucide's `maximize` icon.
     Maximize,
+    /// Lucide's `menu` icon.
     Menu,
+    /// Lucide's `message-square` icon.
     MessageSquare,
+    /// Lucide's `minimize` icon.
     Minimize,
+    /// Lucide's `minus` icon.
     Minus,
+    /// Lucide's `monitor` icon.
     Monitor,
+    /// Lucide's `moon` icon.
     Moon,
+    /// Lucide's `move` icon.
     Move,
+    /// Lucide's `mouse-pointer-2` icon.
     MousePointer2,
+    /// Lucide's `paint-bucket` icon.
     PaintBucket,
+    /// Lucide's `paintbrush` icon.
     Paintbrush,
+    /// Lucide's `palette` icon.
     Palette,
+    /// Lucide's `pause` icon.
     Pause,
+    /// Lucide's `pen` icon.
     Pen,
+    /// Lucide's `pencil` icon.
     Pencil,
+    /// Lucide's `pipette` icon.
     Pipette,
+    /// Lucide's `play` icon.
     Play,
+    /// Lucide's `plus` icon.
     Plus,
+    /// Lucide's `redo-2` icon.
     Redo2,
+    /// Lucide's `refresh-cw` icon.
     RefreshCw,
+    /// Lucide's `rotate-ccw` icon.
     RotateCcw,
+    /// Lucide's `rotate-cw` icon.
     RotateCw,
+    /// Lucide's `ruler` icon.
     Ruler,
+    /// Lucide's `save` icon.
     Save,
+    /// Lucide's `scan` icon.
     Scan,
+    /// Lucide's `search` icon.
     Search,
+    /// Lucide's `settings` icon.
     Settings,
+    /// Lucide's `settings-2` icon.
     Settings2,
+    /// Lucide's `share` icon.
     Share,
+    /// Lucide's `shapes` icon.
     Shapes,
+    /// Lucide's `sliders-horizontal` icon.
     SlidersHorizontal,
+    /// Lucide's `sliders-vertical` icon.
     SlidersVertical,
+    /// Lucide's `sparkles` icon.
     Sparkles,
+    /// Lucide's `square` icon.
     Square,
+    /// Lucide's `square-dashed` icon.
     SquareDashed,
+    /// Lucide's `star` icon.
     Star,
+    /// Lucide's `sun` icon.
     Sun,
+    /// Lucide's `sun-moon` icon.
     SunMoon,
+    /// Lucide's `swatch-book` icon.
     SwatchBook,
+    /// Lucide's `trash-2` icon.
     Trash2,
+    /// Lucide's `triangle-alert` icon.
     TriangleAlert,
+    /// Lucide's `type` icon.
     Type,
+    /// Lucide's `underline` icon.
     Underline,
+    /// Lucide's `undo-2` icon.
     Undo2,
+    /// Lucide's `upload` icon.
     Upload,
+    /// Lucide's `user` icon.
     User,
+    /// Lucide's `wand-sparkles` icon.
     WandSparkles,
+    /// Lucide's `x` icon.
     X,
+    /// Lucide's `zoom-in` icon.
     ZoomIn,
+    /// Lucide's `zoom-out` icon.
     ZoomOut,
+    /// Lucide's `blend` icon.
     Blend,
+    /// Lucide's `contrast` icon.
     Contrast,
+    /// Lucide's `spline` icon.
     Spline,
+    /// Lucide's `circle-dashed` icon.
     CircleDashed,
+    /// Lucide's `scissors` icon.
     Scissors,
+    /// Lucide's `stamp` icon.
     Stamp,
+    /// Lucide's `arrow-left-right` icon.
     ArrowLeftRight,
+    /// Lucide's `chart-column` icon.
     ChartColumn,
+    /// Lucide's `compass` icon.
     Compass,
+    /// Lucide's `panel-right` icon.
     PanelRight,
+    /// Lucide's `list-filter` icon.
     ListFilter,
+    /// Lucide's `printer` icon.
+    Printer,
+    /// Lucide's `shield-check` icon.
+    ShieldCheck,
+    /// Lucide's `signature` icon.
+    Signature,
+    /// Lucide's `highlighter` icon.
+    Highlighter,
+    /// Lucide's `file-down` icon.
+    FileDown,
+    /// Lucide's `merge` icon.
+    Merge,
+    /// Lucide's `split` icon.
+    Split,
+    /// Lucide's `pen-tool` icon.
+    PenTool,
+    /// Lucide's `file-lock` icon.
+    FileLock,
+    /// Lucide's `files` icon.
+    Files,
+    /// Lucide's `book-open` icon.
+    BookOpen,
+    /// Lucide's `gauge` icon.
+    Gauge,
+    /// Lucide's `file-output` icon.
+    FileOutput,
+    /// Lucide's `strikethrough` icon.
+    Strikethrough,
+    /// Lucide's `line-squiggle` icon.
+    LineSquiggle,
+    /// Lucide's `slash` icon.
+    Slash,
+    /// Lucide's `move-up-right` icon.
+    MoveUpRight,
+    /// Lucide's `pentagon` icon.
+    Pentagon,
+    /// Lucide's `cloud` icon.
+    Cloud,
+    /// Lucide's `text-cursor-input` icon.
+    TextCursorInput,
+    /// Lucide's `message-square-quote` icon.
+    MessageSquareQuote,
+    /// Lucide's `sticky-note` icon.
+    StickyNote,
+    /// Lucide's `paperclip` icon.
+    Paperclip,
+    /// Lucide's `pen-line` icon.
+    PenLine,
+    /// Lucide's `circle-dot` icon.
+    CircleDot,
 }
 
 impl Icon {
@@ -265,6 +440,31 @@ impl Icon {
         Icon::Compass,
         Icon::PanelRight,
         Icon::ListFilter,
+        Icon::Printer,
+        Icon::ShieldCheck,
+        Icon::Signature,
+        Icon::Highlighter,
+        Icon::FileDown,
+        Icon::Merge,
+        Icon::Split,
+        Icon::PenTool,
+        Icon::FileLock,
+        Icon::Files,
+        Icon::BookOpen,
+        Icon::Gauge,
+        Icon::FileOutput,
+        Icon::Strikethrough,
+        Icon::LineSquiggle,
+        Icon::Slash,
+        Icon::MoveUpRight,
+        Icon::Pentagon,
+        Icon::Cloud,
+        Icon::TextCursorInput,
+        Icon::MessageSquareQuote,
+        Icon::StickyNote,
+        Icon::Paperclip,
+        Icon::PenLine,
+        Icon::CircleDot,
     ];
 
     /// The icon's Lucide name, such as `"paint-bucket"`.
@@ -391,6 +591,31 @@ impl Icon {
             Icon::Compass => "compass",
             Icon::PanelRight => "panel-right",
             Icon::ListFilter => "list-filter",
+            Icon::Printer => "printer",
+            Icon::ShieldCheck => "shield-check",
+            Icon::Signature => "signature",
+            Icon::Highlighter => "highlighter",
+            Icon::FileDown => "file-down",
+            Icon::Merge => "merge",
+            Icon::Split => "split",
+            Icon::PenTool => "pen-tool",
+            Icon::FileLock => "file-lock",
+            Icon::Files => "files",
+            Icon::BookOpen => "book-open",
+            Icon::Gauge => "gauge",
+            Icon::FileOutput => "file-output",
+            Icon::Strikethrough => "strikethrough",
+            Icon::LineSquiggle => "line-squiggle",
+            Icon::Slash => "slash",
+            Icon::MoveUpRight => "move-up-right",
+            Icon::Pentagon => "pentagon",
+            Icon::Cloud => "cloud",
+            Icon::TextCursorInput => "text-cursor-input",
+            Icon::MessageSquareQuote => "message-square-quote",
+            Icon::StickyNote => "sticky-note",
+            Icon::Paperclip => "paperclip",
+            Icon::PenLine => "pen-line",
+            Icon::CircleDot => "circle-dot",
         }
     }
 
@@ -554,23 +779,56 @@ fn file(name: &str) -> Option<&'static [u8]> {
         "compass" => include_bytes!("../assets/icons/compass.svg"),
         "panel-right" => include_bytes!("../assets/icons/panel-right.svg"),
         "list-filter" => include_bytes!("../assets/icons/list-filter.svg"),
+        "printer" => include_bytes!("../assets/icons/printer.svg"),
+        "shield-check" => include_bytes!("../assets/icons/shield-check.svg"),
+        "signature" => include_bytes!("../assets/icons/signature.svg"),
+        "highlighter" => include_bytes!("../assets/icons/highlighter.svg"),
+        "file-down" => include_bytes!("../assets/icons/file-down.svg"),
+        "merge" => include_bytes!("../assets/icons/merge.svg"),
+        "split" => include_bytes!("../assets/icons/split.svg"),
+        "pen-tool" => include_bytes!("../assets/icons/pen-tool.svg"),
+        "file-lock" => include_bytes!("../assets/icons/file-lock.svg"),
+        "files" => include_bytes!("../assets/icons/files.svg"),
+        "book-open" => include_bytes!("../assets/icons/book-open.svg"),
+        "gauge" => include_bytes!("../assets/icons/gauge.svg"),
+        "file-output" => include_bytes!("../assets/icons/file-output.svg"),
+        "strikethrough" => include_bytes!("../assets/icons/strikethrough.svg"),
+        "line-squiggle" => include_bytes!("../assets/icons/line-squiggle.svg"),
+        "slash" => include_bytes!("../assets/icons/slash.svg"),
+        "move-up-right" => include_bytes!("../assets/icons/move-up-right.svg"),
+        "pentagon" => include_bytes!("../assets/icons/pentagon.svg"),
+        "cloud" => include_bytes!("../assets/icons/cloud.svg"),
+        "text-cursor-input" => include_bytes!("../assets/icons/text-cursor-input.svg"),
+        "message-square-quote" => include_bytes!("../assets/icons/message-square-quote.svg"),
+        "sticky-note" => include_bytes!("../assets/icons/sticky-note.svg"),
+        "paperclip" => include_bytes!("../assets/icons/paperclip.svg"),
+        "pen-line" => include_bytes!("../assets/icons/pen-line.svg"),
+        "circle-dot" => include_bytes!("../assets/icons/circle-dot.svg"),
         _ => return None,
     })
 }
 
 /// Serves Ripplet's assets (the icons), then falls back to the app's own
 /// asset source, if it set one with [`App::assets`](crate::App::assets).
-pub(crate) struct Assets(pub Option<Box<dyn AssetSource>>);
+/// Ripplet's icons, then each further source in order (the app's own
+/// assets first). A source that fails or has nothing for a path passes it
+/// on; the last failure is reported if none had it.
+pub(crate) struct Assets(pub Vec<Box<dyn AssetSource>>);
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         if let Some(name) = path.strip_prefix(PREFIX).and_then(|p| p.strip_suffix(".svg")) {
             return Ok(file(name).map(Cow::Borrowed));
         }
-        match &self.0 {
-            Some(app) => app.load(path),
-            None => Ok(None),
+        let mut failure = None;
+        for source in &self.0 {
+            match source.load(path) {
+                Ok(Some(bytes)) => return Ok(Some(bytes)),
+                Ok(None) => {}
+                Err(e) => failure = Some(e),
+            }
         }
+        failure.map_or(Ok(None), Err)
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
@@ -578,8 +836,10 @@ impl AssetSource for Assets {
         if PREFIX.starts_with(path) || path.starts_with(PREFIX) {
             out.extend(Icon::ALL.iter().map(|i| i.path()));
         }
-        if let Some(app) = &self.0 {
-            out.extend(app.list(path)?);
+        for source in &self.0 {
+            if let Ok(found) = source.list(path) {
+                out.extend(found);
+            }
         }
         Ok(out)
     }
@@ -591,7 +851,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_embedded_and_served() {
-        let assets = Assets(None);
+        let assets = Assets(Vec::new());
         for icon in Icon::ALL {
             let bytes = assets.load(&icon.path()).unwrap().unwrap_or_else(|| panic!("{icon:?} missing"));
             assert!(bytes.starts_with(b"<svg"), "{icon:?}");

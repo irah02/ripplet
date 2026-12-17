@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name={{app_title}}
+Comment={{app_title}}
+Exec={{project-name}}
+Icon=dev.example.{{crate_name}}
+Terminal=false
+Categories=Utility;
+StartupWMClass=dev.example.{{crate_name}}
