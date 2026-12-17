@@ -7,6 +7,8 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-17
+
 ### Fixed
 - A runaway effect no longer freezes the app. When one update still re-queues work after 10,000 rounds (an effect or memo writing a signal it reads on every run), what is left is stopped for that update and an error names where the node was created, once per site, in release builds too. The node runs again on the next change. Found through Quire, whose Tags panel cleared an already empty selection on every run and hung on documents without tags.
 
