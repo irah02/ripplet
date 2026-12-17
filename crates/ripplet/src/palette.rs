@@ -222,6 +222,9 @@ pub fn command_palette() -> Component {
             .into_any_element()
         }
     })
+    // Driven only by its own signals, and drawn over the window when open:
+    // skip it when an ancestor re-renders.
+    .cached(crate::overlay::closed_overlay())
 }
 
 fn remember(id: &SharedString) {

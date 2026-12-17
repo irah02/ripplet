@@ -136,9 +136,23 @@ pub mod toast {
     }
 }
 
+/// The cache style of an overlay with nothing to show: no space in the
+/// layout.
+pub(crate) fn closed_overlay() -> gpui::StyleRefinement {
+    use gpui::Styled as _;
+    gpui::StyleRefinement::default().absolute().size_0()
+}
+
+/// The cache style of an overlay positioned inside its parent: the parent's
+/// whole area, taking no space in its layout.
+pub(crate) fn fill_overlay() -> gpui::StyleRefinement {
+    use gpui::Styled as _;
+    gpui::StyleRefinement::default().absolute().inset_0()
+}
+
 /// The toast stack, bottom-right. Click a toast to dismiss it.
 pub fn toaster() -> Component {
-    component(|| {
+    let toaster = component(|| {
         move |_: &mut Window, _: &mut App| {
             let t = use_theme();
             let list = toasts().get();
@@ -174,7 +188,11 @@ pub fn toaster() -> Component {
                 }),
             )
         }
-    })
+    });
+    // Driven only by its own signal: skip it when an ancestor re-renders. The
+    // cached slot fills the parent, so toasts sit at its bottom-right as
+    // before.
+    toaster.cached(fill_overlay())
 }
 
 /// A modal dialog shown while `open` is true. Escape and clicks on the
@@ -209,7 +227,7 @@ pub fn wide_modal<E: IntoElement>(
     // Title and body are props: they stay current as the parent re-renders.
     let props =
         ModalProps { title: title.into(), body: Rc::new(move || body().into_any_element()), max_width };
-    Component::with_props(std::panic::Location::caller(), props, move |props, _, cx| {
+    let dialog = Component::with_props(std::panic::Location::caller(), props, move |props, _, cx| {
         shortcut_when("escape", move || open.get(), move |_, _| open.set(false));
         let card_focus = cx.focus_handle();
         // Focus on the page when the dialog opened, given back when it closes.
@@ -286,7 +304,11 @@ pub fn wide_modal<E: IntoElement>(
             .with_priority(1)
             .into_any_element()
         }
-    })
+    });
+    // Closed, it renders nothing: skip it when an ancestor re-renders (opening
+    // changes `open`, which re-renders it anyway). Open, it re-renders with
+    // its parent so a body that captures the parent's values stays current.
+    if open.get_untracked() { dialog } else { dialog.cached(closed_overlay()) }
 }
 
 struct ModalProps {

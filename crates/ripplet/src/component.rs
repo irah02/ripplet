@@ -19,7 +19,7 @@
 //! [`Component::cached`] so GPUI can skip them.
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::panic::Location;
 use std::rc::Rc;
@@ -232,6 +232,10 @@ pub struct Mounted {
     /// The instance's props signal (`Signal<P>`), for [`component_props`].
     props: Option<Box<dyn Any>>,
     observer: Observer,
+    /// Set when something `render` read changed; cleared by each render.
+    /// A render without it was caused by an ancestor (devtools call it
+    /// wasted).
+    changed: Rc<Cell<bool>>,
     retained: Vec<Root>,
     // Declared last: dropped after the observer, disposing all owned state.
     _root: Root,
@@ -261,8 +265,15 @@ impl Mounted {
         let render =
             render.unwrap_or_else(|| Box::new(|_: &mut Window, _: &mut App| gpui::Empty.into_any_element()));
         let props = PENDING_PROPS.with(|p| p.borrow_mut().take());
-        let observer = root.run(|| Observer::new(move || scheduler::invalidate(entity_id)));
-        Mounted { render, location, boundary, props, observer, retained: Vec::new(), _root: root }
+        let changed = Rc::new(Cell::new(true));
+        let observer = root.run(|| {
+            let changed = changed.clone();
+            Observer::new(move || {
+                changed.set(true);
+                scheduler::invalidate(entity_id);
+            })
+        });
+        Mounted { render, location, boundary, props, observer, changed, retained: Vec::new(), _root: root }
     }
 
     /// Mounts a component as a standalone GPUI view, e.g. as a window root
@@ -279,7 +290,8 @@ impl Mounted {
 
 impl Render for Mounted {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _render_timer = crate::devtools::rendered(self.location);
+        let wasted = !self.changed.replace(false);
+        let _render_timer = crate::devtools::rendered(self.location, wasted);
         let render = &mut self.render;
         let boundary = self.boundary;
         PositionalKeys::scope(|| {

@@ -434,7 +434,7 @@ impl Render for Shell {
             .size_full()
             .relative()
             .child(self.root.clone())
-            .child(self.toaster.clone())
+            .child(self.toaster.clone().cached(crate::overlay::fill_overlay()))
             .children(self.devtools.clone())
     }
 }

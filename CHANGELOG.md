@@ -7,7 +7,11 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+### Performance
+- Closed dialogs, the command palette and the toast stack no longer re-render whenever an ancestor does (they are cached views; their own signals still update them). In Quire, together with caching its own title and status bars, component renders per scrolled frame fell from 29 to 6.
+
 ### Added
+- Devtools count *wasted* renders: a component re-rendered only because an ancestor did, though nothing it reads changed. `ComponentStats::recent_wasted_renders`, and the perf HUD shows them, to find what to `.cached(..)`.
 - `wide_modal(open, title, max_width, body)`: a modal dialog that may grow wider than `modal`'s 560 px, for grids and pickers; it stays inside the window.
 - Icons: `BookOpen`, `FileDown`, `FileLock`, `FileOutput`, `Files`, `Gauge`, `Highlighter`, `Merge`, `PenTool`, `Printer`, `ShieldCheck`, `Signature`, `Split` (Lucide).
 

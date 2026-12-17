@@ -150,6 +150,7 @@ pub(crate) fn unmounted(location: Loc) {
 pub(crate) struct RenderTimer {
     location: Loc,
     started: Option<Instant>,
+    wasted: bool,
 }
 
 impl Drop for RenderTimer {
@@ -160,7 +161,12 @@ impl Drop for RenderTimer {
         STATS.with(|s| {
             let mut s = s.borrow_mut();
             s.components.entry(self.location).or_default().renders += 1;
-            s.recent.push_back(RenderEvent { at: now, location: self.location, duration: elapsed });
+            s.recent.push_back(RenderEvent {
+                at: now,
+                location: self.location,
+                duration: elapsed,
+                wasted: self.wasted,
+            });
             trim(&mut s.recent, now);
             if s.frame_started.is_some() {
                 s.frame_time += elapsed;
@@ -170,9 +176,9 @@ impl Drop for RenderTimer {
     }
 }
 
-pub(crate) fn rendered(location: Loc) -> RenderTimer {
+pub(crate) fn rendered(location: Loc, wasted: bool) -> RenderTimer {
     let started = (is_enabled() && !own(location)).then(Instant::now);
-    RenderTimer { location, started }
+    RenderTimer { location, started, wasted }
 }
 
 /// Measures the shell's own render as part of the current frame and records
@@ -236,6 +242,10 @@ pub struct ComponentStats {
     pub recent_renders: usize,
     /// Time spent in renders in the last second, across all instances.
     pub recent_render_time: Duration,
+    /// Renders in the last second where nothing the component reads had
+    /// changed: an ancestor re-rendered and took it along. A component with
+    /// many of these is worth [`Component::cached`](crate::Component::cached).
+    pub recent_wasted_renders: usize,
 }
 
 /// What devtools know right now.
@@ -263,6 +273,7 @@ fn component_stats(s: &Stats, now: Instant) -> Vec<ComponentStats> {
                 renders: entry.renders,
                 recent_renders: recent.map_or(0, |r| r.renders),
                 recent_render_time: recent.map_or(Duration::ZERO, |r| r.time),
+                recent_wasted_renders: recent.map_or(0, |r| r.wasted),
             }
         })
         .collect();
@@ -391,7 +402,16 @@ fn perf_component_rows(perf: &PerfSnapshot, t: Theme, limit: usize) -> Div {
             .gap_2()
             .text_color(if c.recent_render_time > perf::FRAME_BUDGET { t.danger } else { t.text })
             .child(short(c.location))
-            .child(format!("{} · {}×", format_duration(c.recent_render_time), c.recent_renders))
+            .child(if c.recent_wasted_renders > 0 {
+                format!(
+                    "{} · {}× ({} wasted)",
+                    format_duration(c.recent_render_time),
+                    c.recent_renders,
+                    c.recent_wasted_renders
+                )
+            } else {
+                format!("{} · {}×", format_duration(c.recent_render_time), c.recent_renders)
+            })
     }))
 }
 

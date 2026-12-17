@@ -107,6 +107,8 @@ pub(super) struct RenderEvent {
     pub at: Instant,
     pub location: Loc,
     pub duration: Duration,
+    /// Nothing the component reads had changed: an ancestor re-rendered it.
+    pub wasted: bool,
 }
 
 /// Time one component definition site spent rendering in the window.
@@ -115,6 +117,8 @@ pub(super) struct ComponentTime {
     pub location: Loc,
     pub time: Duration,
     pub renders: usize,
+    /// Renders in the window where nothing the component reads had changed.
+    pub wasted: usize,
 }
 
 /// Sums `events` within [`RENDER_WINDOW`] of `now` by component location,
@@ -123,7 +127,7 @@ pub(super) fn summarize_components<'a>(
     events: impl IntoIterator<Item = &'a RenderEvent>,
     now: Instant,
 ) -> Vec<ComponentTime> {
-    let mut totals: HashMap<Loc, (Duration, usize)> = HashMap::new();
+    let mut totals: HashMap<Loc, (Duration, usize, usize)> = HashMap::new();
     for event in events {
         if now.saturating_duration_since(event.at) > RENDER_WINDOW {
             continue;
@@ -131,10 +135,11 @@ pub(super) fn summarize_components<'a>(
         let entry = totals.entry(event.location).or_default();
         entry.0 += event.duration;
         entry.1 += 1;
+        entry.2 += usize::from(event.wasted);
     }
     let mut list: Vec<ComponentTime> = totals
         .into_iter()
-        .map(|(location, (time, renders))| ComponentTime { location, time, renders })
+        .map(|(location, (time, renders, wasted))| ComponentTime { location, time, renders, wasted })
         .collect();
     list.sort_by(|a, b| {
         b.time
@@ -235,28 +240,37 @@ mod tests {
         let first = loc();
         let second = loc();
         let events = [
-            RenderEvent { at: base, location: first, duration: Duration::from_millis(9) },
+            RenderEvent { at: base, location: first, duration: Duration::from_millis(9), wasted: false },
             RenderEvent {
                 at: base + Duration::from_millis(100),
                 location: first,
                 duration: Duration::from_millis(3),
+                wasted: true,
             },
             RenderEvent {
                 at: base + Duration::from_millis(200),
                 location: second,
                 duration: Duration::from_millis(2),
+                wasted: false,
             },
             RenderEvent {
                 at: base + Duration::from_millis(300),
                 location: first,
                 duration: Duration::from_millis(4),
+                wasted: false,
             },
         ];
         let now = base + Duration::from_millis(1100);
         let list = summarize_components(events.iter(), now);
         assert_eq!(list.len(), 2, "the event at base is older than 1 s");
-        assert_eq!(list[0], ComponentTime { location: first, time: Duration::from_millis(7), renders: 2 });
-        assert_eq!(list[1], ComponentTime { location: second, time: Duration::from_millis(2), renders: 1 });
+        assert_eq!(
+            list[0],
+            ComponentTime { location: first, time: Duration::from_millis(7), renders: 2, wasted: 1 }
+        );
+        assert_eq!(
+            list[1],
+            ComponentTime { location: second, time: Duration::from_millis(2), renders: 1, wasted: 0 }
+        );
     }
 
     #[test]
@@ -265,9 +279,9 @@ mod tests {
         let first = loc();
         let second = loc();
         let events = [
-            RenderEvent { at: base, location: first, duration: Duration::from_millis(2) },
-            RenderEvent { at: base, location: second, duration: Duration::from_millis(1) },
-            RenderEvent { at: base, location: second, duration: Duration::from_millis(1) },
+            RenderEvent { at: base, location: first, duration: Duration::from_millis(2), wasted: false },
+            RenderEvent { at: base, location: second, duration: Duration::from_millis(1), wasted: false },
+            RenderEvent { at: base, location: second, duration: Duration::from_millis(1), wasted: false },
         ];
         let list = summarize_components(events.iter(), base);
         assert_eq!(list[0].location, second, "same total time: more renders first");

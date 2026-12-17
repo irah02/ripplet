@@ -189,3 +189,61 @@ fn performance_tab_records_frame_time_and_component_render_time(cx: &mut TestApp
         "Overview snapshots carry recent render time too"
     );
 }
+
+/// A child that reads nothing that changes, defined at its own location.
+fn still_child() -> Component {
+    component(|| move |_, _| div().child("still"))
+}
+
+/// A child that reads `count`, for comparison.
+fn reading_child(count: Signal<i32>) -> Component {
+    component(move || move |_, _| div().child(format!("{}", count.get())))
+}
+
+#[gpui::test]
+fn renders_caused_only_by_an_ancestor_are_counted_as_wasted(cx: &mut TestAppContext) {
+    ripplet::devtools::enable();
+    let parent_reads = signal(0i32);
+    let child_reads = signal(0i32);
+    let cx = mount(cx, move || {
+        component(move || {
+            move |_, _| {
+                div()
+                    .child(format!("{}", parent_reads.get()))
+                    .child(still_child())
+                    .child(reading_child(child_reads))
+            }
+        })
+    });
+    // This file's components, in source order: the two children above, then
+    // the parent in this test.
+    let mine = || {
+        let mut list: Vec<_> = ripplet::devtools::snapshot()
+            .components
+            .into_iter()
+            .filter(|c| std::path::Path::new(c.location.file()).ends_with("tests/devtools.rs"))
+            .collect();
+        list.sort_by_key(|c| c.location.line());
+        list
+    };
+    let find = |line: Option<u32>| {
+        mine().into_iter().find(|c| Some(c.location.line()) == line).expect("component is tracked")
+    };
+    settle(cx);
+    let still_line = mine().first().map(|c| c.location.line());
+    let reading_line = mine().get(1).map(|c| c.location.line());
+    assert_eq!(find(still_line).recent_wasted_renders, 0, "the first render is never wasted");
+
+    // The parent changes: both children re-render with it, neither needed to.
+    parent_reads.set(1);
+    settle(cx);
+    assert_eq!(find(still_line).recent_wasted_renders, 1);
+    assert_eq!(find(reading_line).recent_wasted_renders, 1);
+
+    // The second child's own signal changes: its re-render is not wasted.
+    child_reads.set(1);
+    settle(cx);
+    let reading = find(reading_line);
+    assert_eq!(reading.recent_wasted_renders, 1, "{reading:?}");
+    assert!(reading.recent_renders >= 3, "{reading:?}");
+}
