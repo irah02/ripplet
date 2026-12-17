@@ -152,6 +152,16 @@ fn toasts_show_and_dismiss_on_click(cx: &mut TestAppContext) {
     assert_eq!(shown[0].message.as_ref(), "Saved");
     let selector = sel(format!("toast-{}", shown[0].id));
     assert!(exists(cx, selector));
+    // The toast stack is a cached view: toasts still sit at the window's
+    // bottom-right corner, not at its top-left.
+    let window = cx.debug_bounds("save").expect("painted").origin;
+    let toast_at = cx.debug_bounds(selector).expect("toast painted");
+    let viewport = cx.update(|window, _| window.viewport_size());
+    assert!(
+        f32::from(toast_at.origin.x) > f32::from(window.x) + f32::from(viewport.width) / 2.
+            && f32::from(toast_at.origin.y) > f32::from(window.y) + f32::from(viewport.height) / 2.,
+        "toast at {toast_at:?} in a {viewport:?} window"
+    );
     click(cx, selector);
     assert!(toast::current().is_empty());
 }
