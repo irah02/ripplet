@@ -594,7 +594,7 @@ impl GraphView {
             let ids: HashSet<NodeId> = nodes.iter().filter(|n| n.parent.is_none()).map(|n| n.id).collect();
             self.expanded.set(ids);
         }
-        self.nodes.set(nodes);
+        self.nodes.set_always(nodes);
         self.recent.set(recent);
     }
 

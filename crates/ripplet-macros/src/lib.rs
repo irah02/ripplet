@@ -186,11 +186,8 @@ fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             news.push(quote! { #fname: ::ripplet::reactive::signal(#fname) });
             gets.push(quote! { #fname: self.#fname.get() });
             gets_untracked.push(quote! { #fname: self.#fname.get_untracked() });
-            sets.push(quote! {
-                if self.#fname.with_untracked(|old| *old != #fname) {
-                    self.#fname.set(#fname);
-                }
-            });
+            // `set` skips a field whose value is unchanged.
+            sets.push(quote! { self.#fname.set(#fname); });
             tracks.push(quote! { history.track(self.#fname); });
         }
     }

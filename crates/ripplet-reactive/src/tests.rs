@@ -222,8 +222,9 @@ fn writing_a_signal_read_in_the_same_render_warns() {
 
 #[test]
 fn an_effect_that_retriggers_itself_is_stopped_not_left_to_freeze() {
-    // The Quire Tags-panel bug: clearing an already empty selection on every
-    // run. Each set notifies, so without the guard this never returns.
+    // The Quire Tags-panel bug, as it was before 2.0: clearing an already
+    // empty selection on every run with a write that always notifies.
+    // Without the guard this never returns.
     let (_root, (selected, runs)) = Root::new(|| (signal(None::<u32>), Rc::new(Cell::new(0u32))));
     #[cfg(debug_assertions)]
     take_warnings();
@@ -232,7 +233,7 @@ fn an_effect_that_retriggers_itself_is_stopped_not_left_to_freeze() {
         effect(move || {
             r.set(r.get() + 1);
             let _ = selected.get();
-            untrack(|| selected.set(None));
+            untrack(|| selected.set_always(None));
         })
     });
     let after_first_update = runs.get();
@@ -252,6 +253,31 @@ fn an_effect_that_retriggers_itself_is_stopped_not_left_to_freeze() {
     assert!(runs.get() > after_first_update);
     #[cfg(debug_assertions)]
     assert!(take_warnings().is_empty());
+}
+
+#[test]
+fn set_skips_an_unchanged_value_so_the_tags_panel_pattern_settles() {
+    // The same effect with `set`: writing the value that is already there
+    // notifies no one, so it runs once and stops.
+    let (_root, (selected, runs)) = Root::new(|| (signal(None::<u32>), Rc::new(Cell::new(0u32))));
+    let r = runs.clone();
+    let _root2 = Root::new(move || {
+        effect(move || {
+            r.set(r.get() + 1);
+            let _ = selected.get();
+            untrack(|| selected.set(None));
+        })
+    });
+    assert_eq!(runs.get(), 1);
+    // A real change re-runs it; it clears the value (another real change, one
+    // more run) and then settles.
+    selected.set(Some(2));
+    assert_eq!(runs.get(), 3);
+    assert_eq!(selected.get_untracked(), None);
+    selected.set(None);
+    assert_eq!(runs.get(), 3, "an equal value re-runs nothing");
+    selected.set_always(None);
+    assert_eq!(runs.get(), 4, "set_always notifies regardless");
 }
 
 #[test]

@@ -51,12 +51,12 @@ pub fn debounced<T: Clone + PartialEq + 'static>(
         move |value, _| {
             let value = value.clone();
             if duration.is_zero() {
-                output.set_if_changed(value);
+                output.set(value);
                 return;
             }
             let task = spawn_local(async move {
                 sleep(duration).await;
-                output.set_if_changed(value);
+                output.set(value);
             });
             // Replacing the task cancels the previous wait: the source has to
             // stay quiet for the full duration.
@@ -140,7 +140,7 @@ pub fn throttled<T: Clone + PartialEq + 'static>(
                 }
             }
             if let Some(value) = publish {
-                output.set_if_changed(value);
+                output.set(value);
             }
         },
         false,
@@ -173,6 +173,6 @@ async fn cooldown<T: Clone + PartialEq + 'static>(weak: Weak<RefCell<ThrottleSta
             state.latest.clone()
         };
         let output = state.borrow().output;
-        output.set_if_changed(publish);
+        output.set(publish);
     }
 }

@@ -9,10 +9,17 @@ dependency) and is re-exported by `ripplet`.
 let count = signal(0);
 count.get();                 // read (clones) and subscribe
 count.with(|n| *n > 3);      // read by reference and subscribe
-count.set(5);                // replace and notify
+count.set(5);                // replace; notify only if it changed (`!=`)
 count.update(|n| *n += 1);   // mutate in place and notify
-count.set_if_changed(5);     // notify only if `!=` (needs PartialEq)
+count.set_always(5);         // replace and notify even if unchanged
 ```
+
+`set` needs `T: PartialEq` and does nothing visible when the new value equals
+the old one, as in Solid. That makes the common "clear it if it's set" effect
+safe: an effect that writes a signal it reads stops once the value settles,
+instead of re-running itself forever. For values that can't be compared
+(closures, `Arc` of a type without `==`), use `set_always` or `update`, which
+always notify.
 
 A `Signal<T>` is a small `Copy` handle. The value lives in a reactive arena
 owned by the scope that created it (usually a component). When the scope is

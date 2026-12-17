@@ -7,6 +7,17 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-17
+
+### Changed (breaking)
+- `Signal::set`, `WriteSignal::set` and `Store::set` skip notifying when the new value equals the old one, as Solid's setters do, and so need `T: PartialEq`. An effect that writes a signal it reads now settles instead of re-running itself: Quire's Tags panel, which cleared an already empty selection on every run, would never have frozen. The value is stored either way, so a hand-written `==` that ignores some fields leaves nothing stale. See the book's *Upgrading to 2.0*.
+
+### Added
+- `Signal::set_always`, `WriteSignal::set_always` and `Store::set_always`: the 1.x `set`, notifying even when the value is unchanged, for types that aren't `PartialEq`.
+
+### Deprecated
+- `Signal::set_if_changed`: now the same as `set`.
+
 ## [1.3.1] - 2026-12-17
 
 ### Fixed

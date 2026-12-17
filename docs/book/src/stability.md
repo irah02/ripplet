@@ -1,7 +1,8 @@
 # Stability and versioning
 
-Ripplet 1.0 freezes its API. This chapter says exactly what that promise
-covers, and how GPUI upgrades fit into it.
+Ripplet 1.0 froze its API, and 2.0 made the one breaking change since (see
+*Upgrading to 2.0* below). This chapter says exactly what the promise covers,
+and how GPUI upgrades fit into it. The same rules apply to 2.x as to 1.x.
 
 ## What SemVer covers
 
@@ -77,3 +78,22 @@ Ripplet's MSRV is declared as `rust-version` in its `Cargo.toml`, so Cargo
 tells you when your toolchain is too old. It follows GPUI's, which tracks
 recent stable Rust (GPUI 0.3 needs 1.100), so Ripplet 1.0 needs **Rust 1.100**.
 Raising it is allowed in a minor release, and is listed in the changelog.
+
+## Upgrading to 2.0
+
+2.0 changes one thing: `Signal::set` (and `WriteSignal::set`, `Store::set`)
+now skips values equal to the old one, as Solid's setters do, and so needs
+`T: PartialEq`. Before, every `set` notified, which made it easy to write an
+effect that clears a signal it reads and re-runs itself forever.
+
+* **It doesn't compile** (`the method set exists … but its trait bounds were not
+  satisfied`): the type isn't `PartialEq`. Derive it if the type is yours,
+  or call `set_always`, which keeps the 1.x behaviour.
+* **`set_if_changed`** is now the same as `set`; it is deprecated, so replace
+  it with `set`.
+* **A `set` that should re-run readers with the same value** (to "refresh"):
+  rare, and it compiles, so search for it. Use `set_always`, or better, a
+  counter or an `Option` the reader clears back to `None`.
+
+Quire, about 60,000 lines with some 1,400 `set` calls, needed nine changes, all
+`set` → `set_always` on `Arc` values.

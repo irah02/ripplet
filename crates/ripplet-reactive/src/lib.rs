@@ -112,9 +112,13 @@ impl<T: 'static> Signal<T> {
         f(value.downcast_ref::<T>().expect("ripplet: signal type mismatch"))
     }
 
-    /// Replaces the value and notifies subscribers.
+    /// Replaces the value and notifies subscribers, even if it is equal to
+    /// the old one. For types that aren't `PartialEq`, and for the rare write
+    /// meant to re-run readers with an unchanged value. Prefer [`Signal::set`],
+    /// which skips equal values: an effect that writes a signal it reads, with
+    /// an unchanged value, re-runs itself forever with `set_always`.
     #[track_caller]
-    pub fn set(&self, value: T) {
+    pub fn set_always(&self, value: T) {
         self.update(|v| *v = value);
     }
 
@@ -186,16 +190,28 @@ impl<T: Clone + 'static> Signal<T> {
 }
 
 impl<T: PartialEq + 'static> Signal<T> {
-    /// Sets the value only if it differs (Solid's default equality check).
-    pub fn set_if_changed(&self, value: T) {
+    /// Replaces the value and notifies subscribers, unless it is equal to the
+    /// old one (`==`): then the new value is still stored but nothing is
+    /// notified, as in Solid. Setting what is already there never re-runs
+    /// anything, so an effect may write a signal it reads without re-triggering
+    /// itself. For types that aren't `PartialEq`, use [`Signal::set_always`]
+    /// or [`Signal::update`].
+    #[track_caller]
+    pub fn set(&self, value: T) {
+        // Stored either way, so a hand-written `==` that ignores some fields
+        // never leaves stale data behind.
         self.update_if(|v| {
-            if *v == value {
-                false
-            } else {
-                *v = value;
-                true
-            }
+            let changed = *v != value;
+            *v = value;
+            changed
         });
+    }
+
+    /// The same as [`Signal::set`], which now skips equal values itself.
+    #[deprecated(since = "2.0.0", note = "`set` now skips equal values; use `set`")]
+    #[track_caller]
+    pub fn set_if_changed(&self, value: T) {
+        self.set(value);
     }
 }
 
@@ -238,11 +254,21 @@ impl<T> Clone for WriteSignal<T> {
 }
 impl<T> Copy for WriteSignal<T> {}
 
-impl<T: 'static> WriteSignal<T> {
+impl<T: PartialEq + 'static> WriteSignal<T> {
     #[track_caller]
-    /// Replaces the value and notifies readers.
+    /// Replaces the value and notifies readers, unless it is equal to the old
+    /// one. See [`Signal::set`].
     pub fn set(&self, value: T) {
         self.0.set(value)
+    }
+}
+
+impl<T: 'static> WriteSignal<T> {
+    #[track_caller]
+    /// Replaces the value and notifies readers even if it is unchanged. See
+    /// [`Signal::set_always`].
+    pub fn set_always(&self, value: T) {
+        self.0.set_always(value)
     }
     #[track_caller]
     /// Changes the value in place and notifies readers.

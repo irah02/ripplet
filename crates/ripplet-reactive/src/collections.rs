@@ -119,7 +119,7 @@ where
     /// existing value notifies that key's readers only.
     pub fn insert(&self, key: K, value: V) -> bool {
         if let Some(existing) = self.entries.with_untracked(|e| e.index.get(&key).map(|e| e.value)) {
-            existing.set(value);
+            existing.set_always(value);
             return false;
         }
         let owner = self.entries.with_untracked(|e| e.owner);

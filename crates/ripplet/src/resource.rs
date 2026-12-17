@@ -130,7 +130,7 @@ impl<T: Clone + 'static> Resource<T> {
 
     /// Optimistically replaces the value (e.g. after a mutation).
     pub fn mutate(&self, value: T) {
-        self.state.set(AsyncState::Ready(value));
+        self.state.set_always(AsyncState::Ready(value));
     }
 }
 
@@ -165,7 +165,7 @@ where
                 refreshing.set(true); // keep showing the old value
             } else if !state.with(AsyncState::is_loading) {
                 // New input: the old value belongs to something else.
-                state.set(AsyncState::Loading);
+                state.set_always(AsyncState::Loading);
             }
         });
         // Only `source` is a dependency: signals the fetcher reads while
@@ -177,7 +177,7 @@ where
                 Err(error) => AsyncState::Failed(error.to_string().into()),
             };
             ripplet_reactive::batch(|| {
-                state.set(next);
+                state.set_always(next);
                 refreshing.set(false);
             });
         });

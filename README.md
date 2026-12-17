@@ -88,7 +88,7 @@ signal it read in the same render) and point at the line.
 
 ```toml
 [dependencies]
-ripplet = "1.3"
+ripplet = "2"
 
 # GPUI is slow unoptimised; this keeps debug builds smooth.
 [profile.dev.package."*"]

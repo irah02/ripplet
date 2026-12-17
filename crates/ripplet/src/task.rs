@@ -273,7 +273,7 @@ fn begin_run<T: Send + 'static>(
     cancel_current(inner);
     inner.progress.set(0.0);
     inner.status.set(TaskStatus::Running);
-    inner.result.set(None);
+    inner.result.set_always(None);
 
     let Some(delay) = delay.filter(|delay| !delay.is_zero()) else {
         start_run(inner, work);
@@ -341,7 +341,7 @@ fn start_run<T: Send + 'static>(
                     inner.progress.set(f32::from_bits(latest.load(Ordering::Acquire)));
                 }
                 RunEvent::Done(value) => {
-                    inner.result.set(Some(value));
+                    inner.result.set_always(Some(value));
                     inner.status.set(TaskStatus::Done);
                     break;
                 }

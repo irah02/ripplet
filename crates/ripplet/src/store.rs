@@ -50,6 +50,15 @@ pub fn store<T: 'static>(initial: T) -> Store<T> {
     Store { state: signal(initial) }
 }
 
+impl<T: PartialEq + 'static> Store<T> {
+    #[track_caller]
+    /// Replaces the whole value and notifies readers, unless it is equal to the
+    /// old one. See [`Signal::set`](crate::Signal::set).
+    pub fn set(&self, value: T) {
+        self.state.set(value)
+    }
+}
+
 impl<T: 'static> Store<T> {
     /// Reads the whole state (tracked: re-runs on *any* change; prefer `select`).
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
@@ -68,9 +77,10 @@ impl<T: 'static> Store<T> {
     }
 
     #[track_caller]
-    /// Replaces the whole value and notifies readers.
-    pub fn set(&self, value: T) {
-        self.state.set(value)
+    /// Replaces the whole value and notifies readers even if it is unchanged.
+    /// See [`Signal::set_always`](crate::Signal::set_always).
+    pub fn set_always(&self, value: T) {
+        self.state.set_always(value)
     }
 
     /// A derived slice. Notifies only when the selected value changes (`!=`).

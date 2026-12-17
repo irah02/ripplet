@@ -764,7 +764,7 @@ impl InputState {
     fn changed(&mut self, text_changed: bool, window: &Window) {
         if text_changed {
             window.notify_text_input_changed(&self.focus_handle);
-            self.value.set_if_changed(self.content.clone());
+            self.value.set(self.content.clone());
         } else {
             window.notify_text_selection_changed(&self.focus_handle);
         }
