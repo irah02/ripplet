@@ -185,8 +185,30 @@ pub fn modal<E: IntoElement>(
     title: impl Into<SharedString>,
     body: impl Fn() -> E + 'static,
 ) -> Component {
+    wide_modal(open, title, 560., body)
+}
+
+/// A [`modal`] that may grow to `max_width` logical pixels (560 for
+/// [`modal`]) when its body needs the room, such as a grid of tools or a
+/// picker; it never gets wider than the window minus a margin.
+///
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn main() {
+/// let open = signal(false);
+/// let picker = wide_modal(open, "All Tools", 900., || div().child("…"));
+/// # }
+/// ```
+#[track_caller]
+pub fn wide_modal<E: IntoElement>(
+    open: Signal<bool>,
+    title: impl Into<SharedString>,
+    max_width: f32,
+    body: impl Fn() -> E + 'static,
+) -> Component {
     // Title and body are props: they stay current as the parent re-renders.
-    let props = ModalProps { title: title.into(), body: Rc::new(move || body().into_any_element()) };
+    let props =
+        ModalProps { title: title.into(), body: Rc::new(move || body().into_any_element()), max_width };
     Component::with_props(std::panic::Location::caller(), props, move |props, _, cx| {
         shortcut_when("escape", move || open.get(), move |_, _| open.set(false));
         let card_focus = cx.focus_handle();
@@ -215,8 +237,11 @@ pub fn modal<E: IntoElement>(
             if !is_open {
                 return div().into_any_element();
             }
-            let ModalProps { title, body } =
-                props.with(|p| ModalProps { title: p.title.clone(), body: p.body.clone() });
+            let ModalProps { title, body, max_width } = props.with(|p| ModalProps {
+                title: p.title.clone(),
+                body: p.body.clone(),
+                max_width: p.max_width,
+            });
             let t = use_theme();
             let viewport = window.viewport_size();
             let card = div()
@@ -227,7 +252,7 @@ pub fn modal<E: IntoElement>(
                 .role(gpui::Role::Dialog)
                 .aria_label(title.clone())
                 .min_w(px(320.))
-                .max_w(px(560.))
+                .max_w(px(max_width.min(f32::from(viewport.width) - 48.).max(320.)))
                 .p_5()
                 .flex()
                 .flex_col()
@@ -267,6 +292,7 @@ pub fn modal<E: IntoElement>(
 struct ModalProps {
     title: SharedString,
     body: Rc<dyn Fn() -> AnyElement>,
+    max_width: f32,
 }
 
 /// The body is a new closure every parent render and can't be compared.

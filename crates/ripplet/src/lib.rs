@@ -108,7 +108,7 @@ pub use ripplet_macros::{Inspect, Store};
 pub use widgets::{GradientStop, color_picker, curves, gradient_editor, number_field, slider};
 #[cfg(feature = "test-support")]
 pub mod testing;
-pub use overlay::{Toast, ToastKind, modal, toast, toaster};
+pub use overlay::{Toast, ToastKind, modal, toast, toaster, wide_modal};
 pub use router::{Navigator, Params, Router, link, use_navigator};
 pub use scheduler::{init, sleep, spawn_background, spawn_local};
 pub use shortcut::{shortcut, shortcut_when};
@@ -158,7 +158,7 @@ pub mod prelude {
     pub use crate::{Icon, Inspect, TabBar, TreeItem, icon, tab_bar, tree_view};
     pub use crate::{NewWindow, Sender, channel, listen, open_window};
     pub use crate::{SelectableText, selectable_text};
-    pub use crate::{modal, shortcut, shortcut_when, split, toast};
+    pub use crate::{modal, shortcut, shortcut_when, split, toast, wide_modal};
     #[cfg(feature = "persist")]
     pub use crate::{persisted, persisted_map, persisted_with};
     pub use gpui::prelude::*;

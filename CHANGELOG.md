@@ -8,6 +8,7 @@ the book's *Stability and versioning* chapter.
 ## [Unreleased]
 
 ### Added
+- `wide_modal(open, title, max_width, body)`: a modal dialog that may grow wider than `modal`'s 560 px, for grids and pickers; it stays inside the window.
 - Icons: `BookOpen`, `FileDown`, `FileLock`, `FileOutput`, `Files`, `Gauge`, `Highlighter`, `Merge`, `PenTool`, `Printer`, `ShieldCheck`, `Signature`, `Split` (Lucide).
 
 ### Changed
