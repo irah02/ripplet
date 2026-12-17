@@ -432,3 +432,24 @@ mod automation {
         assert!(list["ok"].as_array().unwrap().iter().any(|c| c["id"] == "layer.add"));
     }
 }
+
+#[gpui::test]
+fn also_keys_run_the_command_but_menus_show_the_main_shortcut(cx: &mut TestAppContext) {
+    let count = signal(0);
+    let cx = mount(cx, move || {
+        component(move || {
+            command::register(
+                Command::new("zoom.in", "Zoom In")
+                    .keys("mod-=")
+                    .also_keys("mod-add")
+                    .run(move || count.update(|c| *c += 1)),
+            );
+            move |_, _| div()
+        })
+    });
+    press(cx, &format!("{MOD}-="));
+    press(cx, &format!("{MOD}-add"));
+    assert_eq!(count.get_untracked(), 2, "both shortcuts run it");
+    let info = command::commands().into_iter().find(|c| c.id == "zoom.in").unwrap();
+    assert_eq!(info.keys.as_deref(), Some(command::format_keys("mod-=").as_str()));
+}

@@ -76,6 +76,8 @@ pub struct Command {
     category: Option<SharedString>,
     description: Option<SharedString>,
     keys: Option<SharedString>,
+    /// More shortcuts for the same command, not shown in menus.
+    also_keys: Vec<SharedString>,
     params: Vec<Param>,
     enabled: Option<Rc<dyn Fn() -> bool>>,
     history: Option<UndoHistory>,
@@ -95,6 +97,7 @@ impl Command {
             category: None,
             description: None,
             keys: None,
+            also_keys: Vec::new(),
             params: Vec::new(),
             enabled: None,
             history: None,
@@ -120,6 +123,15 @@ impl Command {
     /// Keyboard shortcut, in [`crate::shortcut`] syntax (`"mod-s"`).
     pub fn keys(mut self, keys: impl Into<SharedString>) -> Self {
         self.keys = Some(keys.into());
+        self
+    }
+
+    /// Another shortcut for the command, besides [`keys`](Self::keys): it
+    /// runs the command too, but menus and the palette show only the main
+    /// one. For keypad keys (`"mod-add"` next to `"mod-="`) and
+    /// alternatives such as `"mod-y"` for Redo.
+    pub fn also_keys(mut self, keys: impl Into<SharedString>) -> Self {
+        self.also_keys.push(keys.into());
         self
     }
 
@@ -413,7 +425,7 @@ pub fn register(command: Command) {
         "ripplet: command `{}` has no handler (call .run or .run_with)",
         command.id
     );
-    if let Some(keys) = &command.keys {
+    for keys in command.keys.iter().chain(&command.also_keys) {
         let chord = Chord::parse(keys).unwrap_or_else(|e| panic!("ripplet: command `{}`: {e}", command.id));
         let id = command.id.clone();
         let enabled = command.enabled.clone();
