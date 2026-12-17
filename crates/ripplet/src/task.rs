@@ -101,8 +101,9 @@ impl std::fmt::Debug for TaskCtx {
     }
 }
 
-/// A reactive input that [`restartable`] can watch: a [`Signal`],
-/// [`ReadSignal`], [`Memo`], or any closure that reads signals.
+/// A reactive input that [`restartable`], [`crate::debounced`] and
+/// [`crate::throttled`] can watch: a [`Signal`], [`ReadSignal`], [`Memo`], or
+/// any closure that reads signals.
 pub trait TaskSource<S> {
     /// Reads the current value and subscribes the current scope to changes.
     fn read(&self) -> S;

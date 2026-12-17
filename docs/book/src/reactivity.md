@@ -35,6 +35,37 @@ its inputs changed, and it notifies its own readers only if the new value is
 `!=` the old one, so a chain of memos stops propagating as soon as nothing
 actually changed. `memo(|previous| ..)` also receives the previous value.
 
+## Debouncing and throttling
+
+`debounced` and `throttled` turn a signal, memo or closure into a read-only
+signal that lags behind it, using a timer:
+
+```rust
+let query = signal(String::new());
+// Search as you type: update only once typing pauses.
+let search = debounced(query, Duration::from_millis(200));
+
+let samples = signal(Vec::new());
+// Live histogram: redraw at most ten times a second while samples stream in.
+let plotted = throttled(samples, Duration::from_millis(100));
+```
+
+`debounced(source, duration)` starts from the source's current value and
+publishes a new value only after the source has been quiet for `duration`;
+every change restarts the wait.
+
+`throttled(source, duration)` publishes the first change immediately, holds
+changes that arrive during the next `duration`, then publishes the latest one
+when the interval ends (which starts a new interval). Values are never
+published closer together than `duration`, and the final value of a burst is
+always delivered. `Duration::ZERO` makes either pass changes through
+immediately.
+
+Both are owned by the current scope: when a component unmounts, or a `Root`
+is dropped, their pending timers are cancelled and their nodes freed. In
+headless tests, advance the simulated clock with
+`cx.executor().advance_clock(duration)`.
+
 ## Effects
 
 ```rust
