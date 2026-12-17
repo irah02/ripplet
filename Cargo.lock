@@ -5480,7 +5480,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "futures",
  "gpui",
@@ -5507,7 +5507,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-macros"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5516,7 +5516,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-reactive"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "criterion 0.5.1",
 ]
