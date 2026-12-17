@@ -11,6 +11,7 @@ the book's *Stability and versioning* chapter.
 - Closed dialogs, the command palette and the toast stack no longer re-render whenever an ancestor does (they are cached views; their own signals still update them). In Quire, together with caching its own title and status bars, component renders per scrolled frame fell from 29 to 6.
 
 ### Added
+- `command::is_enabled(id)`: whether a command exists and can run now, for input that should silently do nothing otherwise.
 - `window_size()`: the window's content size in logical pixels, tracked, for layouts that adapt to the window (how many columns a grid has).
 - Devtools count *wasted* renders: a component re-rendered only because an ancestor did, though nothing it reads changed. `ComponentStats::recent_wasted_renders`, and the perf HUD shows them, to find what to `.cached(..)`.
 - `wide_modal(open, title, max_width, body)`: a modal dialog that may grow wider than `modal`'s 560 px, for grids and pickers; it stays inside the window.

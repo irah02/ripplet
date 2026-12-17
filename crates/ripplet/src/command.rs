@@ -448,6 +448,15 @@ pub fn is_registered(id: &str) -> bool {
     find(id).is_some()
 }
 
+/// Whether the command `id` exists and is enabled now (tracked: reading it in
+/// a render re-renders when that changes). For input that should do nothing,
+/// rather than report an error, when the command can't run, such as a mouse
+/// button bound to Undo.
+pub fn is_enabled(id: &str) -> bool {
+    revision().get();
+    find(id).is_some_and(|c| c.is_enabled())
+}
+
 /// Runs a registered command. Checks that it exists, is enabled and got its
 /// required arguments of the right types.
 pub fn run(id: &str, args: Args) -> CommandResult {
@@ -595,6 +604,16 @@ pub fn format_keys(keys: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn is_enabled_follows_enabled_when_and_unknown_ids_are_disabled() {
+        let can = ripplet_reactive::signal(false);
+        register(Command::new("test.is-enabled", "T").enabled_when(move || can.get()).run(|| {}));
+        assert!(!is_enabled("test.is-enabled"));
+        can.set(true);
+        assert!(is_enabled("test.is-enabled"));
+        assert!(!is_enabled("test.no-such-command"));
+    }
 
     #[test]
     fn formats_keys() {
