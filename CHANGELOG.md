@@ -7,6 +7,8 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-17
+
 ### Performance
 - Closed dialogs, the command palette and the toast stack no longer re-render whenever an ancestor does (they are cached views; their own signals still update them). In Quire, together with caching its own title and status bars, component renders per scrolled frame fell from 29 to 6.
 
