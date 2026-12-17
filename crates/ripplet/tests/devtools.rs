@@ -1,6 +1,9 @@
 //! Devtools: component render stats, node counts and the panel.
 
+use std::time::Duration;
+
 use gpui::TestAppContext;
+use ripplet::command;
 use ripplet::prelude::*;
 use ripplet::testing::{exists, mount, mount_app, press, settle};
 
@@ -106,5 +109,83 @@ fn type_names_are_shortened() {
     assert_eq!(
         ripplet::devtools::short_type("core::option::Option<(i32, std::path::PathBuf)>"),
         "Option<(i32, PathBuf)>"
+    );
+}
+
+#[gpui::test]
+fn perf_hud_toggles_with_its_command_and_shortcut(cx: &mut TestAppContext) {
+    ripplet::devtools::enable();
+    ripplet::devtools::perf_hud(false);
+    let cx = mount_app(cx, || component(|| move |_, _| div().size_full()));
+    assert!(!exists(cx, "ripplet-perf-hud"));
+
+    command::run("devtools.perf_hud", command::Args::new()).expect("the HUD command is registered");
+    settle(cx);
+    assert!(exists(cx, "ripplet-perf-hud"), "the command shows the HUD");
+    assert!(!exists(cx, "ripplet-devtools"), "the panel stays closed");
+
+    let keys = if cfg!(target_os = "macos") { "cmd-shift-h" } else { "ctrl-shift-h" };
+    press(cx, keys);
+    assert!(!exists(cx, "ripplet-perf-hud"), "the shortcut toggles it too");
+
+    ripplet::devtools::perf_hud(true);
+    settle(cx);
+    assert!(exists(cx, "ripplet-perf-hud"));
+    ripplet::devtools::perf_hud(false);
+    settle(cx);
+    assert!(!exists(cx, "ripplet-perf-hud"));
+}
+
+#[gpui::test]
+fn performance_tab_records_frame_time_and_component_render_time(cx: &mut TestAppContext) {
+    ripplet::devtools::enable();
+    ripplet::devtools::perf_hud(false);
+    let cx = mount_app(cx, || {
+        component(move || {
+            move |_, _| {
+                std::thread::sleep(Duration::from_millis(1));
+                div().size_full()
+            }
+        })
+    });
+    let keys = if cfg!(target_os = "macos") { "cmd-shift-d" } else { "ctrl-shift-d" };
+    press(cx, keys);
+    ripplet::testing::click(cx, "devtools-tabs-tab-2");
+    assert!(exists(cx, "devtools-performance"), "the Performance tab renders");
+    assert!(exists(cx, "devtools-perf-last"));
+    assert!(exists(cx, "devtools-perf-over-budget"));
+    assert!(exists(cx, "devtools-perf-renders"));
+
+    for _ in 0..20 {
+        if ripplet::devtools::perf_snapshot().frames > 0 {
+            break;
+        }
+        cx.executor().advance_clock(Duration::from_millis(500));
+        settle(cx);
+    }
+    let perf = ripplet::devtools::perf_snapshot();
+    assert!(perf.frames > 0, "frames are recorded: {perf:?}");
+    assert!(perf.last_frame.is_some());
+    assert!(perf.average_frame.is_some());
+    assert!(perf.worst_frame.is_some());
+    assert!(perf.renders_per_frame >= 1.0);
+    assert!(
+        perf.components.iter().any(|c| {
+            std::path::Path::new(c.location.file()).ends_with("tests/devtools.rs")
+                && c.recent_renders > 0
+                && c.recent_render_time >= Duration::from_micros(500)
+        }),
+        "the component's render closure time is measured: {perf:?}"
+    );
+    assert!(exists(cx, "devtools-perf-component-0"), "the top component list renders");
+
+    let overview = ripplet::devtools::snapshot();
+    assert!(
+        overview
+            .components
+            .iter()
+            .any(|c| std::path::Path::new(c.location.file()).ends_with("tests/devtools.rs")
+                && c.recent_render_time >= Duration::from_micros(500)),
+        "Overview snapshots carry recent render time too"
     );
 }

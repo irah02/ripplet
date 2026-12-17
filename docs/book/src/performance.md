@@ -66,10 +66,17 @@ and press Ctrl+Shift+D (Cmd+Shift+D on macOS) to show the devtools panel.
   renders since start, and renders in the last second. Busy components
   turn red.
 
+The Performance tab and optional HUD (`App::perf_hud(true)` or
+`RIPPLET_DEVTOOLS=perf`, toggled at runtime with the `devtools.perf_hud`
+command) show frame time (last, average and worst over the last 2 s), frames
+over the 16.7 ms budget, component renders per frame and the components that
+spent the most time rendering in the last second; see [Devtools](devtools.md).
+
 A component re-renders when something it reads changes, and also when
 GPUI redraws the path above a changed view: if a component next to a
 fast-changing one shows the same render rate, wrap the busy part with
 `.cached(..)` (see above).
 
-`ripplet::devtools::snapshot()` returns the same numbers, so you can
-assert on them in tests (call `ripplet::devtools::enable()` first).
+`ripplet::devtools::snapshot()` returns the Overview numbers and
+`devtools::perf_snapshot()` the Performance numbers, so you can assert on
+them in tests (call `ripplet::devtools::enable()` first).

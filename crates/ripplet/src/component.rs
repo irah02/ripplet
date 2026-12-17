@@ -279,7 +279,7 @@ impl Mounted {
 
 impl Render for Mounted {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::devtools::rendered(self.location);
+        let _render_timer = crate::devtools::rendered(self.location);
         let render = &mut self.render;
         let boundary = self.boundary;
         PositionalKeys::scope(|| {

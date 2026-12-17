@@ -30,6 +30,7 @@ pub struct App {
     fonts: Vec<&'static [u8]>,
     font_family: Option<SharedString>,
     devtools: bool,
+    perf_hud: bool,
     automation: bool,
     // AssertUnwindSafe: the builder is plain configuration; keeps `App`
     // UnwindSafe as it was in 1.0.
@@ -53,6 +54,7 @@ impl App {
     /// An app whose first window is titled `title`. Configure it with the
     /// builder methods, then call [`run`](Self::run).
     pub fn new(title: impl Into<SharedString>) -> Self {
+        let env = std::env::var_os("RIPPLET_DEVTOOLS");
         App {
             title: title.into(),
             width: 960.0,
@@ -62,7 +64,8 @@ impl App {
             app_id: None,
             fonts: Vec::new(),
             font_family: None,
-            devtools: std::env::var_os("RIPPLET_DEVTOOLS").is_some_and(|v| v != "0"),
+            devtools: env.as_ref().is_some_and(|v| v != "0"),
+            perf_hud: env.as_ref().is_some_and(|v| v == "perf"),
             automation: false,
             assets: None,
             hooks: Default::default(),
@@ -74,6 +77,26 @@ impl App {
     /// when the app runs with `RIPPLET_DEVTOOLS=1`. See [`crate::devtools`].
     pub fn devtools(mut self, on: bool) -> Self {
         self.devtools = on;
+        self
+    }
+
+    /// Shows the frame-time performance HUD over every window and enables
+    /// devtools. Also on when the app runs with `RIPPLET_DEVTOOLS=perf`; the
+    /// `devtools.perf_hud` command toggles it at runtime and
+    /// [`devtools::perf_hud`](crate::devtools::perf_hud) does the same from
+    /// code. See [`crate::devtools`].
+    ///
+    /// ```no_run
+    /// # use ripplet::prelude::*;
+    /// # fn app_root() -> Component {
+    /// #     component(|| move |_, _| div())
+    /// # }
+    /// # fn main() {
+    /// ripplet::App::new("My app").perf_hud(true).run(app_root);
+    /// # }
+    /// ```
+    pub fn perf_hud(mut self, on: bool) -> Self {
+        self.perf_hud = on;
         self
     }
 
@@ -176,6 +199,7 @@ impl App {
             fonts,
             font_family,
             devtools,
+            perf_hud,
             automation,
             assets,
             hooks: std::panic::AssertUnwindSafe(hooks),
@@ -193,8 +217,9 @@ impl App {
             },
             false => None,
         };
-        if devtools {
+        if devtools || perf_hud {
             crate::devtools::enable();
+            crate::devtools::perf_hud(perf_hud);
         }
         set_app_name(app_id.as_deref().unwrap_or(&title));
         #[cfg(feature = "persist")]
@@ -395,6 +420,7 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        let _frame = crate::devtools::frame();
         FIRST_RENDER.with(|f| f.set(true));
         let root = div().track_focus(&self.focus);
         let root = match &self.font_family {

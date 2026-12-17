@@ -31,7 +31,7 @@ variants:
 | `ui::Variant`, `ToastKind`, `ImageData` | use the variants; add a `_ =>` arm when you `match` |
 | `animation::Spring`, `animation::Tween` | `Spring::new`, `Spring::with_params`, `Tween::new` |
 | `paint::PixelBuffer` | `PixelBuffer::from_bgra`, `PixelBuffer::from_rgba` |
-| `Toast`, `devtools::Snapshot`, `devtools::ComponentStats`, `reactive::NodeStats` | produced by Ripplet; read their fields |
+| `Toast`, `devtools::Snapshot`, `devtools::PerfSnapshot`, `devtools::ComponentStats`, `reactive::NodeStats` | produced by Ripplet; read their fields |
 
 `AsyncState` (`Loading` / `Ready` / `Failed`) and `Prop` are exhaustive: you
 can `match` them without a wildcard, and that will stay true for all of 1.x.
