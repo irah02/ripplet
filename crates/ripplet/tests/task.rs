@@ -141,3 +141,47 @@ fn restartable_debounce_waits_for_a_quiet_period(cx: &mut TestAppContext) {
     assert_eq!(handle.result(), Some(3));
     assert_eq!(*runs.lock().unwrap(), vec![3]);
 }
+
+#[gpui::test]
+fn progress_reported_in_a_tight_loop_reaches_the_ui_coalesced(cx: &mut TestAppContext) {
+    use std::sync::atomic::AtomicUsize;
+    static SETS: AtomicUsize = AtomicUsize::new(0);
+    static DONE: AtomicBool = AtomicBool::new(false);
+    let cx = mount(cx, || {
+        component(|| {
+            let work = std::rc::Rc::new(task(|ctx: TaskCtx| {
+                for i in 0..=200_000u32 {
+                    ctx.progress(i as f32 / 200_000.0);
+                }
+                Some(())
+            }));
+            let (a, b) = (work.clone(), work.clone());
+            let progress = move || a.progress();
+            let status = move || b.status();
+            let counter = watch(
+                progress.clone(),
+                |_, _| {
+                    SETS.fetch_add(1, Ordering::Relaxed);
+                },
+                false,
+            );
+            move |_, _| {
+                let _keep = (&work, &counter);
+                if status() == TaskStatus::Done && progress() == 1.0 {
+                    DONE.store(true, Ordering::Relaxed);
+                }
+                div().child("work")
+            }
+        })
+    });
+    for _ in 0..50 {
+        settle(cx);
+        if DONE.load(Ordering::Relaxed) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(DONE.load(Ordering::Relaxed), "task finished with progress 1");
+    let sets = SETS.load(Ordering::Relaxed);
+    assert!(sets < 2_000, "200k progress reports set the signal {sets} times");
+}

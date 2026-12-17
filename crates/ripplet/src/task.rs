@@ -49,7 +49,7 @@ use std::cell::{Cell, RefCell};
 use std::panic::AssertUnwindSafe;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -134,7 +134,8 @@ impl<S, F: Fn() -> S + 'static> TaskSource<S> for F {
 }
 
 enum RunEvent<T> {
-    Progress(f32),
+    /// The latest progress is in the run's shared slot; see [`start_run`].
+    Progress,
     Done(T),
     Cancelled,
     Failed,
@@ -301,8 +302,17 @@ fn start_run<T: Send + 'static>(
     let cancel = inner.cancelled.borrow().clone();
     let (tx, mut rx) = unbounded::<RunEvent<T>>();
     let progress_tx: UnboundedSender<RunEvent<T>> = tx.clone();
+    // Progress goes through one slot: a worker reporting in a tight loop
+    // overwrites the value and wakes the UI only when it has read the last
+    // one, so the UI sets the signal at most once per wake, not once per call.
+    let latest = Arc::new(AtomicU32::new(0f32.to_bits()));
+    let unread = Arc::new(AtomicBool::new(false));
+    let (slot, flag) = (latest.clone(), unread.clone());
     let on_progress = Arc::new(move |value: f32| {
-        let _ = progress_tx.unbounded_send(RunEvent::Progress(value));
+        slot.store(value.to_bits(), Ordering::Release);
+        if !flag.swap(true, Ordering::AcqRel) {
+            let _ = progress_tx.unbounded_send(RunEvent::Progress);
+        }
     });
     let ctx = TaskCtx { cancelled: cancel.clone(), on_progress };
     let final_tx = tx;
@@ -326,7 +336,10 @@ fn start_run<T: Send + 'static>(
                 break;
             }
             match event {
-                RunEvent::Progress(value) => inner.progress.set(value),
+                RunEvent::Progress => {
+                    unread.store(false, Ordering::Release);
+                    inner.progress.set(f32::from_bits(latest.load(Ordering::Acquire)));
+                }
                 RunEvent::Done(value) => {
                     inner.result.set(Some(value));
                     inner.status.set(TaskStatus::Done);
