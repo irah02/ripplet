@@ -1,5 +1,7 @@
 [template]
 cargo_generate_version = ">=0.21"
+# Binary assets are copied as-is; placeholders in their file names still expand.
+exclude = ["packaging/*.png"]
 
 [placeholders.app_title]
 type = "string"
