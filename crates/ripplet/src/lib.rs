@@ -79,7 +79,7 @@ mod tree;
 pub mod ui;
 pub mod widgets;
 
-pub use app::{App, NewWindow, app_data_dir, data_dir_for, open_window};
+pub use app::{App, NewWindow, app_data_dir, data_dir_for, open_window, window_size};
 pub use app_menu::{AppMenu, app_menus, menu_bar, set_app_menus};
 pub use boundary::{ErrorReset, error_boundary, suspense};
 pub use bridge::{Sender, channel, listen};
@@ -156,7 +156,7 @@ pub mod prelude {
     pub use crate::{ErrorReset, UndoHistory, command_palette, error_boundary, suspense};
     pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
     pub use crate::{Icon, Inspect, TabBar, TreeItem, icon, tab_bar, tree_view};
-    pub use crate::{NewWindow, Sender, channel, listen, open_window};
+    pub use crate::{NewWindow, Sender, channel, listen, open_window, window_size};
     pub use crate::{SelectableText, selectable_text};
     pub use crate::{modal, shortcut, shortcut_when, split, toast, wide_modal};
     #[cfg(feature = "persist")]

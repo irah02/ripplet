@@ -534,3 +534,27 @@ fn resource_refetches_on_source_only(cx: &mut TestAppContext) {
 }
 
 type SignalPair = (Signal<u32>, Signal<u32>);
+
+#[gpui::test]
+fn window_size_tracks_resizes(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let seen: Rc<Cell<(f32, f32)>> = Rc::default();
+    let record = seen.clone();
+    let cx = mount_app(cx, move || {
+        let record = record.clone();
+        component(move || {
+            let record = record.clone();
+            move |_, _| {
+                record.set(window_size());
+                div().size_full()
+            }
+        })
+    });
+    ripplet::testing::settle(cx);
+    let first = seen.get();
+    assert!(first.0 > 0. && first.1 > 0., "{first:?}");
+    cx.simulate_resize(gpui::size(px(640.), px(480.)));
+    ripplet::testing::settle(cx);
+    assert_eq!(seen.get(), (640., 480.));
+}

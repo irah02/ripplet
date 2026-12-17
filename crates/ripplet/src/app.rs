@@ -420,9 +420,50 @@ impl Shell {
     }
 }
 
+thread_local! {
+    static WINDOW_SIZE: std::cell::Cell<Option<ripplet_reactive::Signal<(f32, f32)>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+fn window_size_signal() -> ripplet_reactive::Signal<(f32, f32)> {
+    WINDOW_SIZE.with(|w| match w.get() {
+        Some(s) => s,
+        None => {
+            let (root, s) = ripplet_reactive::Root::new(|| ripplet_reactive::signal((0., 0.)));
+            std::mem::forget(root); // app-lifetime
+            w.set(Some(s));
+            s
+        }
+    })
+}
+
+/// The app window's content size in logical pixels, tracked: a component
+/// that reads it re-renders when the window is resized, e.g. to choose how
+/// many columns a grid has. `(0, 0)` before the first frame.
+///
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn main() {
+/// let columns = component(|| move |_, _| {
+///     let (width, _) = window_size();
+///     let n = if width > 1100. { 4 } else if width > 800. { 3 } else { 2 };
+///     div().grid().grid_cols(n)
+/// });
+/// # }
+/// ```
+pub fn window_size() -> (f32, f32) {
+    window_size_signal().get()
+}
+
 impl Render for Shell {
-    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
         let _frame = crate::devtools::frame();
+        let viewport = window.viewport_size();
+        let size = (f32::from(viewport.width), f32::from(viewport.height));
+        let signal = window_size_signal();
+        if signal.get_untracked() != size {
+            signal.set(size);
+        }
         FIRST_RENDER.with(|f| f.set(true));
         let root = div().track_focus(&self.focus);
         let root = match &self.font_family {
