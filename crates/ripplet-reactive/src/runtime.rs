@@ -429,14 +429,45 @@ impl Runtime {
             }
         }
         let _done = Done(&self.flushing);
+        let mut rounds = 0u32;
         loop {
             let batch = std::mem::take(&mut *self.pending.borrow_mut());
             if batch.is_empty() {
                 break;
             }
+            rounds += 1;
+            if rounds > RUNAWAY_ROUNDS {
+                // Still re-queuing after this many rounds: something re-triggers
+                // itself (an effect writing a signal it reads, on every run).
+                // Drop what is left of this update instead of freezing the
+                // app; the next change runs these nodes again.
+                for id in batch {
+                    self.report_runaway(id);
+                    // Clean, so the next change queues it again: stopped for
+                    // this update, not dead for good.
+                    self.set_state(id, State::Clean);
+                }
+                continue;
+            }
             for id in batch {
                 self.update_if_necessary(id);
             }
+        }
+    }
+
+    /// Reports a node dropped from a runaway update, once per creation site.
+    fn report_runaway(&self, id: NodeId) {
+        let location = self.with_node(id, |n| n.debug.location).flatten();
+        let at = location.map_or_else(|| "an unknown place".to_string(), |l| l.to_string());
+        let message = format!(
+            "an effect or memo created at {at} re-ran {RUNAWAY_ROUNDS} times in one update and was stopped; \
+             it probably writes a signal it also reads on every run (write only when the value changes)"
+        );
+        let first = RUNAWAYS.with(|r| r.borrow_mut().insert(at));
+        if first {
+            eprintln!("\x1b[31merror\x1b[0m {message}");
+            #[cfg(debug_assertions)]
+            WARNINGS.with(|w| w.borrow_mut().push(message));
         }
     }
 
@@ -540,6 +571,16 @@ impl Runtime {
         }
         None
     }
+}
+
+/// Rounds one flush may take before what still re-queues is treated as
+/// runaway and dropped. An ordinary update settles in a handful of rounds.
+pub(crate) const RUNAWAY_ROUNDS: u32 = 10_000;
+
+thread_local! {
+    /// Creation sites already reported as runaway (in every build: a runaway
+    /// effect would otherwise freeze a release app with no trace).
+    static RUNAWAYS: RefCell<std::collections::HashSet<String>> = RefCell::default();
 }
 
 #[cfg(debug_assertions)]

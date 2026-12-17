@@ -220,6 +220,55 @@ fn writing_a_signal_read_in_the_same_render_warns() {
     assert!(take_warnings().is_empty());
 }
 
+#[test]
+fn an_effect_that_retriggers_itself_is_stopped_not_left_to_freeze() {
+    // The Quire Tags-panel bug: clearing an already empty selection on every
+    // run. Each set notifies, so without the guard this never returns.
+    let (_root, (selected, runs)) = Root::new(|| (signal(None::<u32>), Rc::new(Cell::new(0u32))));
+    #[cfg(debug_assertions)]
+    take_warnings();
+    let r = runs.clone();
+    let _root2 = Root::new(move || {
+        effect(move || {
+            r.set(r.get() + 1);
+            let _ = selected.get();
+            untrack(|| selected.set(None));
+        })
+    });
+    let after_first_update = runs.get();
+    assert!(
+        after_first_update > 1 && after_first_update <= runtime::RUNAWAY_ROUNDS + 1,
+        "{after_first_update}"
+    );
+    #[cfg(debug_assertions)]
+    {
+        let warnings = take_warnings();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("tests.rs") && warnings[0].contains("re-ran"), "{}", warnings[0]);
+    }
+    // The app keeps working: a later change runs it again, still bounded,
+    // and the same site isn't reported twice.
+    selected.set(Some(1));
+    assert!(runs.get() > after_first_update);
+    #[cfg(debug_assertions)]
+    assert!(take_warnings().is_empty());
+}
+
+#[test]
+fn an_effect_that_writes_only_on_change_settles_in_a_few_runs() {
+    let (_root, (selected, runs)) = Root::new(|| (signal(Some(3u32)), Rc::new(Cell::new(0u32))));
+    let r = runs.clone();
+    let _root2 = Root::new(move || {
+        effect(move || {
+            r.set(r.get() + 1);
+            if selected.get().is_some() {
+                untrack(|| selected.set(None));
+            }
+        })
+    });
+    assert_eq!(runs.get(), 2, "one run to clear, one to see it cleared");
+}
+
 // ----- SignalMap ----------------------------------------------------------
 
 #[test]
