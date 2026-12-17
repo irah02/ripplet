@@ -173,6 +173,10 @@ impl Component {
     /// `style` alone (it is not measured from its content), so give it a
     /// definite size, e.g. `StyleRefinement::default().size_full()`.
     ///
+    /// Its content is then laid out on its own, inside that size: it is not
+    /// stretched by the parent's flex layout any more. Give the content's
+    /// root `size_full()` (or `w_full()`) where it should fill the slot.
+    ///
     /// Without caching, GPUI re-renders every view on the path from the
     /// window root to a changed view, plus their uncached children. That is
     /// usually cheap; cache large or expensive subtrees.
