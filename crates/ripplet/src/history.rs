@@ -21,7 +21,7 @@
 //! ```
 //!
 //! For a stream of edits that should be one step, such as dragging a
-//! slider, use [`UndoHistory::transact_merging`] with the same key and label.
+//! slider, use [`UndoHistory::transact_merging`] with the same key.
 //! [`Command::undoable`](crate::Command::undoable) wraps a command's runs.
 //! For state you can't snapshot cheaply, record your own inverse operations
 //! with [`UndoHistory::push`] or [`UndoHistory::push_step`].
@@ -170,10 +170,8 @@ impl Step {
         }
     }
 
-    fn matches_merge(&self, key: &SharedString, label: &SharedString) -> bool {
-        self.label == *label
-            && self.merge.borrow().as_ref() == Some(key)
-            && matches!(*self.state.borrow(), StepState::Open(_))
+    fn matches_merge(&self, key: &SharedString) -> bool {
+        self.merge.borrow().as_ref() == Some(key) && matches!(*self.state.borrow(), StepState::Open(_))
     }
 
     fn snapshot_ids(&self) -> Vec<u64> {
@@ -293,7 +291,7 @@ impl UndoHistory {
     }
 
     /// Like [`transact`](Self::transact), but merges into the previous step
-    /// when that step has the same `key` and `label`: a slider drag, typing
+    /// when that step has the same `key`: a slider drag, typing
     /// into a field, nudging with arrow keys. Undo then reverts the whole run.
     ///
     /// Only the first change of a run snapshots a tracked value; further
@@ -323,7 +321,7 @@ impl UndoHistory {
                 outer = true;
                 s.depth += 1;
                 if let (Some(key), Some(top)) = (merge.as_ref(), s.undo.last())
-                    && top.matches_merge(key, &label)
+                    && top.matches_merge(key)
                 {
                     top.clear_after();
                     existing = top.snapshot_ids();
@@ -411,7 +409,7 @@ impl UndoHistory {
 
     /// Ends merging and captures the step's after snapshot: the next
     /// [`transact_merging`](Self::transact_merging) starts a new step even with
-    /// the same key and label (call it when a drag ends).
+    /// the same key (call it when a drag ends).
     pub fn seal(&self) {
         untrack(|| {
             self.state.with_untracked(|s| {

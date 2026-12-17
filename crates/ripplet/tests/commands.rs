@@ -238,15 +238,15 @@ fn seal_ends_merging_and_reads_do_not_break_runs(cx: &mut TestAppContext) {
     h.transact_merging("other", "Other", || v.set(4));
     assert_eq!(h.steps(), ["Drag", "Drag", "Other"]);
     h.transact_merging("other", "Different", || v.set(5));
-    assert_eq!(h.steps(), ["Drag", "Drag", "Other", "Different"]);
+    assert_eq!(h.steps(), ["Drag", "Drag", "Other"], "the same key merges whatever the label");
 
-    for (expected, step) in [(4, "Different"), (3, "Other"), (2, "Drag"), (0, "Drag")] {
+    for (expected, step) in [(3, "Other"), (2, "Drag"), (0, "Drag")] {
         assert_eq!(h.undo_label().as_deref(), Some(step));
         assert!(h.undo());
         assert_eq!(v.get_untracked(), expected);
     }
     assert!(!h.can_undo());
-    for expected in [2, 3, 4, 5] {
+    for expected in [2, 3, 5] {
         assert!(h.redo());
         assert_eq!(v.get_untracked(), expected);
     }

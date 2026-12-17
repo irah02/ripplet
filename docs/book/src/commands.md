@@ -69,7 +69,7 @@ history.transact("Add layer", || doc.update(|d| d.add_layer()));
 * `Command::undoable(history)` records every run of a command as one step,
   labelled with the command's label.
 * `transact_merging(key, label, f)` merges consecutive changes with the same
-  key and label into one step, for slider drags and arrow-key nudges;
+  key into one step, for slider drags and arrow-key nudges;
   `seal()` ends the run. Reading the history doesn't end a run, so a history
   panel can stay live during a drag.
 * `push(label, undo, redo)` (or `push_step`) records your own inverse
