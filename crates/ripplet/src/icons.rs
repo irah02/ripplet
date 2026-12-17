@@ -290,6 +290,30 @@ pub enum Icon {
     Gauge,
     /// Lucide's `file-output` icon.
     FileOutput,
+    /// Lucide's `strikethrough` icon.
+    Strikethrough,
+    /// Lucide's `line-squiggle` icon.
+    LineSquiggle,
+    /// Lucide's `slash` icon.
+    Slash,
+    /// Lucide's `move-up-right` icon.
+    MoveUpRight,
+    /// Lucide's `pentagon` icon.
+    Pentagon,
+    /// Lucide's `cloud` icon.
+    Cloud,
+    /// Lucide's `text-cursor-input` icon.
+    TextCursorInput,
+    /// Lucide's `message-square-quote` icon.
+    MessageSquareQuote,
+    /// Lucide's `sticky-note` icon.
+    StickyNote,
+    /// Lucide's `paperclip` icon.
+    Paperclip,
+    /// Lucide's `pen-line` icon.
+    PenLine,
+    /// Lucide's `circle-dot` icon.
+    CircleDot,
 }
 
 impl Icon {
@@ -429,6 +453,18 @@ impl Icon {
         Icon::BookOpen,
         Icon::Gauge,
         Icon::FileOutput,
+        Icon::Strikethrough,
+        Icon::LineSquiggle,
+        Icon::Slash,
+        Icon::MoveUpRight,
+        Icon::Pentagon,
+        Icon::Cloud,
+        Icon::TextCursorInput,
+        Icon::MessageSquareQuote,
+        Icon::StickyNote,
+        Icon::Paperclip,
+        Icon::PenLine,
+        Icon::CircleDot,
     ];
 
     /// The icon's Lucide name, such as `"paint-bucket"`.
@@ -568,6 +604,18 @@ impl Icon {
             Icon::BookOpen => "book-open",
             Icon::Gauge => "gauge",
             Icon::FileOutput => "file-output",
+            Icon::Strikethrough => "strikethrough",
+            Icon::LineSquiggle => "line-squiggle",
+            Icon::Slash => "slash",
+            Icon::MoveUpRight => "move-up-right",
+            Icon::Pentagon => "pentagon",
+            Icon::Cloud => "cloud",
+            Icon::TextCursorInput => "text-cursor-input",
+            Icon::MessageSquareQuote => "message-square-quote",
+            Icon::StickyNote => "sticky-note",
+            Icon::Paperclip => "paperclip",
+            Icon::PenLine => "pen-line",
+            Icon::CircleDot => "circle-dot",
         }
     }
 
@@ -744,6 +792,18 @@ fn file(name: &str) -> Option<&'static [u8]> {
         "book-open" => include_bytes!("../assets/icons/book-open.svg"),
         "gauge" => include_bytes!("../assets/icons/gauge.svg"),
         "file-output" => include_bytes!("../assets/icons/file-output.svg"),
+        "strikethrough" => include_bytes!("../assets/icons/strikethrough.svg"),
+        "line-squiggle" => include_bytes!("../assets/icons/line-squiggle.svg"),
+        "slash" => include_bytes!("../assets/icons/slash.svg"),
+        "move-up-right" => include_bytes!("../assets/icons/move-up-right.svg"),
+        "pentagon" => include_bytes!("../assets/icons/pentagon.svg"),
+        "cloud" => include_bytes!("../assets/icons/cloud.svg"),
+        "text-cursor-input" => include_bytes!("../assets/icons/text-cursor-input.svg"),
+        "message-square-quote" => include_bytes!("../assets/icons/message-square-quote.svg"),
+        "sticky-note" => include_bytes!("../assets/icons/sticky-note.svg"),
+        "paperclip" => include_bytes!("../assets/icons/paperclip.svg"),
+        "pen-line" => include_bytes!("../assets/icons/pen-line.svg"),
+        "circle-dot" => include_bytes!("../assets/icons/circle-dot.svg"),
         _ => return None,
     })
 }

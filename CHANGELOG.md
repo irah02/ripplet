@@ -16,7 +16,7 @@ the book's *Stability and versioning* chapter.
 - `window_size()`: the window's content size in logical pixels, tracked, for layouts that adapt to the window (how many columns a grid has).
 - Devtools count *wasted* renders: a component re-rendered only because an ancestor did, though nothing it reads changed. `ComponentStats::recent_wasted_renders`, and the perf HUD shows them, to find what to `.cached(..)`.
 - `wide_modal(open, title, max_width, body)`: a modal dialog that may grow wider than `modal`'s 560 px, for grids and pickers; it stays inside the window.
-- Icons: `BookOpen`, `FileDown`, `FileLock`, `FileOutput`, `Files`, `Gauge`, `Highlighter`, `Merge`, `PenTool`, `Printer`, `ShieldCheck`, `Signature`, `Split` (Lucide).
+- Icons: `BookOpen`, `FileDown`, `FileLock`, `FileOutput`, `Files`, `Gauge`, `Highlighter`, `Merge`, `PenTool`, `Printer`, `ShieldCheck`, `Signature`, `Split`, and for annotation tools `CircleDot`, `Cloud`, `LineSquiggle`, `MessageSquareQuote`, `MoveUpRight`, `Paperclip`, `PenLine`, `Pentagon`, `Slash`, `StickyNote`, `Strikethrough`, `TextCursorInput` (Lucide).
 
 ### Changed
 - Linux: on hybrid-graphics machines (an Intel or AMD GPU driving the displays plus a discrete card), apps render on the display GPU. GPUI preferred the discrete card, which woke it from sleep (over a second at startup), loaded its driver (hundreds of MB) and copied every frame across. `RIPPLET_GPU=any`, `GPUI_DEVICE_ID` or the Vulkan loader's own variables override it.
