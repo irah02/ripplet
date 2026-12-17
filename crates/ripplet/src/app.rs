@@ -205,6 +205,8 @@ impl App {
             hooks: std::panic::AssertUnwindSafe(hooks),
         } = self;
         let Hooks { on_start, wrap_windows, extra_assets } = hooks;
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        prefer_display_gpu();
         let sources: Vec<Box<dyn gpui::AssetSource>> =
             assets.map(|a| a.0).into_iter().chain(extra_assets).collect();
         let automation = match automation {
@@ -504,4 +506,141 @@ pub fn app_data_dir() -> Option<std::path::PathBuf> {
     let dir = data_dir_for(&name)?;
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
+}
+
+/// On hybrid-graphics Linux machines (an integrated GPU driving the
+/// displays plus a discrete NVIDIA or AMD card), renders on the GPU that
+/// drives the displays.
+///
+/// GPUI ranks discrete GPUs first unless it can tell which GPU the
+/// compositor uses, which it often can't. On a laptop that means waking the
+/// discrete card from its power-saving sleep (over a second at startup),
+/// loading its driver (hundreds of MB), copying every frame across to the
+/// display GPU, and draining the battery. A UI app gains nothing from it,
+/// so Ripplet hides the other GPUs' Vulkan drivers from GPUI, which keeps
+/// the discrete card asleep.
+///
+/// Nothing changes when the user chose already (`GPUI_DEVICE_ID`,
+/// `VK_LOADER_DRIVERS_SELECT`, `VK_ICD_FILENAMES` or `VK_DRIVER_FILES` is
+/// set), with `RIPPLET_GPU=any`, or when the display GPU is the only one or
+/// isn't Intel or AMD.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn prefer_display_gpu() {
+    const USER_CHOICES: &[&str] =
+        &["GPUI_DEVICE_ID", "VK_LOADER_DRIVERS_SELECT", "VK_ICD_FILENAMES", "VK_DRIVER_FILES"];
+    if USER_CHOICES.iter().any(|k| std::env::var_os(k).is_some())
+        || std::env::var("RIPPLET_GPU").is_ok_and(|v| v == "any")
+    {
+        return;
+    }
+    let Some(choice) = display_gpu_choice(std::path::Path::new("/sys/class/drm")) else { return };
+    // Only hide the other drivers when the display GPU's own one is installed.
+    let needle = choice.driver_glob.trim_matches('*');
+    let installed = ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d", "/usr/local/share/vulkan/icd.d"]
+        .iter()
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flatten()
+        .flatten()
+        .any(|entry| entry.file_name().to_string_lossy().contains(needle));
+    if !installed {
+        return;
+    }
+    // SAFETY: called at the start of `App::run`, before GPUI starts its
+    // threads; nothing else reads the environment concurrently.
+    unsafe {
+        std::env::set_var("VK_LOADER_DRIVERS_SELECT", choice.driver_glob);
+        std::env::set_var("GPUI_DEVICE_ID", format!("{:#06x}", choice.device));
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd", test))]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct GpuChoice {
+    pub(crate) device: u32,
+    pub(crate) driver_glob: &'static str,
+}
+
+/// Reads `<drm>/card*/device/{vendor,device,boot_vga}`: when there is more
+/// than one GPU and the boot (display) GPU is Intel or AMD, returns its
+/// device id and a Vulkan loader glob matching only its driver.
+#[cfg(any(target_os = "linux", target_os = "freebsd", test))]
+pub(crate) fn display_gpu_choice(drm: &std::path::Path) -> Option<GpuChoice> {
+    let read_hex = |path: std::path::PathBuf| -> Option<u32> {
+        let text = std::fs::read_to_string(path).ok()?;
+        u32::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()
+    };
+    let mut gpus = Vec::new();
+    for entry in std::fs::read_dir(drm).ok()?.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        // card0, card1…, not connectors like card0-DP-1.
+        if !name.strip_prefix("card").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        {
+            continue;
+        }
+        let dev = entry.path().join("device");
+        let (Some(vendor), Some(device)) = (read_hex(dev.join("vendor")), read_hex(dev.join("device")))
+        else {
+            continue;
+        };
+        let boot = read_hex(dev.join("boot_vga")) == Some(1);
+        if !gpus.iter().any(|&(v, d, _)| (v, d) == (vendor, device)) {
+            gpus.push((vendor, device, boot));
+        }
+    }
+    if gpus.len() < 2 {
+        return None;
+    }
+    let &(vendor, device, _) = gpus.iter().find(|g| g.2)?;
+    let driver_glob = match vendor {
+        0x8086 => "*intel*",
+        0x1002 => "*radeon*",
+        _ => return None,
+    };
+    Some(GpuChoice { device, driver_glob })
+}
+
+#[cfg(test)]
+mod gpu_tests {
+    use super::{GpuChoice, display_gpu_choice};
+
+    fn card(root: &std::path::Path, name: &str, vendor: &str, device: &str, boot: Option<&str>) {
+        let dev = root.join(name).join("device");
+        std::fs::create_dir_all(&dev).unwrap();
+        std::fs::write(dev.join("vendor"), format!("{vendor}\n")).unwrap();
+        std::fs::write(dev.join("device"), format!("{device}\n")).unwrap();
+        if let Some(boot) = boot {
+            std::fs::write(dev.join("boot_vga"), format!("{boot}\n")).unwrap();
+        }
+    }
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("ripplet-gpu-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn hybrid_laptops_render_on_the_display_gpu() {
+        let drm = temp("hybrid");
+        card(&drm, "card0", "0x10de", "0x2520", Some("0"));
+        card(&drm, "card1", "0x8086", "0x9a68", Some("1"));
+        std::fs::create_dir_all(drm.join("card1-eDP-1")).unwrap();
+        assert_eq!(display_gpu_choice(&drm), Some(GpuChoice { device: 0x9a68, driver_glob: "*intel*" }));
+        card(&drm, "card1", "0x1002", "0x1638", Some("1"));
+        assert_eq!(display_gpu_choice(&drm), Some(GpuChoice { device: 0x1638, driver_glob: "*radeon*" }));
+    }
+
+    #[test]
+    fn single_gpus_and_discrete_displays_are_left_alone() {
+        let drm = temp("single");
+        card(&drm, "card0", "0x8086", "0x9a68", Some("1"));
+        assert_eq!(display_gpu_choice(&drm), None, "only one GPU");
+        card(&drm, "card1", "0x10de", "0x2520", Some("0"));
+        card(&drm, "card0", "0x8086", "0x9a68", Some("0"));
+        card(&drm, "card1", "0x10de", "0x2520", Some("1"));
+        assert_eq!(display_gpu_choice(&drm), None, "the display GPU is NVIDIA");
+        assert_eq!(display_gpu_choice(&drm.join("missing")), None);
+    }
 }
