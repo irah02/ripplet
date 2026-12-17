@@ -7,6 +7,9 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+### Added
+- Icons: `BookOpen`, `FileDown`, `FileLock`, `FileOutput`, `Files`, `Gauge`, `Highlighter`, `Merge`, `PenTool`, `Printer`, `ShieldCheck`, `Signature`, `Split` (Lucide).
+
 ### Changed
 - Linux: on hybrid-graphics machines (an Intel or AMD GPU driving the displays plus a discrete card), apps render on the display GPU. GPUI preferred the discrete card, which woke it from sleep (over a second at startup), loaded its driver (hundreds of MB) and copied every frame across. `RIPPLET_GPU=any`, `GPUI_DEVICE_ID` or the Vulkan loader's own variables override it.
 

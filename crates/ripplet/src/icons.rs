@@ -264,6 +264,32 @@ pub enum Icon {
     PanelRight,
     /// Lucide's `list-filter` icon.
     ListFilter,
+    /// Lucide's `printer` icon.
+    Printer,
+    /// Lucide's `shield-check` icon.
+    ShieldCheck,
+    /// Lucide's `signature` icon.
+    Signature,
+    /// Lucide's `highlighter` icon.
+    Highlighter,
+    /// Lucide's `file-down` icon.
+    FileDown,
+    /// Lucide's `merge` icon.
+    Merge,
+    /// Lucide's `split` icon.
+    Split,
+    /// Lucide's `pen-tool` icon.
+    PenTool,
+    /// Lucide's `file-lock` icon.
+    FileLock,
+    /// Lucide's `files` icon.
+    Files,
+    /// Lucide's `book-open` icon.
+    BookOpen,
+    /// Lucide's `gauge` icon.
+    Gauge,
+    /// Lucide's `file-output` icon.
+    FileOutput,
 }
 
 impl Icon {
@@ -390,6 +416,19 @@ impl Icon {
         Icon::Compass,
         Icon::PanelRight,
         Icon::ListFilter,
+        Icon::Printer,
+        Icon::ShieldCheck,
+        Icon::Signature,
+        Icon::Highlighter,
+        Icon::FileDown,
+        Icon::Merge,
+        Icon::Split,
+        Icon::PenTool,
+        Icon::FileLock,
+        Icon::Files,
+        Icon::BookOpen,
+        Icon::Gauge,
+        Icon::FileOutput,
     ];
 
     /// The icon's Lucide name, such as `"paint-bucket"`.
@@ -516,6 +555,19 @@ impl Icon {
             Icon::Compass => "compass",
             Icon::PanelRight => "panel-right",
             Icon::ListFilter => "list-filter",
+            Icon::Printer => "printer",
+            Icon::ShieldCheck => "shield-check",
+            Icon::Signature => "signature",
+            Icon::Highlighter => "highlighter",
+            Icon::FileDown => "file-down",
+            Icon::Merge => "merge",
+            Icon::Split => "split",
+            Icon::PenTool => "pen-tool",
+            Icon::FileLock => "file-lock",
+            Icon::Files => "files",
+            Icon::BookOpen => "book-open",
+            Icon::Gauge => "gauge",
+            Icon::FileOutput => "file-output",
         }
     }
 
@@ -679,6 +731,19 @@ fn file(name: &str) -> Option<&'static [u8]> {
         "compass" => include_bytes!("../assets/icons/compass.svg"),
         "panel-right" => include_bytes!("../assets/icons/panel-right.svg"),
         "list-filter" => include_bytes!("../assets/icons/list-filter.svg"),
+        "printer" => include_bytes!("../assets/icons/printer.svg"),
+        "shield-check" => include_bytes!("../assets/icons/shield-check.svg"),
+        "signature" => include_bytes!("../assets/icons/signature.svg"),
+        "highlighter" => include_bytes!("../assets/icons/highlighter.svg"),
+        "file-down" => include_bytes!("../assets/icons/file-down.svg"),
+        "merge" => include_bytes!("../assets/icons/merge.svg"),
+        "split" => include_bytes!("../assets/icons/split.svg"),
+        "pen-tool" => include_bytes!("../assets/icons/pen-tool.svg"),
+        "file-lock" => include_bytes!("../assets/icons/file-lock.svg"),
+        "files" => include_bytes!("../assets/icons/files.svg"),
+        "book-open" => include_bytes!("../assets/icons/book-open.svg"),
+        "gauge" => include_bytes!("../assets/icons/gauge.svg"),
+        "file-output" => include_bytes!("../assets/icons/file-output.svg"),
         _ => return None,
     })
 }
