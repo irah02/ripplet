@@ -153,3 +153,38 @@ fn dialog_takes_focus_traps_tab_and_gives_focus_back(cx: &mut TestAppContext) {
     press(cx, "space");
     assert!(open.get_untracked(), "focus returned to the button that opened the dialog");
 }
+
+#[gpui::test]
+fn a_failed_submit_focuses_the_first_invalid_field(cx: &mut TestAppContext) {
+    let (name, email, age) = (signal("Ada".to_string()), signal(String::new()), signal(String::new()));
+    let sent = signal(0);
+    let cx = ripplet::testing::mount(cx, move || {
+        component(move || {
+            let form = form();
+            let name = form.field(name, [rules::required("Name?")]);
+            let email = form.field(email, [rules::required("Email?")]);
+            let age = form.field(age, [rules::required("Age?")]);
+            move |_, _| {
+                div()
+                    .child(text_input(name.value))
+                    .child(text_input(email.value))
+                    .child(text_input(age.value))
+                    .child(
+                        div()
+                            .id("send")
+                            .debug_selector(|| "send".into())
+                            .size(px(20.))
+                            .on_click(move |_, _, _| form.submit(|| sent.update(|n| *n += 1))),
+                    )
+            }
+        })
+    });
+    ripplet::testing::click(cx, "send");
+    ripplet::testing::type_text(cx, "a@b.c");
+    assert_eq!(email.get_untracked(), "a@b.c", "the first empty one, not the first");
+    ripplet::testing::click(cx, "send");
+    ripplet::testing::type_text(cx, "36");
+    assert_eq!((age.get_untracked().as_str(), sent.get_untracked()), ("36", 0));
+    ripplet::testing::click(cx, "send");
+    assert_eq!(sent.get_untracked(), 1);
+}
