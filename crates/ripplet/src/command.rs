@@ -488,14 +488,14 @@ pub fn run(id: &str, args: Args) -> CommandResult {
     let handler = command.handler.clone().expect("checked on register");
     #[cfg(feature = "test-support")]
     let _trace = crate::trace::command(id);
-    match command.history {
+    crate::recorder::around(id, &args, || match command.history {
         Some(history) => {
             let mut result = Ok(Value::Null);
             history.transact(command.label.clone(), || result = handler(&args));
             result
         }
         None => ripplet_reactive::batch(|| handler(&args)),
-    }
+    })
 }
 
 /// Runs a command for automation (`--run`, JSON, MCP): inside it,

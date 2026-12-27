@@ -115,7 +115,8 @@ component(|| {
 * Errors are derived values. They update as the user types, and `error()`
   shows them once the field was edited or a submit was attempted.
 * `form.submit(f)` runs `f` only if every field is valid; otherwise it reveals
-  all errors. `form.is_valid()` is reactive, for disabling a button.
+  all errors and moves the keyboard to the first invalid field, if that is a
+  text field. `form.is_valid()` is reactive, for disabling a button.
 * Rules are checked in order; the first failure wins. Built in: `required`,
   `min_len`, `max_len`, `email`, `checked`. Write your own with
   `rules::custom(|value| (bad).then(|| "message".into()))`.

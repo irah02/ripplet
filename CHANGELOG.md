@@ -16,10 +16,14 @@ the book's *Stability and versioning* chapter.
 - `DragDrop`: `.draggable(…)`, `.drop_target(…)` and `.drop_files(…)` on any element with an id.
 - `clipboard`: read and write text and images, and read copied files, from any UI code.
 - `Plugins`, `Plugin`, `contribute` and `slot`: parts of an app that switch on and off while it runs, and clean up after themselves.
+- `App::flight_recorder` and `recorder`: keeps the last commands and tracked signals of a running app, saves them on a panic or on command, and `testing::replay` plays them back as a test that names the first step that goes differently.
 - `Signal::node_id`: tells whether two handles are the same signal.
 
 ### Changed
 - A failed `Form::submit` moves the keyboard to the first invalid field, if that is a text field.
+
+### Fixed
+- Book: every code sample is compiled in the tests. Several had missing `move`s, values or semicolons.
 
 ## [2.1.0] - 2026-12-27
 

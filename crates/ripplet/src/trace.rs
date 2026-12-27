@@ -355,7 +355,7 @@ fn with(f: impl FnOnce(&mut Recorder)) {
     });
 }
 
-fn place(location: &Location<'_>) -> String {
+pub(crate) fn place(location: &Location<'_>) -> String {
     let file = location.file();
     format!("{}:{}", file.rsplit_once("src/").map_or(file, |(_, f)| f), location.line())
 }
@@ -369,29 +369,57 @@ fn node(node: &TraceNode) -> String {
     }
 }
 
+type Tracer = Rc<dyn Fn(TraceEvent)>;
+
+/// Who hears what the reactive graph does. It reports to one tracer; this
+/// lets several listen.
+#[derive(Clone, Copy)]
+pub(crate) enum Listener {
+    Trace,
+    FlightRecorder,
+}
+
+thread_local! {
+    static LISTENERS: RefCell<[Option<Tracer>; 2]> = const { RefCell::new([None, None]) };
+}
+
+/// Starts or stops telling `who`.
+pub(crate) fn listen(who: Listener, tracer: Option<Tracer>) {
+    let all: Vec<Tracer> = LISTENERS.with(|l| {
+        l.borrow_mut()[who as usize] = tracer;
+        l.borrow().iter().flatten().cloned().collect()
+    });
+    set_tracer(
+        (!all.is_empty()).then(|| -> Tracer { Rc::new(move |event| all.iter().for_each(|t| t(event))) }),
+    );
+}
+
 fn install(recorder: Recorder) {
     RECORDER.with(|r| *r.borrow_mut() = Some(recorder));
-    set_tracer(Some(Rc::new(|event| match event {
-        TraceEvent::Written { node: n, at } => with(|r| r.wrote(n.id, node(&n), place(at))),
-        TraceEvent::Started(n) => {
-            let what = if n.kind == NodeKind::Memo { What::Memo } else { What::Effect };
-            with(|r| r.start(what, node(&n), "", n.cause));
-        }
-        TraceEvent::Finished { node, changed, duration } => with(|r| {
-            if node.kind == NodeKind::Memo
-                && changed
-                && let Some(place) = r.open.last().copied()
-            {
-                r.changes.insert(node.id, place);
+    listen(
+        Listener::Trace,
+        Some(Rc::new(|event| match event {
+            TraceEvent::Written { node: n, at } => with(|r| r.wrote(n.id, node(&n), place(at))),
+            TraceEvent::Started(n) => {
+                let what = if n.kind == NodeKind::Memo { What::Memo } else { What::Effect };
+                with(|r| r.start(what, node(&n), "", n.cause));
             }
-            r.finish(duration, (!changed).then_some(" (unchanged)"));
-        }),
-        _ => {}
-    })));
+            TraceEvent::Finished { node, changed, duration } => with(|r| {
+                if node.kind == NodeKind::Memo
+                    && changed
+                    && let Some(place) = r.open.last().copied()
+                {
+                    r.changes.insert(node.id, place);
+                }
+                r.finish(duration, (!changed).then_some(" (unchanged)"));
+            }),
+            _ => {}
+        })),
+    );
 }
 
 fn uninstall() {
-    set_tracer(None);
+    listen(Listener::Trace, None);
     let _ = RECORDER.try_with(|r| r.borrow_mut().take());
 }
 

@@ -32,6 +32,7 @@ pub struct App {
     devtools: bool,
     perf_hud: bool,
     automation: bool,
+    flight_recorder: bool,
     // AssertUnwindSafe: the builder is plain configuration; keeps `App`
     // UnwindSafe as it was in 1.0.
     assets: Option<std::panic::AssertUnwindSafe<Box<dyn gpui::AssetSource>>>,
@@ -67,6 +68,7 @@ impl App {
             devtools: env.as_ref().is_some_and(|v| v != "0"),
             perf_hud: env.as_ref().is_some_and(|v| v == "perf"),
             automation: false,
+            flight_recorder: false,
             assets: None,
             hooks: Default::default(),
         }
@@ -105,6 +107,15 @@ impl App {
     /// [`crate::automation`]. Off by default: an app opts in.
     pub fn automation(mut self, on: bool) -> Self {
         self.automation = on;
+        self
+    }
+
+    /// Keeps the last commands and tracked signals, and saves them when the
+    /// app panics or on the "Save recording" command, to replay as a test.
+    /// Off by default, as recordings hold what the user did and typed. See
+    /// [`crate::recorder`].
+    pub fn flight_recorder(mut self, on: bool) -> Self {
+        self.flight_recorder = on;
         self
     }
 
@@ -201,6 +212,7 @@ impl App {
             devtools,
             perf_hud,
             automation,
+            flight_recorder,
             assets,
             hooks: std::panic::AssertUnwindSafe(hooks),
         } = self;
@@ -251,6 +263,9 @@ impl App {
                         }
                     })
                     .detach();
+                }
+                if flight_recorder {
+                    crate::recorder::install();
                 }
                 for f in on_start {
                     f(&theme, cx);

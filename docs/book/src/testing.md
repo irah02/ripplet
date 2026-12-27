@@ -155,6 +155,58 @@ drawn from that file. It explains the last time it ran, and passes over
 wasted renders if there is a better answer. When several values changed
 together, it names the first one that made the thing run.
 
+## Replaying what a running app did
+
+`App::flight_recorder(true)` keeps the last 2,000 things an app did: the
+commands it ran, and every change to the signals you name, with the line that
+made it. A panic saves them to a file in the app's data folder, and so does
+the "Save recording" command.
+
+```rust,no_run
+use ripplet::prelude::*;
+use ripplet::recorder;
+
+fn app() -> Component {
+    component(|| {
+        let cart = signal(Vec::<String>::new());
+        recorder::track("cart", cart);
+        move |_, _| div().child(format!("{} items", cart.with(|c| c.len())))
+    })
+}
+
+fn main() {
+    App::new("Shop").flight_recorder(true).run(app);
+}
+```
+
+Print a recording to read what led up to the problem, or play it to the app
+in a test:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::testing::mount;
+# fn app() -> Component { component(|| |_, _| div()) }
+# fn f(cx: &mut gpui::TestAppContext) {
+use ripplet::{recorder::Recording, testing::replay};
+
+let cx = mount(cx, app);
+let recording = Recording::load("tests/crash.json").unwrap();
+replay(cx, &recording).unwrap();
+# }
+```
+
+`replay` runs the same commands and compares the tracked signals after each.
+It stops at the first step that goes differently: "`price` is 18, but was 20".
+A command that panicked runs again too, so the test fails until it is fixed.
+
+Clicks and keys are only known through the commands they run and the tracked
+signals they change, so an app whose actions are [commands](commands.md)
+replays best. Untracked state, files and the network are not recorded.
+
+**A recording holds what the user did and typed.** The recorder is off unless
+you turn it on, and never sends anything. Don't track passwords, and tell
+people what is in a file before they send it to you.
+
 ## Whole apps through their commands
 
 An app built on [commands](commands.md) can be tested the way an agent drives
