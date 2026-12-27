@@ -16,6 +16,7 @@
 use gpui::{Modifiers, TestAppContext, VisualTestContext};
 
 use crate::component::{Component, Mounted};
+pub use crate::picture::Picture;
 pub use crate::trace::{Trace, TraceStep, WorkCounts};
 
 /// Installs Ripplet, opens a window with `root()` and renders it.

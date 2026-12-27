@@ -207,6 +207,35 @@ replays best. Untracked state, files and the network are not recorded.
 you turn it on, and never sends anything. Don't track passwords, and tell
 people what is in a file before they send it to you.
 
+## Picture tests
+
+Counting elements doesn't notice a wrong colour or text drawn over text. A
+picture test draws a component without opening a window and compares it with a
+saved image:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# fn price_tag(_: u32) -> Component { component(|| |_, _| div()) }
+use ripplet::testing::Picture;
+
+#[test]
+fn a_price_tag_looks_right() {
+    Picture::new("price-tag").size(200., 80.).check(|| price_tag(12));
+}
+```
+
+The first run saves `tests/pictures/price-tag.png`. Look at it, then commit
+it. When a later run draws something else, the test fails, says where, and
+puts the new image in `target/pictures/`. To accept the new look, run with
+`RIPPLET_PICTURES=update`.
+
+* It works on Linux and macOS. GPUI can't draw without a window on Windows, so
+  the check is skipped there, as it is without a graphics driver. Set
+  `RIPPLET_PICTURES=require` in CI to fail instead of skipping.
+* Systems draw text slightly differently. Compare on one system, and give the
+  picture its own font with `.font(include_bytes!("…"), "Family")`.
+* `.draw(…)` returns the image, to check pixels yourself.
+
 ## Whole apps through their commands
 
 An app built on [commands](commands.md) can be tested the way an agent drives

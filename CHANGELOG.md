@@ -18,6 +18,7 @@ the book's *Stability and versioning* chapter.
 - `Plugins`, `Plugin`, `contribute` and `slot`: parts of an app that switch on and off while it runs, and clean up after themselves.
 - `App::flight_recorder` and `recorder`: keeps the last commands and tracked signals of a running app, saves them on a panic or on command, and `testing::replay` plays them back as a test that names the first step that goes differently.
 - Devtools: click a component in the Overview tab to see why it last redrew, back to the line that set the signal. `devtools::redraw_reason` gives the same to code.
+- `testing::Picture`: draws a component without a window and compares it with a saved image, on Linux and macOS.
 - `Signal::node_id`: tells whether two handles are the same signal.
 
 ### Changed

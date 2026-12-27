@@ -15,7 +15,7 @@ default = ["persist"]
 ## `persisted(key, default)` signals saved to disk (serde + JSON).
 persist = []
 ## `ripplet::testing`: mount components in headless GPUI windows and drive them.
-test-support = ["gpui/test-support"]
+test-support = ["gpui/test-support", "gpui_platform/test-support"]
 ## `spawn_tokio`: run futures on a tokio runtime and await them from UI code.
 tokio = ["dep:tokio"]
 
@@ -34,5 +34,6 @@ tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+image = { version = "0.25", default-features = false }
 # Our own test helpers, for the integration tests.
 ripplet = { path = ".", features = ["test-support", "tokio"] }

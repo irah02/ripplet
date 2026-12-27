@@ -71,6 +71,8 @@ pub mod paint;
 mod palette;
 #[cfg(feature = "persist")]
 pub mod persist;
+#[cfg(feature = "test-support")]
+mod picture;
 pub mod plugins;
 pub mod pointer;
 pub mod recorder;
