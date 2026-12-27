@@ -78,6 +78,7 @@ mod store;
 mod tabs;
 mod task;
 mod timed;
+pub mod timeline;
 mod tree;
 pub mod ui;
 pub mod viewport;
@@ -125,6 +126,7 @@ pub use store::{Dispatch, Store, reducer, store};
 pub use tabs::{TabBar, tab_bar};
 pub use task::{TaskCtx, TaskHandle, TaskSource, TaskStatus, restartable, task};
 pub use timed::{debounced, throttled};
+pub use timeline::{Clip, Timeline, timeline};
 pub use tree::{TreeItem, TreeView, tree_view};
 pub use viewport::{Guide, GuideAxis, Viewport, viewport};
 
@@ -153,7 +155,7 @@ pub mod prelude {
     pub use crate::{
         AppMenu, Notification, app_menus, dismiss_notification, menu_bar, notify, set_app_menus,
     };
-    pub use crate::{Dock, DockLayout, DragDrop, Viewport, dock, viewport};
+    pub use crate::{Clip, Dock, DockLayout, DragDrop, Timeline, Viewport, dock, timeline, viewport};
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{
         Dispatch, Feed, FieldStore, FieldStoreOps, ForEach, ListHandle, SignalMap, Store, feed, field_store,

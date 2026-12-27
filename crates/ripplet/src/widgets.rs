@@ -50,16 +50,16 @@ use crate::ui::use_theme;
 
 /// Where a control records its edits.
 #[derive(Clone)]
-struct Recorder(Option<(UndoHistory, SharedString)>);
+pub(crate) struct Recorder(pub(crate) Option<(UndoHistory, SharedString)>);
 
 impl Recorder {
-    fn edit(&self, key: &str, f: impl FnOnce()) {
+    pub(crate) fn edit(&self, key: &str, f: impl FnOnce()) {
         match &self.0 {
             Some((h, label)) => h.transact_merging(SharedString::from(key.to_owned()), label.clone(), f),
             None => f(),
         }
     }
-    fn end(&self) {
+    pub(crate) fn end(&self) {
         if let Some((h, _)) = &self.0 {
             h.seal();
         }
