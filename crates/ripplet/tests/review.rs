@@ -229,7 +229,7 @@ fn a_number_field_lets_you_type_through_values_out_of_range(cx: &mut TestAppCont
     });
     let v = slot.get().unwrap();
     let replace = |cx: &mut gpui::VisualTestContext, text: &str| {
-        press(cx, "ctrl-a");
+        press(cx, "secondary-a");
         type_text(cx, text);
     };
     // Only the active window reports focus changes.

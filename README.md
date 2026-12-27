@@ -160,9 +160,9 @@ let view = cx.new(|cx| ripplet::Mounted::from_component(settings_page(), window,
 - [x] Multi-line text area, undo, long-line scrolling in `text_input`
 - [x] Field-level stores (`#[derive(Store)]`)
 - [x] Multi-window apps, native menus, notifications
-- [ ] `gpui-component` adapters
+- [x] `gpui-component` adapters
 - [x] Devtools: node counts and per-component render stats
-- [ ] Devtools: signal graph inspector
+- [x] Devtools: signal graph inspector
 - [x] Project template (`cargo generate`)
 
 ## Development
