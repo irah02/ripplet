@@ -498,6 +498,14 @@ pub fn current_owner() -> Option<NodeId> {
     with_runtime(|rt| rt.current_owner())
 }
 
+/// Whether the scope `owner` (from [`current_owner`]) and those around it
+/// still exist. Reading
+/// what a disposed scope owned panics, so check before running code later on
+/// its behalf.
+pub fn owner_alive(owner: NodeId) -> bool {
+    with_runtime(|rt| rt.scopes_alive(owner))
+}
+
 /// Runs `f` with `owner` (from [`current_owner`]) as the current owner and
 /// nothing tracking. Use it for code that runs later on behalf of a scope,
 /// such as rows a virtual list builds during layout: they see the scope's

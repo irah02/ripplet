@@ -7,18 +7,25 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-27
+
 ### Added
 - `testing::trace()`: records what each step of a headless test makes the app do (signal writes, memo and effect runs, renders, mounts, commands), to print or to hold to counts that don't vary between machines. `RIPPLET_TRACE=1 cargo test … -- --nocapture` prints it for a test as it is.
 - `Trace::why("cart.rs:31")`: why something last ran, from a redraw back through memos and effects to the line that set the signal, the command, and the test's step. The trace now also shows where each write came from.
+- `text_input(…).on_blur(…)`: runs when the field loses focus.
+- `reactive::owner_alive`: whether a scope still exists, for code that runs later on its behalf.
 - `reactive::set_tracer`: reports signal writes and memo and effect runs, for dev tools.
 
 ### Changed
+- ripplet-gpui-component: gpui-component 1.1.
 - `window_size` gives the size of the window the component is in, not of whichever window drew last. Outside a component it is the active window's.
 
 ### Fixed
 - Persisted state: quitting before the state file was read no longer replaces it with an empty one, a file that isn't valid text is moved aside instead of overwritten, and a failed save is tried again.
 - A panic caught by an error boundary no longer stops later updates: `batch`, the update queue and `UndoHistory` recover from it.
 - `number_field` and the inspector's number controls no longer round a value just by showing it.
+- `number_field` no longer rewrites a number while you type it: "1" on the way to "12" stays when the minimum is 5. Enter or leaving the field shows the value it became.
+- `drag_area`: a drag ends when the area disappears from the window, instead of never.
 - `text_area`: the wheel can scroll away from the cursor.
 - `listen` no longer polls a finished stream, which panicked for some streams, and a stream that is always ready no longer freezes the window.
 - `Form::reset` also resets `touched`, so errors of edited fields are hidden again.

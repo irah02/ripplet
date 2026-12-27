@@ -269,6 +269,7 @@ struct Options {
     autofocus: bool,
     submit_on_enter: bool,
     on_submit: Option<Rc<dyn Fn(String)>>,
+    on_blur: Option<Rc<dyn Fn(String)>>,
     mode: Mode,
     text_size: Option<gpui::AbsoluteLength>,
     bare: bool,
@@ -285,6 +286,7 @@ impl Options {
             autofocus: false,
             submit_on_enter: !mode.multiline(),
             on_submit: None,
+            on_blur: None,
             mode,
             text_size: None,
             bare: false,
@@ -345,6 +347,12 @@ impl TextInput {
     /// Called with the current text when the user presses Enter.
     pub fn on_submit(mut self, f: impl Fn(String) + 'static) -> Self {
         self.options.on_submit = Some(Rc::new(f));
+        self
+    }
+
+    /// Runs `f` with the text when the field loses focus.
+    pub fn on_blur(mut self, f: impl Fn(String) + 'static) -> Self {
+        self.options.on_blur = Some(Rc::new(f));
         self
     }
 }
@@ -410,6 +418,7 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
         autofocus,
         submit_on_enter,
         on_submit,
+        on_blur,
         mode,
         text_size,
         bare,
@@ -444,8 +453,15 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
         if autofocus {
             window.focus(&focus_handle, cx);
         }
+        let blur = on_blur.map(|on_blur| {
+            state.update(cx, |_, cx| {
+                cx.on_blur(&focus_handle, window, move |state, _, _| on_blur(state.content.clone()))
+            })
+        });
 
         Box::new(move |window: &mut Window, cx: &mut App| {
+            // Listens for as long as the field exists.
+            let _ = &blur;
             // Re-render on any edit, and adopt external writes to `value`.
             revision.track();
             let external = value.get();

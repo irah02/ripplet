@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui::{Modifiers, MouseButton, MouseMoveEvent, ScrollDelta, ScrollEvent, TestAppContext, point};
 use ripplet::prelude::*;
-use ripplet::testing::{click, exists, mount, press, settle};
+use ripplet::testing::{click, exists, mount, press, settle, type_text};
 
 type Slot<T> = Rc<Cell<Option<T>>>;
 
@@ -206,4 +206,136 @@ fn right_on_an_open_folder_without_children_stays_there(cx: &mut TestAppContext)
     click(cx, "tree");
     press(cx, "home right");
     assert_eq!(selected.get_untracked(), Some(1), "its sibling is not its child");
+}
+
+/// Typing "12" passes through "1", which is below the minimum: the field must
+/// not turn that into "5" under the user's fingers.
+#[gpui::test]
+fn a_number_field_lets_you_type_through_values_out_of_range(cx: &mut TestAppContext) {
+    let slot: Slot<Signal<f32>> = Rc::default();
+    let s = slot.clone();
+    let cx = mount(cx, move || {
+        component(move || {
+            let v = signal(10f32);
+            let other = signal(String::new());
+            s.set(Some(v));
+            move |_, _| {
+                div()
+                    .size_full()
+                    .child(number_field("n", v).range(5., 50.))
+                    .child(div().debug_selector(|| "other".into()).child(text_input(other)))
+            }
+        })
+    });
+    let v = slot.get().unwrap();
+    let replace = |cx: &mut gpui::VisualTestContext, text: &str| {
+        press(cx, "ctrl-a");
+        type_text(cx, text);
+    };
+    // Only the active window reports focus changes.
+    cx.update(|window, _| window.activate_window());
+    settle(cx);
+    // The number is right of its scrub handle.
+    let enter = |cx: &mut gpui::VisualTestContext| {
+        let handle = cx.debug_bounds("n-scrub").unwrap();
+        let at = point(handle.right() + px(30.), handle.center().y);
+        cx.simulate_click(at, Modifiers::none());
+    };
+    enter(cx);
+    replace(cx, "12");
+    assert_eq!(v.get_untracked(), 12.);
+    // Out of range, it counts as the nearest allowed value...
+    replace(cx, "1");
+    assert_eq!(v.get_untracked(), 5.);
+    // ...and still as typed: another digit goes after it.
+    type_text(cx, "3");
+    assert_eq!(v.get_untracked(), 13.);
+    // Enter and leaving the field both show what it became: a 0 typed
+    // after "5" gives 50, not 10.
+    for leave in ["enter", "blur"] {
+        replace(cx, "1");
+        if leave == "enter" {
+            press(cx, "enter");
+        } else {
+            click(cx, "other");
+            enter(cx);
+        }
+        press(cx, "end");
+        type_text(cx, "0");
+        assert_eq!(v.get_untracked(), 50., "after {leave}");
+    }
+    // A change from elsewhere always shows.
+    replace(cx, "1");
+    v.set(20.);
+    settle(cx);
+    press(cx, "end");
+    press(cx, "backspace");
+    type_text(cx, "9");
+    assert_eq!(v.get_untracked(), 29.);
+}
+
+/// A drag whose area goes away (a tab switched, a row deleted) still ends.
+#[gpui::test]
+fn a_drag_ends_when_its_area_disappears(cx: &mut TestAppContext) {
+    type Log = Rc<RefCell<Vec<DragPhase>>>;
+    /// An area in a component of its own, using that component's state.
+    fn own(log: Log) -> Component {
+        component(move || {
+            let moves = signal(0);
+            move |_, _| {
+                let log = log.clone();
+                drag_area("own", move |e, _, _| {
+                    moves.update(|m| *m += 1);
+                    let _ = moves.get_untracked();
+                    log.borrow_mut().push(e.phase);
+                })
+                .size_16()
+            }
+        })
+    }
+    let log: Log = Rc::default();
+    let slot: Slot<(Signal<bool>, Signal<u8>)> = Rc::default();
+    let (l, s) = (log.clone(), slot.clone());
+    let cx = mount(cx, move || {
+        component(move || {
+            let (shown, other) = (signal(true), signal(0u8));
+            s.set(Some((shown, other)));
+            move |_, _| {
+                other.track();
+                let log = l.clone();
+                div().size_full().when(shown.get(), |d| {
+                    let area = drag_area("area", move |e, _, _| log.borrow_mut().push(e.phase));
+                    d.child(area.size_16()).child(own(l.clone()))
+                })
+            }
+        })
+    });
+    let (shown, other) = slot.get().unwrap();
+    let start = |cx: &mut gpui::VisualTestContext, id| {
+        let at = cx.debug_bounds(id).unwrap().center();
+        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(at + point(px(5.), px(0.)), MouseButton::Left, Modifiers::none());
+        at
+    };
+    let at = start(cx, "area");
+    // Drawn again, but still there: the drag goes on.
+    other.set(1);
+    settle(cx);
+    assert_eq!(*log.borrow(), [DragPhase::Start, DragPhase::Move]);
+    assert!(ripplet::pointer::is_dragging());
+    shown.set(false);
+    settle(cx);
+    assert_eq!(log.take(), [DragPhase::Start, DragPhase::Move, DragPhase::End]);
+    assert!(!ripplet::pointer::is_dragging());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    assert!(log.borrow().is_empty(), "it ends once");
+
+    // Unmounted with the state its handler uses: over, without calling it.
+    shown.set(true);
+    settle(cx);
+    start(cx, "own");
+    shown.set(false);
+    settle(cx);
+    assert_eq!(log.take(), [DragPhase::Start, DragPhase::Move]);
+    assert!(!ripplet::pointer::is_dragging());
 }

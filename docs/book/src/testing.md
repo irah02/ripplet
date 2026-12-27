@@ -79,7 +79,7 @@ moves the test clock forward instantly.
 
 ### Tracing the work a step causes
 
-> On `main` now, and in the release after 2.0.0.
+> Since Ripplet 2.1.
 
 `trace()` records what each helper call makes the app do: signal writes, memo
 and effect runs, renders, mounts and commands. Print it to see them, with

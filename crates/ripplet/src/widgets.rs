@@ -29,6 +29,7 @@
 //! # }
 //! ```
 
+use std::cell::Cell;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
@@ -257,9 +258,20 @@ impl IntoElement for NumberField {
         component(move || {
             let format = move |v: f32| format!("{v:.precision$}");
             let text = signal(format(value.get_untracked()));
+            // The value the typed text stands for. It differs from the text
+            // when that is out of range: "1" on the way to "12" in 5..=50.
+            let typed_as = Rc::new(Cell::new(None::<f32>));
+            // Shows the value once typing is over, whatever was typed.
+            let finish = move || {
+                let v = value.get_untracked();
+                if text.get_untracked().trim().parse::<f32>().ok() != Some(v) {
+                    text.set(format(v));
+                }
+            };
             // Typing commits valid numbers as you go...
             {
                 let (range, recorder, id) = (range.clone(), recorder.clone(), id.to_string());
+                let typed_as = typed_as.clone();
                 effect(move || {
                     let typed = text.get();
                     // Text that only shows the value isn't an edit; committing it
@@ -271,6 +283,7 @@ impl IntoElement for NumberField {
                         && v.is_finite()
                     {
                         let v = v.clamp(*range.start(), *range.end());
+                        typed_as.set(Some(v));
                         if untrack(|| value.get()) != v {
                             untrack(|| recorder.edit(&id, || value.set(v)));
                         }
@@ -280,6 +293,10 @@ impl IntoElement for NumberField {
             // ...and the text follows changes made elsewhere.
             effect(move || {
                 let v = value.get();
+                if typed_as.get() == Some(v) {
+                    return;
+                }
+                typed_as.set(None);
                 let shown = untrack(|| text.get());
                 if shown.trim().parse::<f32>().ok() != Some(v) {
                     untrack(|| text.set(format(v)));
@@ -331,6 +348,7 @@ impl IntoElement for NumberField {
                             (value.get_untracked() + dir * step * mul).clamp(*range2.start(), *range2.end());
                         r2.edit(&k2, || value.set(v));
                         r2.end();
+                        finish();
                         window.prevent_default();
                         cx.stop_propagation();
                     })
@@ -343,7 +361,9 @@ impl IntoElement for NumberField {
                     .bg(t.surface)
                     .overflow_hidden()
                     .child(handle)
-                    .child(div().flex_1().min_w_0().pl_1().child(text_input(text).bare()))
+                    .child(div().flex_1().min_w_0().pl_1().child(
+                        text_input(text).bare().on_submit(move |_| finish()).on_blur(move |_| finish()),
+                    ))
                     .when_some(suffix.clone(), |d, s| {
                         d.child(div().pr_2().text_xs().text_color(t.muted).child(s))
                     })

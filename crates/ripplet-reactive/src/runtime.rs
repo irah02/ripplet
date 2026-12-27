@@ -245,6 +245,16 @@ impl Runtime {
         self.with_node(id, |_| ()).is_some()
     }
 
+    /// Whether `id` and every scope around it are alive.
+    pub(crate) fn scopes_alive(&self, id: NodeId) -> bool {
+        let mut next = Some(id);
+        while let Some(id) = next {
+            let Some(parent) = self.with_node(id, |n| n.parent) else { return false };
+            next = parent;
+        }
+        true
+    }
+
     fn state(&self, id: NodeId) -> State {
         self.with_node(id, |n| n.state).unwrap_or(State::Clean)
     }

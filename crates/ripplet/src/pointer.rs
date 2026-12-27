@@ -23,13 +23,16 @@
 //! ```
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use gpui::{
-    App, Bounds, DispatchPhase, Div, ElementId, InteractiveElement, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, SharedString, Stateful, Styled, Window,
-    canvas, div, point, px,
+    AnyWindowHandle, App, Bounds, DispatchPhase, Div, ElementId, InteractiveElement, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, SharedString, Stateful,
+    Styled, Window, canvas, div, point, px,
 };
+use ripplet_reactive::NodeId;
+
+use crate::scheduler::with_app_later;
 
 /// Which part of a drag an event is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +42,9 @@ pub enum DragPhase {
     Start,
     /// The pointer moved with the button held.
     Move,
-    /// The button was released (also sent if the drag is cancelled).
+    /// The button was released, or the area disappeared from the window. Not
+    /// sent when the component the area belongs to is unmounted, because its
+    /// state is gone: use [`on_cleanup`](crate::on_cleanup) for that.
     End,
 }
 
@@ -94,6 +99,56 @@ struct Drag {
     last: Point<Pixels>,
     bounds: Bounds<Pixels>,
     handler: Handler,
+    modifiers: Modifiers,
+    window: AnyWindowHandle,
+    /// The scope the handler belongs to.
+    owner: Option<NodeId>,
+    /// Gone when the area is no longer in the window's current frame.
+    shown: Weak<Shown>,
+}
+
+/// Held by a painted area's mouse listeners. They live exactly as long as
+/// the frame they are in, also when a cached view is reused.
+struct Shown(SharedString);
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        let gone = |key: &SharedString| {
+            DRAG.try_with(|d| {
+                let d = d.try_borrow().ok()?;
+                d.as_ref().filter(|d| d.key == *key && d.shown.strong_count() == 0).map(|d| d.window)
+            })
+            .ok()
+            .flatten()
+        };
+        let Some(window) = gone(&self.0) else { return };
+        let key = self.0.clone();
+        // This runs while a frame is drawn: end the drag right after it.
+        with_app_later(move |cx| {
+            if gone(&key).is_none() {
+                return;
+            }
+            let Some(drag) = DRAG.with(|d| d.borrow_mut().take()) else { return };
+            if drag.owner.is_some_and(|o| !ripplet_reactive::owner_alive(o)) {
+                return;
+            }
+            let event = DragEvent {
+                phase: DragPhase::End,
+                button: drag.button,
+                position: drag.last,
+                local: drag.last - drag.bounds.origin,
+                start: drag.start,
+                delta: point(px(0.), px(0.)),
+                bounds: drag.bounds,
+                modifiers: drag.modifiers,
+                click_count: 1,
+            };
+            let _ = window.update(cx, |_, window, cx| {
+                (drag.handler)(&event, window, cx);
+                window.refresh();
+            });
+        });
+    }
 }
 
 thread_local! {
@@ -120,6 +175,8 @@ pub fn drag_area(
     let key: SharedString = id.to_string().into();
     let handler: Handler = Rc::new(on_drag);
     let bounds = Rc::new(Cell::new(Bounds::default()));
+    let owner = ripplet_reactive::current_owner();
+    let shown = Rc::new(RefCell::new(Weak::new()));
     let tracker = canvas(
         {
             let (key, handler, bounds) = (key.clone(), handler.clone(), bounds.clone());
@@ -130,13 +187,21 @@ pub fn drag_area(
                     if let Some(drag) = d.borrow_mut().as_mut().filter(|d| d.key == key) {
                         drag.bounds = b;
                         drag.handler = handler;
+                        drag.owner = owner;
                     }
                 });
             }
         },
         {
-            let key = key.clone();
+            let (key, shown) = (key.clone(), shown.clone());
             move |_, (), window, _| {
+                let here = Rc::new(Shown(key.clone()));
+                *shown.borrow_mut() = Rc::downgrade(&here);
+                DRAG.with(|d| {
+                    if let Some(drag) = d.borrow_mut().as_mut().filter(|d| d.key == key) {
+                        drag.shown = Rc::downgrade(&here);
+                    }
+                });
                 // Registered on every paint: cached frames replay listeners.
                 window.on_mouse_event(|_: &MouseDownEvent, phase, _, _| {
                     if phase == DispatchPhase::Capture {
@@ -150,6 +215,7 @@ pub fn drag_area(
                     }
                 });
                 window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+                    let _ = &here;
                     if phase == DispatchPhase::Capture {
                         dispatch(&key, DragPhase::End, e.position, e.modifiers, Some(e.button), window, cx);
                     }
@@ -184,6 +250,10 @@ pub fn drag_area(
                     last: e.position,
                     bounds: b,
                     handler: handler.clone(),
+                    modifiers: e.modifiers,
+                    window: window.window_handle(),
+                    owner,
+                    shown: shown.borrow().clone(),
                 })
             });
             let event = DragEvent {
@@ -230,6 +300,7 @@ fn dispatch(
             click_count: 1,
         };
         drag.last = position;
+        drag.modifiers = modifiers;
         let handler = drag.handler.clone();
         if phase == DragPhase::End {
             *slot = None;
