@@ -12,6 +12,7 @@ the book's *Stability and versioning* chapter.
 - `viewport` and `Viewport`: a canvas that zooms around the pointer and pans, with optional rulers and guides.
 - `timeline`, `Timeline` and `Clip`: clips on tracks that move, trim and snap, with undo.
 - `DataGrid` and `Column`: a grid with sorting, resizable columns, a keyboard cell cursor and editing, that only builds the rows in view.
+- `scrollbar` and `scrollbar_x`: bars to see and drag, for lists and scrolling areas. `DataGrid` and `tree_view` have them built in.
 - `DragDrop`: `.draggable(…)`, `.drop_target(…)` and `.drop_files(…)` on any element with an id.
 - `clipboard`: read and write text and images, and read copied files, from any UI code.
 - `Plugins`, `Plugin`, `contribute` and `slot`: parts of an app that switch on and off while it runs, and clean up after themselves.

@@ -79,3 +79,26 @@ component inside a row keeps its state while its item stays in the list.
 > `m`, which a list row can't allow. Declare that it doesn't:
 > `fn bubble(m: &Message) -> impl IntoElement + use<>`. The same applies to
 > `virtual_list` rows.
+
+## Scrollbars
+
+`scrollbar` shows where you are in a list, and can be dragged. Create the
+list's scroll handle in setup, give it to both, and put the bar after the list
+in a `relative()` container:
+
+```rust
+let scroll = UniformListScrollHandle::new(); // from `ripplet::gpui`
+
+move |_, _| {
+    div()
+        .relative()
+        .h_full()
+        .child(virtual_list("log", lines, |_, line: &String| div().child(line.clone())).track_scroll(&scroll).h_full())
+        .child(scrollbar("log-bar", &scroll))
+}
+```
+
+It works the same with a `ListHandle` (for `variable_list`) and with GPUI's
+`ScrollHandle` (for `.overflow_y_scroll()`; put the bar beside that element,
+not in it). `scrollbar_x` goes along the bottom. A bar hides when everything
+fits. Data grids and tree views have theirs built in.

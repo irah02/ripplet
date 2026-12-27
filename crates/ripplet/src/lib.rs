@@ -74,6 +74,7 @@ pub mod pointer;
 mod resource;
 mod router;
 mod scheduler;
+mod scrollbar;
 mod shortcut;
 mod split;
 mod store;
@@ -124,6 +125,7 @@ mod trace;
 pub use overlay::{Toast, ToastKind, modal, toast, toaster, wide_modal};
 pub use router::{Navigator, Params, Router, link, use_navigator};
 pub use scheduler::{init, sleep, spawn_background, spawn_local};
+pub use scrollbar::{Scrollable, scrollbar, scrollbar_x};
 pub use shortcut::{shortcut, shortcut_when};
 pub use split::{Split, split};
 pub use store::{Dispatch, Store, reducer, store};
@@ -161,7 +163,7 @@ pub mod prelude {
     };
     pub use crate::{
         Clip, Column, DataGrid, Dock, DockLayout, DragDrop, Plugin, Plugins, Timeline, Viewport, contribute,
-        dock, slot, timeline, viewport,
+        dock, scrollbar, slot, timeline, viewport,
     };
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{

@@ -269,6 +269,7 @@ impl<K: Clone + Eq + Hash + 'static> IntoElement for TreeView<K> {
                     .focusable()
                     .tab_stop(true)
                     .focus_visible(move |s| focus_ring(s, &t))
+                    .relative()
                     .size_full()
                     .text_size(t.scaled(14.))
                     .text_color(t.text)
@@ -314,6 +315,7 @@ impl<K: Clone + Eq + Hash + 'static> IntoElement for TreeView<K> {
                         cx.stop_propagation();
                     })
                     .child(list.track_scroll(&scroll).size_full())
+                    .child(crate::scrollbar(format!("{id}-scrollbar"), &scroll))
             }
         })
         .key(SharedString::from(format!("tree-{key}")))

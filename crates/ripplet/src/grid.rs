@@ -39,8 +39,8 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, CursorStyle, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Role, ScrollStrategy, SharedString, StatefulInteractiveElement, Styled,
-    UniformListScrollHandle, Window, div, px, uniform_list,
+    KeyDownEvent, ParentElement, Role, ScrollHandle, ScrollStrategy, SharedString,
+    StatefulInteractiveElement, Styled, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use ripplet_reactive::{Memo, Signal, current_owner, derived, signal, untrack, with_owner};
 
@@ -49,6 +49,7 @@ use crate::input::text_input;
 use crate::list::ListSource;
 use crate::pointer::{DragPhase, drag_area};
 use crate::scheduler::with_app_later;
+use crate::scrollbar::{scrollbar, scrollbar_x};
 use crate::ui::use_theme;
 
 type CellText<T> = Rc<dyn Fn(&T) -> SharedString>;
@@ -143,6 +144,8 @@ pub struct DataGrid<T> {
     editing: Signal<Option<(usize, usize)>>,
     draft: Signal<String>,
     scroll: UniformListScrollHandle,
+    /// Sideways, when the columns are wider than the grid.
+    aside: ScrollHandle,
     /// Where focus returns to after editing.
     focus: Rc<RefCell<Option<FocusHandle>>>,
     changed: Rc<dyn Fn()>,
@@ -154,6 +157,7 @@ impl<T> Clone for DataGrid<T> {
             rows: self.rows.clone(),
             columns: self.columns.clone(),
             scroll: self.scroll.clone(),
+            aside: self.aside.clone(),
             focus: self.focus.clone(),
             changed: self.changed.clone(),
             ..*self
@@ -194,6 +198,7 @@ impl<T: 'static> DataGrid<T> {
             editing: signal(None),
             draft: signal(String::new()),
             scroll: UniformListScrollHandle::new(),
+            aside: ScrollHandle::new(),
             focus: Rc::default(),
         }
     }
@@ -457,6 +462,7 @@ impl<T: 'static> DataGrid<T> {
                             .debug_selector(move || selector.clone())
                             .role(Role::Row)
                             .flex()
+                            .w_full()
                             .h(height)
                             .border_b_1()
                             .border_color(t.border.opacity(0.5))
@@ -477,18 +483,38 @@ impl<T: 'static> DataGrid<T> {
         let keys = self.clone();
         let selector = id.to_string();
         div()
-            .id(ElementId::Name(id))
+            .id(ElementId::Name(id.clone()))
             .debug_selector(move || selector.clone())
             .role(Role::Grid)
             .focusable()
             .tab_stop(true)
             .focus_visible(move |s| focus_ring(s, &t))
             .on_key_down(move |e: &KeyDownEvent, window, cx| keys.key(e, window, cx))
+            .relative()
             .size_full()
-            .overflow_x_scroll()
             .text_sm()
             .text_color(t.text)
-            .child(div().flex().flex_col().h_full().min_w_full().w(px(total)).child(head).child(rows))
+            .child(
+                div()
+                    .id(ElementId::Name(format!("{id}-columns").into()))
+                    .size_full()
+                    .overflow_x_scroll()
+                    .track_scroll(&self.aside)
+                    .child(
+                        div().flex().flex_col().h_full().min_w_full().w(px(total)).child(head).child(rows),
+                    ),
+            )
+            // Beside the rows, not over the headings.
+            .child(
+                div()
+                    .absolute()
+                    .top(height)
+                    .bottom_0()
+                    .right_0()
+                    .w(px(12.))
+                    .child(scrollbar(format!("{id}-scrollbar"), &self.scroll)),
+            )
+            .child(scrollbar_x(format!("{id}-scrollbar-x"), &self.aside))
             .into_any_element()
     }
 }
