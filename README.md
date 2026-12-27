@@ -164,6 +164,9 @@ let view = cx.new(|cx| ripplet::Mounted::from_component(settings_page(), window,
 - [x] Devtools: node counts and per-component render stats
 - [x] Devtools: signal graph inspector
 - [x] Project template (`cargo generate`)
+- [x] Dockable panels, zoomable canvas, timeline and data grid
+- [x] Drag and drop, file drops, images on the clipboard
+- [x] Plugins
 
 ## Development
 

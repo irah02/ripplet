@@ -69,6 +69,7 @@ pub mod paint;
 mod palette;
 #[cfg(feature = "persist")]
 pub mod persist;
+pub mod plugins;
 pub mod pointer;
 mod resource;
 mod router;
@@ -110,6 +111,7 @@ pub use notify::{Notification, dismiss_notification, notify};
 pub use palette::command_palette;
 #[cfg(feature = "persist")]
 pub use persist::{persisted, persisted_map, persisted_with};
+pub use plugins::{Plugin, Plugins, contribute, slot};
 pub use pointer::{DragEvent, DragPhase, drag_area};
 pub use resource::{AsyncState, Resource, resource};
 /// `#[derive(Store)]`: a field-level store (see [`FieldStore`]).
@@ -157,7 +159,10 @@ pub mod prelude {
     pub use crate::{
         AppMenu, Notification, app_menus, dismiss_notification, menu_bar, notify, set_app_menus,
     };
-    pub use crate::{Clip, Column, DataGrid, Dock, DockLayout, DragDrop, Timeline, Viewport, dock, timeline, viewport};
+    pub use crate::{
+        Clip, Column, DataGrid, Dock, DockLayout, DragDrop, Plugin, Plugins, Timeline, Viewport, contribute,
+        dock, slot, timeline, viewport,
+    };
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{
         Dispatch, Feed, FieldStore, FieldStoreOps, ForEach, ListHandle, SignalMap, Store, feed, field_store,

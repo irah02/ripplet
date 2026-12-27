@@ -29,6 +29,9 @@
 - [Persisted state](persistence.md)
 - [Fonts, theming and the app shell](app-shell.md)
 - [Panels, tabs, trees and icons](panels-and-layout.md)
+- [Canvases, timelines and data grids](editors.md)
+- [Drag and drop, and the clipboard](drag-and-drop.md)
+- [Plugins](plugins.md)
 - [Animation and custom pixels](animation-and-painting.md)
 
 # Going further

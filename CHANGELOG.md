@@ -7,6 +7,15 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+### Added
+- `dock`, `Dock` and `DockLayout`: panels people arrange by dragging tabs, with a layout that can be saved and undone.
+- `viewport` and `Viewport`: a canvas that zooms around the pointer and pans, with optional rulers and guides.
+- `timeline`, `Timeline` and `Clip`: clips on tracks that move, trim and snap, with undo.
+- `DataGrid` and `Column`: a grid with sorting, resizable columns, a keyboard cell cursor and editing, that only builds the rows in view.
+- `DragDrop`: `.draggable(…)`, `.drop_target(…)` and `.drop_files(…)` on any element with an id.
+- `clipboard`: read and write text and images, and read copied files, from any UI code.
+- `Plugins`, `Plugin`, `contribute` and `slot`: parts of an app that switch on and off while it runs, and clean up after themselves.
+
 ## [2.1.0] - 2026-12-27
 
 ### Added
