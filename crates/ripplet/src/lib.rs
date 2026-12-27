@@ -123,7 +123,7 @@ pub use ripplet_macros::{Inspect, Store};
 pub use widgets::{GradientStop, color_picker, curves, gradient_editor, number_field, slider};
 #[cfg(feature = "test-support")]
 pub mod testing;
-// Without `test-support`, only the flight recorder uses it.
+// Without `test-support`, only the flight recorder and devtools use it.
 #[cfg_attr(not(feature = "test-support"), allow(dead_code, unused_must_use))]
 mod trace;
 pub use overlay::{Toast, ToastKind, modal, toast, toaster, wide_modal};

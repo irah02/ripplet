@@ -298,7 +298,6 @@ impl Render for Mounted {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let wasted = !self.changed.replace(false);
         let _render_timer = crate::devtools::rendered(self.location, wasted);
-        #[cfg(feature = "test-support")]
         let _trace = crate::trace::render(self.location, wasted, || self.observer.cause());
         let render = &mut self.render;
         let boundary = self.boundary;

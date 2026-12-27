@@ -201,7 +201,15 @@ struct Recorder {
     echo: bool,
     /// Started by [`Trace`], not by `RIPPLET_TRACE`.
     explicit: bool,
+    /// Started by the devtools panel, in a running app: why each component
+    /// last redrew because of a change. The rest is forgotten now and then.
+    reasons: Option<HashMap<Site, String>>,
 }
+
+type Site = &'static Location<'static>;
+
+/// How many entries a running app's recording holds before it starts again.
+const LIVE_ENTRIES: usize = 20_000;
 
 /// The note on a render nothing had asked for.
 const WASTED: &str = " (wasted)";
@@ -279,6 +287,7 @@ impl Recorder {
     }
 
     fn wrote(&mut self, id: NodeId, of: String, at: String) {
+        self.trim();
         let place = self.add(What::Write, of, "");
         self.steps[place.0].entries[place.1].at = Some(at);
         self.changes.insert(id, place);
@@ -299,15 +308,23 @@ impl Recorder {
         let Some(mut place) = found else {
             return format!("nothing matching `{what}` ran\n");
         };
-        let mut out = String::new();
         let first = entry(place);
-        let _ = writeln!(out, "{} {}", first.what.label(), first.of);
+        let mut out = format!("{} {}\n", first.what.label(), first.of);
         if first.note == WASTED {
             out.push_str("  nothing it reads had changed: it was redrawn with what is around it\n");
             return out;
         }
+        let _ = writeln!(out, "{}  in {}", self.causes(&mut place), self.steps[place.0].name);
+        out
+    }
+
+    /// What led to the entry at `place`, a line each. Leaves `place` at the
+    /// first cause.
+    fn causes(&self, place: &mut Place) -> String {
+        let entry = |(s, e): Place| &self.steps[s].entries[e];
+        let mut out = String::new();
         loop {
-            let e = entry(place);
+            let e = entry(*place);
             let (next, how) = match e.because {
                 Because::Changed(to) => (to, "because"),
                 Because::Inside(Some(to)) if e.what == What::Write => (to, "written by"),
@@ -321,10 +338,28 @@ impl Recorder {
                 (What::Memo, _) if how == "because" => writeln!(out, "memo {} changed", cause.of),
                 (kind, _) => writeln!(out, "{} {}", kind.label(), cause.of),
             };
-            place = next;
+            *place = next;
         }
-        let _ = writeln!(out, "  in {}", self.steps[place.0].name);
         out
+    }
+
+    /// Keeps why the component whose render just started is redrawn.
+    fn explain(&mut self, location: Site) {
+        let Some(mut place) = self.open.last().copied().filter(|_| self.reasons.is_some()) else { return };
+        let changed = matches!(self.steps[place.0].entries[place.1].because, Because::Changed(_));
+        let causes = if changed { self.causes(&mut place) } else { String::new() };
+        if let Some(reasons) = self.reasons.as_mut().filter(|_| changed) {
+            reasons.insert(location, causes);
+        }
+    }
+
+    /// Forgets what a running app did long ago.
+    fn trim(&mut self) {
+        let full = self.steps.iter().map(|s| s.entries.len()).sum::<usize>() > LIVE_ENTRIES;
+        if self.reasons.is_some() && self.open.is_empty() && full {
+            self.steps.clear();
+            self.changes.clear();
+        }
     }
 
     fn finish(&mut self, time: Duration, note: Option<&'static str>) {
@@ -335,6 +370,7 @@ impl Recorder {
                 entry.note = note;
             }
         }
+        self.trim();
     }
 }
 
@@ -510,6 +546,26 @@ pub(crate) fn step(name: impl FnOnce() -> String) -> Step {
     Step(())
 }
 
+/// Explains redraws (see [`reason`]) from now on, or stops. A test's own
+/// recording goes on as it is.
+pub(crate) fn explain_redraws(on: bool) {
+    let recording = RECORDER.with(|r| r.borrow().is_some());
+    let live = RECORDER.with(|r| r.borrow().as_ref().is_some_and(|r| r.reasons.is_some()));
+    if on && !recording {
+        install(Recorder { reasons: Some(HashMap::new()), ..Default::default() });
+    } else if !on && live {
+        uninstall();
+    }
+}
+
+/// What made the component created at `location` last redraw, a line per
+/// cause, if it did because of a change since [`explain_redraws`].
+pub(crate) fn reason(location: Site) -> Option<String> {
+    let mut reason = None;
+    with(|r| reason = r.reasons.as_ref().and_then(|all| all.get(location).cloned()));
+    reason
+}
+
 /// Times a run until dropped, if a recording is on.
 pub(crate) struct Run(Option<Instant>);
 
@@ -550,9 +606,13 @@ pub(crate) fn render(
         if wasted { WASTED } else { "" },
         || if wasted { None } else { cause() },
     );
-    if wasted {
-        with(|r| r.count(|w| w.wasted_renders += 1));
-    }
+    with(|r| {
+        if wasted {
+            r.count(|w| w.wasted_renders += 1);
+        } else {
+            r.explain(location);
+        }
+    });
     run
 }
 
