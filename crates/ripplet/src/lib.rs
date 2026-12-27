@@ -80,6 +80,7 @@ mod task;
 mod timed;
 mod tree;
 pub mod ui;
+pub mod viewport;
 pub mod widgets;
 
 pub use app::{App, NewWindow, app_data_dir, data_dir_for, open_window, window_size};
@@ -125,6 +126,7 @@ pub use tabs::{TabBar, tab_bar};
 pub use task::{TaskCtx, TaskHandle, TaskSource, TaskStatus, restartable, task};
 pub use timed::{debounced, throttled};
 pub use tree::{TreeItem, TreeView, tree_view};
+pub use viewport::{Guide, GuideAxis, Viewport, viewport};
 
 pub use gpui;
 pub use ripplet_reactive as reactive;
@@ -151,7 +153,7 @@ pub mod prelude {
     pub use crate::{
         AppMenu, Notification, app_menus, dismiss_notification, menu_bar, notify, set_app_menus,
     };
-    pub use crate::{Dock, DockLayout, DragDrop, dock};
+    pub use crate::{Dock, DockLayout, DragDrop, Viewport, dock, viewport};
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{
         Dispatch, Feed, FieldStore, FieldStoreOps, ForEach, ListHandle, SignalMap, Store, feed, field_store,
