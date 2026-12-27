@@ -43,6 +43,7 @@ mod app_menu;
 pub mod automation;
 mod boundary;
 mod bridge;
+pub mod clipboard;
 pub mod command;
 mod component;
 pub mod controls;
