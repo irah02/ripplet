@@ -486,6 +486,8 @@ pub fn run(id: &str, args: Args) -> CommandResult {
         }
     }
     let handler = command.handler.clone().expect("checked on register");
+    #[cfg(feature = "test-support")]
+    let _trace = crate::trace::command(id);
     match command.history {
         Some(history) => {
             let mut result = Ok(Value::Null);

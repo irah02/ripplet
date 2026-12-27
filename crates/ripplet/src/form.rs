@@ -34,6 +34,8 @@ pub type Rule<T> = Rc<dyn Fn(&T) -> Option<SharedString>>;
 pub struct Form {
     errors: Signal<Vec<Memo<Option<SharedString>>>>,
     submitted: Signal<bool>,
+    /// Each field's `touched`, for [`Form::reset`].
+    touched: Signal<Vec<Signal<bool>>>,
 }
 impl Clone for Form {
     fn clone(&self) -> Self {
@@ -44,7 +46,7 @@ impl Copy for Form {}
 
 /// Creates a [`Form`] (in setup).
 pub fn form() -> Form {
-    Form { errors: signal(Vec::new()), submitted: signal(false) }
+    Form { errors: signal(Vec::new()), submitted: signal(false), touched: signal(Vec::new()) }
 }
 
 /// A validated field: its value signal plus derived error state. `Copy`.
@@ -74,7 +76,10 @@ impl Form {
         let touched = signal(false);
         // Edited at least once -> show errors from now on.
         watch(move || value.get(), move |_, _| touched.set(true), false);
-        untrack(|| self.errors.update(|e| e.push(error)));
+        untrack(|| {
+            self.errors.update(|e| e.push(error));
+            self.touched.update(|t| t.push(touched));
+        });
         Field { value, error, touched, submitted: self.submitted }
     }
 
@@ -94,6 +99,9 @@ impl Form {
     /// Hides errors again (e.g. after a successful submit and clearing the fields).
     pub fn reset(&self) {
         self.submitted.set(false);
+        for touched in untrack(|| self.touched.get()) {
+            touched.set(false);
+        }
     }
 
     /// Whether submit was attempted (tracked).

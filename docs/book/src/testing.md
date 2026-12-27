@@ -9,7 +9,7 @@ display.
 
 ```toml
 [dev-dependencies]
-ripplet = { version = "1", features = ["test-support"] }
+ripplet = { version = "2", features = ["test-support"] }
 gpui = { version = "0.3", features = ["test-support"] }
 ```
 
@@ -63,6 +63,7 @@ fn adds_a_todo(cx: &mut gpui::TestAppContext) {
 | `press(cx, "ctrl-a backspace enter")` | presses keys in turn; use `secondary-` for Cmd on macOS and Ctrl elsewhere |
 | `exists(cx, sel)` | whether the element was painted in the last frame |
 | `settle(cx)` | runs pending effects, tasks and renders |
+| `trace()` | records the work each of these causes ([below](#tracing-the-work-a-step-causes)) |
 
 Elements are found by debug selector: `.debug_selector(|| "name".into())`.
 Ripplet's controls expose their id as a selector, and their parts have
@@ -75,6 +76,73 @@ Work on background threads (`spawn_background`, async resources) finishes on
 its own schedule. Call `cx.executor().allow_parking()` and settle in a loop
 until the result shows. For timers, `cx.executor().advance_clock(duration)`
 moves the test clock forward instantly.
+
+### Tracing the work a step causes
+
+> On `main` now, and in the release after 2.0.0.
+
+`trace()` records what each helper call makes the app do: signal writes, memo
+and effect runs, renders, mounts and commands. Print it to see them, with
+what ran because of something nested under it:
+
+```text
+── click(inc): 1 write, 1 memo, 1 effect, 6 renders (5 wasted) · 171µs
+   write   i32 counter.rs:14
+   effect  counter.rs:16 · 2µs
+   memo    i32 counter.rs:15 · 1µs
+   render  counter.rs:8 · 2µs
+   ...
+```
+
+To trace a test without changing it, set `RIPPLET_TRACE`; each step prints as
+it ends:
+
+```sh
+RIPPLET_TRACE=1 cargo test adds_a_todo -- --nocapture
+```
+
+The counts are the same on every machine, where a time is not, so a test can
+hold a step to them and catch an effect that starts to run too often:
+
+```rust
+let trace = ripplet::testing::trace();
+let cx = mount(cx, todo_app);
+let before = trace.work();
+click(cx, "toggle-1");
+let work = trace.work() - before;
+assert_eq!((work.writes, work.effects, work.needed_renders()), (1, 0, 1));
+```
+
+A *wasted* render is one where nothing the component reads had changed. GPUI
+redraws the window when a button is pressed and released, and redraws what is
+around a changed component, so most clicks have some;
+[`cached`](performance.md) components avoid them. `needed_renders()` leaves
+them out. Work your test causes without a helper is listed as
+`(outside a step)`. Layout and painting are not traced, and times are the
+test platform's: compare them only with each other.
+
+### Asking why something ran
+
+`trace.why(…)` follows one thing back to its cause: what changed, the line
+that changed it, and what ran that line, up to the test's step.
+
+```rust
+println!("{}", trace.why("cart.rs:31"));
+```
+
+```text
+render cart.rs:31
+  because memo i32 cart.rs:12 changed
+  because signal i32 cart.rs:9 was set at cart.rs:24
+  written by command cart.add
+  in click(add-one)
+```
+
+Name it by any part of its line in the trace: where a component, memo or
+effect was created, a command's id, or `render cart.rs` for the last component
+drawn from that file. It explains the last time it ran, and passes over
+wasted renders if there is a better answer. When several values changed
+together, it names the first one that made the thing run.
 
 ## Whole apps through their commands
 

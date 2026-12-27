@@ -431,6 +431,7 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
                 layout: None,
                 last_bounds: None,
                 scroll: point(px(0.), px(0.)),
+                reveal: true,
                 is_selecting: false,
                 masked,
                 mode,
@@ -750,6 +751,9 @@ struct InputState {
     /// Where the text was painted (the text origin is this minus `scroll`).
     last_bounds: Option<Bounds<Pixels>>,
     scroll: Point<Pixels>,
+    /// Scroll the cursor into view at the next layout: after an edit or a
+    /// cursor move, but not after the wheel scrolled away from it.
+    reveal: bool,
     is_selecting: bool,
     masked: bool,
     mode: Mode,
@@ -768,6 +772,7 @@ impl InputState {
         } else {
             window.notify_text_selection_changed(&self.focus_handle);
         }
+        self.reveal = true;
         self.revision.update(|r| *r += 1);
     }
 
@@ -775,6 +780,7 @@ impl InputState {
     fn adopt(&mut self, external: String) {
         if self.content != external {
             self.content = external;
+            self.reveal = true;
             let end = self.content.len();
             self.selected_range = end..end;
             self.selection_reversed = false;
@@ -1145,14 +1151,16 @@ impl InputState {
             let n = index / BULLET.len_utf8();
             self.content.char_indices().nth(n).map_or(self.content.len(), |(i, _)| i)
         } else {
-            index.min(self.content.len())
+            // The layout may be older than the text: stay on a character.
+            self.content.floor_char_boundary(index.min(self.content.len()))
         }
     }
 
     fn layout_is_current(&self) -> bool {
         // The layout of an empty field shapes the placeholder, not the content.
         self.layout.as_ref().is_some_and(|l| {
-            let shaped: usize = l.lines.iter().map(|l| l.line.len()).sum::<usize>() + l.lines.len() - 1;
+            let shaped: usize =
+                l.lines.iter().map(|l| l.line.len()).sum::<usize>() + l.lines.len().saturating_sub(1);
             self.content.is_empty() || shaped == self.display_text().len()
         })
     }
@@ -1577,14 +1585,16 @@ impl Element for TextElement {
                 selection_rects(&layout, selected, bounds.size.width.max(layout.width()))
             };
 
-            // Keep the cursor in view.
+            // Bring the cursor into view after an edit, a move or a resize; the
+            // wheel may scroll away from it.
             let mut scroll = input.scroll;
+            let reveal = input.reveal || input.last_bounds.is_none_or(|b| b.size != bounds.size);
             let lh = layout.line_height;
             if input.mode.multiline() {
                 let max = (layout.height() - bounds.size.height).max(px(0.));
-                if cursor_pos.y < scroll.y {
+                if reveal && cursor_pos.y < scroll.y {
                     scroll.y = cursor_pos.y;
-                } else if cursor_pos.y + lh > scroll.y + bounds.size.height {
+                } else if reveal && cursor_pos.y + lh > scroll.y + bounds.size.height {
                     scroll.y = cursor_pos.y + lh - bounds.size.height;
                 }
                 scroll.y = scroll.y.clamp(px(0.), max);
@@ -1592,9 +1602,9 @@ impl Element for TextElement {
             } else {
                 let margin = px(2.);
                 let max = (layout.width() + margin - bounds.size.width).max(px(0.));
-                if cursor_pos.x < scroll.x {
+                if reveal && cursor_pos.x < scroll.x {
                     scroll.x = cursor_pos.x;
-                } else if cursor_pos.x + margin > scroll.x + bounds.size.width {
+                } else if reveal && cursor_pos.x + margin > scroll.x + bounds.size.width {
                     scroll.x = cursor_pos.x + margin - bounds.size.width;
                 }
                 scroll.x = scroll.x.clamp(px(0.), max);
@@ -1602,7 +1612,10 @@ impl Element for TextElement {
             }
             (layout, scroll, cursor_pos, selections)
         };
-        self.input.update(cx, |input, _| input.scroll = scroll);
+        self.input.update(cx, |input, _| {
+            input.scroll = scroll;
+            input.reveal = false;
+        });
 
         let origin = bounds.origin - scroll;
         let lh = layout.line_height;
@@ -1760,6 +1773,7 @@ mod fuzz {
                 layout: None,
                 last_bounds: None,
                 scroll: point(px(0.), px(0.)),
+                reveal: true,
                 is_selecting: false,
                 masked,
                 mode,

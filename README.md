@@ -4,7 +4,7 @@
 
 Ripplet is to GPUI what Solid, React and Next.js are to the DOM: signals, components, context, async data and routing, without `cx.listener`, `cx.notify()` or entity plumbing.
 
-> Status: **1.0, stable.** Built against `gpui 0.3`; needs Rust 1.100. Ripplet's API follows SemVer;
+> Status: **2.0, stable.** Built against `gpui 0.3`; needs Rust 1.100. Ripplet's API follows SemVer;
 > GPUI upgrades arrive in minor releases. See [Stability and versioning](docs/book/src/stability.md).
 
 ## The same counter, two ways
@@ -109,7 +109,7 @@ fn main() {
 }
 ```
 
-**[Read the guide →](https://irah02.github.io/ripplet/)** (source in [`docs/book`](docs/book/src/SUMMARY.md))
+**[Read the guide →](https://irah02.github.io/ripplet/introduction.html)** (source in [`docs/book`](docs/book/src/SUMMARY.md))
 
 ## Examples and apps
 

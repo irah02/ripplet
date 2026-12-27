@@ -108,6 +108,8 @@ pub use ripplet_macros::{Inspect, Store};
 pub use widgets::{GradientStop, color_picker, curves, gradient_editor, number_field, slider};
 #[cfg(feature = "test-support")]
 pub mod testing;
+#[cfg(feature = "test-support")]
+mod trace;
 pub use overlay::{Toast, ToastKind, modal, toast, toaster, wide_modal};
 pub use router::{Navigator, Params, Router, link, use_navigator};
 pub use scheduler::{init, sleep, spawn_background, spawn_local};

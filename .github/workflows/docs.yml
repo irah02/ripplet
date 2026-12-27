@@ -3,7 +3,7 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: ["docs/book/**", ".github/workflows/docs.yml"]
+    paths: ["docs/book/**", "docs/site/**", ".github/workflows/docs.yml"]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +27,9 @@ jobs:
             | tar -xz -C "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: mdbook build docs/book
+      # The landing page takes the place of the guide's index.html; the guide
+      # starts at introduction.html, and its other pages keep their addresses.
+      - run: cp docs/site/* docs/book/book/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs/book/book

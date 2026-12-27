@@ -266,10 +266,12 @@ fn proxied<T: Clone + PartialEq + 'static>(
             });
         });
         effect(move || {
-            let p = from(proxy.get());
+            let p = proxy.get();
             untrack(|| {
-                if value.with(|v| *v != p) {
-                    value.set(p);
+                // Only for an edit: the proxy is an `f32`, so writing back what
+                // it merely shows would round an `f64` or a large integer.
+                if !p.is_nan() && value.with(to) != p {
+                    value.set(from(p));
                 }
             });
         });

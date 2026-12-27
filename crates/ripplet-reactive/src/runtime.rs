@@ -47,6 +47,16 @@ impl Kind {
     fn is_reactive_consumer(&self) -> bool {
         matches!(self, Kind::Effect(_) | Kind::Observer(_))
     }
+
+    fn public(&self) -> crate::NodeKind {
+        match self {
+            Kind::Root => crate::NodeKind::Scope,
+            Kind::Signal => crate::NodeKind::Signal,
+            Kind::Memo(_) => crate::NodeKind::Memo,
+            Kind::Effect(_) => crate::NodeKind::Effect,
+            Kind::Observer(_) => crate::NodeKind::Render,
+        }
+    }
 }
 
 pub(crate) struct Node {
@@ -65,6 +75,8 @@ pub(crate) struct Node {
     /// For devtools: where it was created, its value type, and how often
     /// it changed (signals: writes; memos, effects, observers: runs).
     pub(crate) debug: Debug,
+    /// The signal or memo whose change made this need to run, while traced.
+    cause: Option<NodeId>,
 }
 
 /// Debug information about a node, kept for devtools.
@@ -102,6 +114,7 @@ impl Node {
             cleanups: Vec::new(),
             contexts: HashMap::new(),
             debug: Debug::default(),
+            cause: None,
         }
     }
 }
@@ -169,13 +182,7 @@ impl Runtime {
             .filter(|(_, n)| n.alive)
             .map(|(i, n)| crate::GraphNode {
                 id: id_of(i),
-                kind: match n.kind {
-                    Kind::Root => crate::NodeKind::Scope,
-                    Kind::Signal => crate::NodeKind::Signal,
-                    Kind::Memo(_) => crate::NodeKind::Memo,
-                    Kind::Effect(_) => crate::NodeKind::Effect,
-                    Kind::Observer(_) => crate::NodeKind::Render,
-                },
+                kind: n.kind.public(),
                 parent: n.parent,
                 sources: n.sources.clone(),
                 subscribers: n.subscribers.clone(),
@@ -327,14 +334,27 @@ impl Runtime {
         }
     }
 
-    /// Called after a signal's value was replaced.
-    pub(crate) fn notify(&self, source: NodeId) {
+    /// Called after a signal's value was replaced, by the code at `at`.
+    pub(crate) fn notify(&self, source: NodeId, at: &'static std::panic::Location<'static>) {
         let subscribers = self
             .with_node(source, |n| {
                 n.debug.changes += 1;
                 n.subscribers.clone()
             })
             .unwrap_or_default();
+        if tracing()
+            && let Some(node) = self.trace_node(source)
+        {
+            emit(crate::TraceEvent::Written { node, at });
+            for sub in &subscribers {
+                self.with_node(*sub, |n| {
+                    // Already waiting to run: the first change stays the cause.
+                    if n.state != State::Dirty {
+                        n.cause = Some(source);
+                    }
+                });
+            }
+        }
         for sub in subscribers {
             self.mark(sub, State::Dirty);
         }
@@ -395,13 +415,17 @@ impl Runtime {
             Kind::Root | Kind::Signal => {}
             Kind::Observer(on_invalidate) => on_invalidate(),
             Kind::Effect(f) => {
+                let _span = Span::start(self, id);
                 self.reset(id);
                 self.scoped(Some(id), Some(id), || (f.borrow_mut())());
             }
             Kind::Memo(recompute) => {
+                let mut span = Span::start(self, id);
                 self.reset(id);
                 let value = self.value(id);
                 let changed = self.scoped(Some(id), Some(id), || recompute(&value));
+                span.changed = changed;
+                drop(span);
                 if changed {
                     let subscribers = self.with_node(id, |n| n.subscribers.clone()).unwrap_or_default();
                     // Only subscribers waiting for verification are affected; a
@@ -410,12 +434,23 @@ impl Runtime {
                         self.with_node(sub, |n| {
                             if n.state == State::Check {
                                 n.state = State::Dirty;
+                                n.cause = Some(id);
                             }
                         });
                     }
                 }
             }
         }
+    }
+
+    pub(crate) fn trace_node(&self, id: NodeId) -> Option<crate::TraceNode> {
+        self.with_node(id, |n| crate::TraceNode {
+            id,
+            kind: n.kind.public(),
+            location: n.debug.location,
+            type_name: n.debug.type_name,
+            cause: n.cause,
+        })
     }
 
     pub(crate) fn flush(&self) {
@@ -449,7 +484,22 @@ impl Runtime {
                 }
                 continue;
             }
-            for id in batch {
+            // If a node panics (an error boundary may catch it), the ones after
+            // it go back in the queue instead of being lost: they are still
+            // marked dirty, so nothing would ever queue them again.
+            struct Rest<'a> {
+                pending: &'a RefCell<Vec<NodeId>>,
+                ids: std::vec::IntoIter<NodeId>,
+            }
+            impl Drop for Rest<'_> {
+                fn drop(&mut self) {
+                    if self.ids.len() > 0 {
+                        self.pending.borrow_mut().splice(0..0, self.ids.by_ref());
+                    }
+                }
+            }
+            let mut rest = Rest { pending: &self.pending, ids: batch.into_iter() };
+            for id in rest.ids.by_ref() {
                 self.update_if_necessary(id);
             }
         }
@@ -481,9 +531,18 @@ impl Runtime {
     }
 
     pub(crate) fn batch<R>(&self, f: impl FnOnce() -> R) -> R {
+        /// Leaves the batch even when `f` panics: a depth left raised would
+        /// stop every later update.
+        struct Leave<'a>(&'a Cell<u32>);
+        impl Drop for Leave<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.0.get() - 1);
+            }
+        }
         self.batch_depth.set(self.batch_depth.get() + 1);
+        let leave = Leave(&self.batch_depth);
         let result = f();
-        self.batch_depth.set(self.batch_depth.get() - 1);
+        drop(leave);
         if self.batch_depth.get() == 0 {
             self.flush();
         }
@@ -570,6 +629,58 @@ impl Runtime {
             current = parent;
         }
         None
+    }
+}
+
+type Tracer = Rc<dyn Fn(crate::TraceEvent)>;
+
+thread_local! {
+    static TRACER: RefCell<Option<Tracer>> = const { RefCell::new(None) };
+    static TRACING: Cell<bool> = const { Cell::new(false) };
+}
+
+fn tracing() -> bool {
+    TRACING.with(|t| t.get())
+}
+
+pub(crate) fn set_tracer(tracer: Option<Tracer>) {
+    TRACING.with(|t| t.set(tracer.is_some()));
+    let old = TRACER.with(|t| std::mem::replace(&mut *t.borrow_mut(), tracer));
+    drop(old);
+}
+
+/// Calls the tracer, with nothing borrowed meanwhile.
+fn emit(event: crate::TraceEvent) {
+    let tracer = TRACER.try_with(|t| t.borrow().clone()).ok().flatten();
+    if let Some(tracer) = tracer {
+        tracer(event);
+    }
+}
+
+/// One traced run of a memo or effect. Reports its end when dropped, so also
+/// when it panics or disposes itself.
+struct Span {
+    run: Option<(crate::TraceNode, std::time::Instant)>,
+    changed: bool,
+}
+
+impl Span {
+    fn start(runtime: &Runtime, id: NodeId) -> Self {
+        let node = if tracing() { runtime.trace_node(id) } else { None };
+        let run = node.map(|node| {
+            emit(crate::TraceEvent::Started(node));
+            (node, std::time::Instant::now())
+        });
+        Span { run, changed: true }
+    }
+}
+
+impl Drop for Span {
+    fn drop(&mut self) {
+        if let Some((node, started)) = self.run {
+            let duration = started.elapsed();
+            emit(crate::TraceEvent::Finished { node, changed: self.changed, duration });
+        }
     }
 }
 

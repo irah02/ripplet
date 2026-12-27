@@ -135,7 +135,6 @@ impl<T: 'static> Signal<T> {
     /// Mutates in place; notifies only if `f` returns `true`.
     #[track_caller]
     pub fn update_if(&self, f: impl FnOnce(&mut T) -> bool) {
-        #[cfg(debug_assertions)]
         let caller = std::panic::Location::caller();
         let Some(value) = with_runtime(|rt| rt.try_value(self.id)) else { return };
         let changed = {
@@ -146,7 +145,7 @@ impl<T: 'static> Signal<T> {
             with_runtime(|rt| {
                 #[cfg(debug_assertions)]
                 rt.check_write_during_render(self.id, caller);
-                rt.notify(self.id)
+                rt.notify(self.id, caller)
             });
         }
     }
@@ -528,6 +527,12 @@ impl Observer {
     pub fn track<R>(&self, f: impl FnOnce() -> R) -> R {
         with_runtime(|rt| rt.run_tracked(self.id, f))
     }
+
+    /// The signal or memo whose change last called `on_invalidate`, while
+    /// a [tracer](set_tracer) is on.
+    pub fn cause(&self) -> Option<NodeId> {
+        with_runtime(|rt| rt.trace_node(self.id)).and_then(|n| n.cause)
+    }
 }
 
 impl Drop for Observer {
@@ -612,6 +617,55 @@ pub struct GraphNode {
 /// Costs a walk over all nodes; don't call it per frame in production.
 pub fn graph() -> Vec<GraphNode> {
     with_runtime(|rt| rt.graph())
+}
+
+/// The node a [`TraceEvent`] is about.
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub struct TraceNode {
+    /// This node's id, as in [`graph`].
+    pub id: NodeId,
+    /// What kind of node this is.
+    pub kind: NodeKind,
+    /// Where it was created.
+    pub location: Option<&'static std::panic::Location<'static>>,
+    /// The value's type (signals and memos), as `std::any::type_name`.
+    pub type_name: &'static str,
+    /// The signal or memo whose change made this run. `None` for a first run,
+    /// for signals, and for a change from before tracing began.
+    pub cause: Option<NodeId>,
+}
+
+/// Something the reactive graph did, as reported to [`set_tracer`].
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub enum TraceEvent {
+    /// A signal was written and its readers were notified.
+    Written {
+        /// The signal.
+        node: TraceNode,
+        /// The code that wrote it.
+        at: &'static std::panic::Location<'static>,
+    },
+    /// A memo or effect starts to run. What happens until its `Finished`
+    /// happens inside it.
+    Started(TraceNode),
+    /// The innermost memo or effect running has finished, or panicked.
+    Finished {
+        /// What ran.
+        node: TraceNode,
+        /// Memos: whether the value changed. Always true for effects.
+        changed: bool,
+        /// How long it took, what ran inside it included.
+        duration: std::time::Duration,
+    },
+}
+
+/// Calls `tracer` with everything this thread's reactive graph does from now
+/// on, or stops with `None`. For dev tools: it must not write signals. Costs a
+/// flag check per write and run while off.
+pub fn set_tracer(tracer: Option<Rc<dyn Fn(TraceEvent)>>) {
+    runtime::set_tracer(tracer);
 }
 
 /// Records where `id` was created, for [`graph`]. For frameworks whose

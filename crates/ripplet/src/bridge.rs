@@ -29,6 +29,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::{FutureExt, Stream, StreamExt};
@@ -75,6 +76,23 @@ pub fn channel<T: Send + 'static>(handler: impl FnMut(T) + 'static) -> Sender<T>
     Sender(tx)
 }
 
+/// How long one batch may keep the UI thread, so a stream that is always ready
+/// can't freeze the window.
+const MAX_BATCH: Duration = Duration::from_millis(8);
+
+/// Lets the UI thread's other work run before continuing.
+async fn yield_now() {
+    let mut yielded = false;
+    std::future::poll_fn(|cx| {
+        if std::mem::replace(&mut yielded, true) {
+            return std::task::Poll::Ready(());
+        }
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    })
+    .await
+}
+
 /// Passes each item of `stream` to `handler` on the UI thread, batching
 /// items that are ready together. Stops when the stream ends or, if called
 /// in a component's setup, when the component unmounts.
@@ -85,18 +103,24 @@ where
     let owner = current_owner();
     let handler = Rc::new(RefCell::new(handler));
     let task = crate::spawn_local(async move {
-        let mut stream = Box::pin(stream);
+        // Fused: the drain below can see the end, and polling again after it
+        // panics for some streams.
+        let mut stream = Box::pin(stream.fuse());
         while let Some(first) = stream.next().await {
             with_owner(owner, || {
                 batch(|| {
                     let mut handler = handler.borrow_mut();
                     handler(first);
                     // Drain everything already queued into the same batch.
-                    while let Some(Some(item)) = stream.next().now_or_never() {
+                    let started = Instant::now();
+                    while started.elapsed() < MAX_BATCH
+                        && let Some(Some(item)) = stream.next().now_or_never()
+                    {
                         handler(item);
                     }
                 })
             });
+            yield_now().await;
         }
     });
     if owner.is_some() {

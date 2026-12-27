@@ -344,7 +344,20 @@ impl UndoHistory {
         } else {
             Vec::new()
         };
+        /// Leaves the change if it panics: a depth left raised would make
+        /// every later change look nested, and record nothing.
+        struct Unwind(Signal<State>);
+        impl Drop for Unwind {
+            fn drop(&mut self) {
+                self.0.update_if(|s| {
+                    s.depth -= 1;
+                    false
+                });
+            }
+        }
+        let unwind = Unwind(state);
         let result = batch(change);
+        std::mem::forget(unwind);
         untrack(|| state.update(|s| s.depth -= 1));
         if !outer {
             return result;

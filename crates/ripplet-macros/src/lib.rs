@@ -235,3 +235,36 @@ fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Expand = fn(DeriveInput) -> syn::Result<proc_macro2::TokenStream>;
+
+    fn error(expand: Expand, code: &str) -> String {
+        expand(syn::parse_str(code).unwrap()).expect_err(code).to_string()
+    }
+
+    /// What works is tested by use, in `ripplet`'s tests; this is what a
+    /// mistake says.
+    #[test]
+    fn unsupported_types_say_so() {
+        for expand in [expand as Expand, expand_inspect] {
+            for code in ["struct A(u8);", "struct A;"] {
+                assert!(error(expand, code).contains("named fields"), "{code}");
+            }
+            for code in ["enum A { B }", "union A { b: u8 }"] {
+                assert!(error(expand, code).contains("only works on structs"), "{code}");
+            }
+        }
+    }
+
+    #[test]
+    fn structs_expand() {
+        for expand in [expand as Expand, expand_inspect] {
+            let input = syn::parse_str("pub struct Doc { pub title: String, count: u32 }").unwrap();
+            assert!(!expand(input).unwrap().is_empty());
+        }
+    }
+}

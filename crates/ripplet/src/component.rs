@@ -123,8 +123,10 @@ impl Component {
         let fresh = slot.clone();
         let mut component = Component::build(location, move |window, cx| {
             let props = signal(slot.borrow_mut().take().expect("props consumed once"));
+            let render = setup(props, window, cx);
+            // After setup, which may itself mount components (open a window).
             PENDING_PROPS.with(|p| *p.borrow_mut() = Some(Box::new(props)));
-            setup(props, window, cx)
+            render
         });
         component.update = Some(Box::new(move |any: &dyn Any| {
             if let (Some(signal), Some(new)) = (any.downcast_ref::<Signal<P>>(), fresh.borrow_mut().take()) {
@@ -296,6 +298,8 @@ impl Render for Mounted {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let wasted = !self.changed.replace(false);
         let _render_timer = crate::devtools::rendered(self.location, wasted);
+        #[cfg(feature = "test-support")]
+        let _trace = crate::trace::render(self.location, wasted, || self.observer.cause());
         let render = &mut self.render;
         let boundary = self.boundary;
         PositionalKeys::scope(|| {

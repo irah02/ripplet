@@ -292,7 +292,7 @@ pub struct NewWindow {
 }
 
 impl NewWindow {
-    /// A window titled `title`, sized 960 × 640 unless [`size`](Self::size) says otherwise.
+    /// A window titled `title`, sized 640 × 480 unless [`size`](Self::size) says otherwise.
     pub fn new(title: impl Into<SharedString>) -> Self {
         NewWindow { title: title.into(), width: 640.0, height: 480.0, min_size: None, theme: None }
     }
@@ -359,11 +359,14 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
     };
     cx.open_window(options, move |window, cx| {
         // The window's root scope provides the theme to every component.
-        let (theme_root, root) = ripplet_reactive::Root::new(|| {
+        let (theme_root, (root, size)) = ripplet_reactive::Root::new(|| {
             ripplet_reactive::provide_context(theme);
-            root()
+            let size = ripplet_reactive::signal((0., 0.));
+            ripplet_reactive::provide_context(WindowSize(size));
+            (root(), size)
         });
         let shell = cx.new(|cx| Shell::new(root, font_family, window, cx));
+        shell.update(cx, |shell, _| shell.size = Some(size));
         // Keep the theme scope alive as long as the window's root view.
         shell.update(cx, |shell, cx| shell.root.update(cx, |root, _| root.retain(theme_root)));
         let view: gpui::AnyView = match &wrap {
@@ -393,6 +396,8 @@ pub(crate) struct Shell {
     /// has focus, so Tab and shortcuts work from the first key press.
     focus: gpui::FocusHandle,
     font_family: Option<SharedString>,
+    /// This window's [`window_size`].
+    size: Option<ripplet_reactive::Signal<(f32, f32)>>,
 }
 
 impl Shell {
@@ -411,6 +416,7 @@ impl Shell {
                 .then(|| cx.new(|cx| Mounted::from_component(crate::devtools::panel(), window, cx))),
             focus: focus.clone(),
             font_family,
+            size: None,
         };
         // Don't steal focus from an `autofocus` input created above.
         if window.focused(cx).is_none() {
@@ -420,7 +426,13 @@ impl Shell {
     }
 }
 
+/// Context: the size of the window a component is in.
+#[derive(Clone, Copy)]
+struct WindowSize(ripplet_reactive::Signal<(f32, f32)>);
+
 thread_local! {
+    /// The active window's size, for reads outside any window's components
+    /// (event handlers, commands).
     static WINDOW_SIZE: std::cell::Cell<Option<ripplet_reactive::Signal<(f32, f32)>>> =
         const { std::cell::Cell::new(None) };
 }
@@ -437,7 +449,8 @@ fn window_size_signal() -> ripplet_reactive::Signal<(f32, f32)> {
     })
 }
 
-/// The app window's content size in logical pixels, tracked: a component
+/// The content size in logical pixels of the window this component is in
+/// (outside a component, e.g. in a command: of the active window), tracked: a component
 /// that reads it re-renders when the window is resized, e.g. to choose how
 /// many columns a grid has. `(0, 0)` before the first frame.
 ///
@@ -452,7 +465,10 @@ fn window_size_signal() -> ripplet_reactive::Signal<(f32, f32)> {
 /// # }
 /// ```
 pub fn window_size() -> (f32, f32) {
-    window_size_signal().get()
+    match ripplet_reactive::use_context::<WindowSize>() {
+        Some(WindowSize(size)) => size.get(),
+        None => window_size_signal().get(),
+    }
 }
 
 impl Render for Shell {
@@ -460,9 +476,17 @@ impl Render for Shell {
         let _frame = crate::devtools::frame();
         let viewport = window.viewport_size();
         let size = (f32::from(viewport.width), f32::from(viewport.height));
-        let signal = window_size_signal();
-        if signal.get_untracked() != size {
-            signal.set(size);
+        if let Some(own) = self.size
+            && own.get_untracked() != size
+        {
+            own.set(size);
+        }
+        let shared = window_size_signal();
+        let current = shared.get_untracked();
+        // Only the active window writes it: two windows taking turns would
+        // re-render whatever reads it forever.
+        if current != size && (self.size.is_none() || window.is_window_active() || current == (0., 0.)) {
+            shared.set(size);
         }
         FIRST_RENDER.with(|f| f.set(true));
         let root = div().track_focus(&self.focus);

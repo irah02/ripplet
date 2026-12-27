@@ -133,10 +133,14 @@ fn record(location: Loc, f: impl FnOnce(&mut Stats, Loc)) {
 }
 
 pub(crate) fn mounted(location: Loc) {
+    #[cfg(feature = "test-support")]
+    crate::trace::mounted(location);
     record(location, |s, l| s.components.entry(l).or_default().live += 1);
 }
 
 pub(crate) fn unmounted(location: Loc) {
+    #[cfg(feature = "test-support")]
+    crate::trace::unmounted(location);
     record(location, |s, l| {
         if let Some(e) = s.components.get_mut(l) {
             e.live = e.live.saturating_sub(1);

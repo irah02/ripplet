@@ -24,7 +24,7 @@ use gpui::{
     App, ElementId, ImageSource, InteractiveElement, IntoElement, ObjectFit, ParentElement, RenderImage,
     SharedString, Styled, StyledImage, Window, div, img,
 };
-use ripplet_reactive::{Signal, on_cleanup, signal, watch};
+use ripplet_reactive::{Signal, derived, on_cleanup, signal, watch};
 
 use crate::component::Component;
 use crate::paint::PixelBuffer;
@@ -106,7 +106,7 @@ impl Image {
     /// Converts the builder into a [`Component`].
     pub fn into_component(self) -> Component {
         let Image { data, fit, location, key } = self;
-        let component = Component::with_props(location, data, move |data, _, _| setup(data, fit));
+        let component = Component::with_props(location, Props { data, fit }, move |props, _, _| setup(props));
         match key {
             Some(key) => component.key(key),
             None => component,
@@ -122,7 +122,20 @@ impl IntoElement for Image {
     }
 }
 
-fn setup(data: Signal<ImageData>, fit: ObjectFit) -> impl FnMut(&mut Window, &mut App) -> gpui::AnyElement {
+struct Props {
+    data: ImageData,
+    fit: ObjectFit,
+}
+
+impl PartialEq for Props {
+    fn eq(&self, other: &Self) -> bool {
+        std::mem::discriminant(&self.fit) == std::mem::discriminant(&other.fit) && self.data == other.data
+    }
+}
+
+fn setup(props: Signal<Props>) -> impl FnMut(&mut Window, &mut App) -> gpui::AnyElement {
+    // Its own memo, so a new `fit` doesn't decode the image again.
+    let data = derived(move || props.with(|p| p.data.clone()));
     let loaded = signal(Loaded::Loading);
     let replace = move |next: Loaded| {
         loaded.update(|current| {
@@ -158,7 +171,7 @@ fn setup(data: Signal<ImageData>, fit: ObjectFit) -> impl FnMut(&mut Window, &mu
     move |_, _| match loaded.get() {
         Loaded::Ready(image) => img(ImageSource::Render(image))
             .size_full()
-            .object_fit(copy_fit(&fit))
+            .object_fit(props.with(|p| copy_fit(&p.fit)))
             .debug_selector(|| "ripplet-image".into())
             .into_any_element(),
         Loaded::Loading => placeholder("ripplet-image-loading", None),

@@ -33,21 +33,25 @@ struct Storage {
     path: Option<PathBuf>,
     values: BTreeMap<String, Value>,
     loaded: bool,
+    /// Whether `values` has changes the file doesn't.
+    dirty: bool,
 }
 
 thread_local! {
-    static STORAGE: RefCell<Storage> = const { RefCell::new(Storage { path: None, values: BTreeMap::new(), loaded: false }) };
+    static STORAGE: RefCell<Storage> = const { RefCell::new(Storage { path: None, values: BTreeMap::new(), loaded: false, dirty: false }) };
     static SAVE_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Uses `path` as the state file (reloading it). Call before creating
 /// persisted signals.
 pub fn set_location(path: impl Into<PathBuf>) {
+    flush(); // changes still waiting to be saved belong to the old file
     STORAGE.with(|s| {
         let mut s = s.borrow_mut();
         s.path = Some(path.into());
         s.values.clear();
         s.loaded = false;
+        s.dirty = false;
     });
 }
 
@@ -69,31 +73,36 @@ fn ensure_loaded(s: &mut Storage) {
         return;
     }
     s.loaded = true;
-    if let Some(path) = &s.path
-        && let Ok(text) = std::fs::read_to_string(path)
-    {
-        match serde_json::from_str(&text) {
-            Ok(values) => s.values = values,
-            Err(e) => {
-                // Start empty, but never overwrite what we couldn't read.
-                let stamp = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs());
-                let backup = path.with_extension(format!("json.unreadable-{stamp}"));
-                match std::fs::rename(path, &backup) {
-                    Ok(()) => eprintln!(
-                        "ripplet: state file {} is unreadable ({e}); moved it to {}",
-                        path.display(),
-                        backup.display()
-                    ),
-                    Err(io) => {
-                        eprintln!(
-                            "ripplet: state file {} is unreadable ({e}) and can't be moved aside ({io}); \
-                             not saving to it",
-                            path.display()
-                        );
-                        s.path = None;
-                    }
+    let Some(path) = &s.path else { return };
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => {
+            eprintln!("ripplet: can't read state file {} ({e}); not saving to it", path.display());
+            s.path = None;
+            return;
+        }
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(values) => s.values = values,
+        Err(e) => {
+            // Start empty, but never overwrite what we couldn't read.
+            let stamp =
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let backup = path.with_extension(format!("json.unreadable-{stamp}"));
+            match std::fs::rename(path, &backup) {
+                Ok(()) => eprintln!(
+                    "ripplet: state file {} is unreadable ({e}); moved it to {}",
+                    path.display(),
+                    backup.display()
+                ),
+                Err(io) => {
+                    eprintln!(
+                        "ripplet: state file {} is unreadable ({e}) and can't be moved aside ({io}); \
+                         not saving to it",
+                        path.display()
+                    );
+                    s.path = None;
                 }
             }
         }
@@ -208,7 +217,11 @@ fn save_on_change(key: &str, to_json: impl Fn() -> Result<Value, serde_json::Err
 }
 
 fn store(key: &str, json: Value) {
-    STORAGE.with(|s| s.borrow_mut().values.insert(key.to_string(), json));
+    STORAGE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.values.insert(key.to_string(), json);
+        s.dirty = true;
+    });
     if crate::scheduler::is_installed() {
         if !SAVE_PENDING.with(|p| p.replace(true)) {
             crate::scheduler::spawn_local(async {
@@ -223,17 +236,24 @@ fn store(key: &str, json: Value) {
     }
 }
 
-/// Writes pending changes now (also happens automatically).
+/// Writes pending changes now (also happens automatically). Does nothing when
+/// there are none.
 pub fn flush() {
-    let (path, text) = STORAGE.with(|s| {
-        let s = s.borrow();
-        (s.path.clone(), serde_json::to_string_pretty(&s.values).unwrap_or_default())
+    STORAGE.with(|s| {
+        let mut s = s.borrow_mut();
+        if !s.dirty {
+            return;
+        }
+        let Some(path) = &s.path else { return };
+        let saved = serde_json::to_string_pretty(&s.values)
+            .map_err(std::io::Error::other)
+            .and_then(|text| write_atomic(path, text.as_bytes()));
+        match saved {
+            Ok(()) => s.dirty = false,
+            // Still dirty: the next change, or quitting, tries again.
+            Err(e) => eprintln!("ripplet: can't save state to {}: {e}", path.display()),
+        }
     });
-    if let Some(path) = path
-        && let Err(e) = write_atomic(&path, text.as_bytes())
-    {
-        eprintln!("ripplet: can't save state to {}: {e}", path.display());
-    }
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -345,6 +365,33 @@ mod tests {
             .collect();
         assert_eq!(backups.len(), 1, "the bad file was kept");
         assert_eq!(std::fs::read_to_string(backups[0].path()).unwrap(), "{ not json");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn flushing_never_replaces_a_file_nothing_was_loaded_from() {
+        let dir = std::env::temp_dir().join(format!("ripplet-persist-flush-{}", std::process::id()));
+        let file = dir.join("state.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&file, r#"{"kept": 1}"#).unwrap();
+        set_location(&file);
+        // The app quits before showing the page with the persisted signal.
+        flush();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"kept": 1}"#);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_state_file_that_is_not_text_is_moved_aside_too() {
+        let dir = std::env::temp_dir().join(format!("ripplet-persist-bytes-{}", std::process::id()));
+        let file = dir.join("state.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&file, [0xff, 0xfe, 0x00]).unwrap();
+        set_location(&file);
+        let (_root, n) = Root::new(|| persisted("n", 1));
+        n.set(2);
+        let kept = std::fs::read_dir(&dir).unwrap().filter_map(|e| std::fs::read(e.ok()?.path()).ok());
+        assert!(kept.into_iter().any(|bytes| bytes == [0xff, 0xfe, 0x00]), "the original bytes survive");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

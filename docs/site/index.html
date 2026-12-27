@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ripplet: reactive desktop apps in Rust</title>
+<meta name="description" content="Ripplet is a reactive application framework for GPUI, the GPU-accelerated UI toolkit behind the Zed editor. Signals, components, commands, undo, routing and headless tests, in plain Rust.">
+<meta property="og:title" content="Ripplet: reactive desktop apps in Rust">
+<meta property="og:description" content="Change a value, and only what reads it updates. A reactive application framework for GPUI.">
+<meta property="og:image" content="https://irah02.github.io/ripplet/quire.webp">
+<meta property="og:url" content="https://irah02.github.io/ripplet/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231746d1'/%3E%3Cg fill='none' stroke='%23fff'%3E%3Ccircle cx='16' cy='16' r='10' stroke-width='1.6' opacity='.55'/%3E%3Ccircle cx='16' cy='16' r='6' stroke-width='2'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23ff7a4d'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#071130);--soft:light-dark(#edf3ff,#0c1a44);--panel:light-dark(#fff,#0f2154);
+--ink:light-dark(#0a1636,#eef3ff);--dim:light-dark(#47557c,#a9b8e2);--line:light-dark(#d3def6,#223a7d);
+--blue:light-dark(#1746d1,#8db0ff);--hot:light-dark(#c8400f,#ff9a73);
+--water:#1746d1;--deep:#0c2a8f;--code:#081743;--codeink:#dbe6ff}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--blue);text-underline-offset:3px}
+h1,h2,h3,p{margin:0}h1,h2{font-weight:600;letter-spacing:-.025em;line-height:1.08;text-wrap:balance}
+h2{font-size:clamp(30px,3.6vw,46px)}h3{font-size:20px;font-weight:600;line-height:1.3}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace}
+:focus-visible{outline:3px solid #ff7a4d;outline-offset:3px;border-radius:6px}
+.band{padding:clamp(56px,8vw,112px) max(5vw,16px,calc(50vw - 600px))}
+.soft{background:var(--soft)}
+.lead{color:var(--dim);max-width:62ch;margin-top:16px}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:12px;font:600 16px Figtree,system-ui,sans-serif;text-decoration:none;border:1.5px solid transparent;cursor:pointer}
+.solid{background:#fff;color:#0c2a8f}.ghost{color:#fff;border-color:#ffffff80;background:none}
+.solid:hover{background:#dfe9ff}.ghost:hover{background:#ffffff1f}
+
+/* The pond */
+.hero{position:relative;color:#fff;background:linear-gradient(170deg,#2a62f0,var(--water) 40%,var(--deep));overflow:hidden}
+.hero canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+nav,.top{position:relative;padding-inline:max(5vw,16px,calc(50vw - 600px))}
+nav{display:flex;align-items:center;gap:6px 26px;min-height:68px;flex-wrap:wrap}
+nav a{color:#fff;text-decoration:none;font-weight:500;font-size:16px;padding:10px 0}nav a:hover{text-decoration:underline}
+nav .logo{font-weight:700;font-size:20px;display:flex;gap:10px;align-items:center;margin-right:auto}
+.top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,64px);align-items:center;padding-block:clamp(28px,4vw,56px) clamp(48px,6vw,84px)}
+h1{font-size:clamp(38px,5.1vw,64px)}
+.top>div>p{font-size:19px;line-height:1.55;margin:22px 0 28px;color:#e2ebff;max-width:46ch}
+.cta{display:flex;flex-wrap:wrap;gap:12px}
+.pond{min-width:0}
+#graph{display:block;width:100%;height:auto;overflow:visible}
+#graph .edge{fill:none;stroke:#ffffff4d;stroke-width:1.6}
+#graph .edge.on{stroke:#fff;stroke-width:2.6}
+#graph rect{fill:#0b2a92;stroke:#ffffff59;stroke-width:1.4}
+#graph text{fill:#fff;font:600 17px Figtree,system-ui,sans-serif}
+#graph .kind{font-weight:500;font-size:14px;fill:#c9d8ff}
+#graph .val{font:600 17px "JetBrains Mono",monospace;text-anchor:end}
+#graph .hit rect{fill:#ffe9df;stroke:#ff7a4d;stroke-width:3}#graph .hit text{fill:#7c2506}
+#graph .same rect{stroke:#fff;stroke-width:2.4;stroke-dasharray:5 5}
+.drops{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 14px}
+.drops .btn{background:#ff7a4d;color:#2b0b00}.drops .btn:hover{background:#ff9a76}
+pre{margin:0;overflow-x:auto;background:var(--code);color:var(--codeink);border-radius:14px;padding:18px 20px;font-size:14px;line-height:1.65}
+#trace{min-height:166px;background:#061038;border:1px solid #ffffff2b}
+#trace b{color:#ffb59a;font-weight:600}#trace i{font-style:normal;color:#93a9e6}
+.top .pond .note{font-size:14px;color:#c9d8ff;margin:10px 0 0;max-width:none}
+
+.split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,5vw,72px);align-items:start}
+.k{color:#ff9d7c}.s{color:#9fe0c4}.c{color:#8ba0dc}.f{color:#a8c4ff}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.tabs button{min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);font:600 15px Figtree,system-ui,sans-serif;cursor:pointer}
+.tabs button[aria-selected=true]{background:#1746d1;border-color:#1746d1;color:#fff}
+.facts{margin:28px 0 0;padding:0;list-style:none}
+.facts li{padding:14px 0;border-top:1px solid var(--line)}.facts b{font-weight:600}
+
+/* One command */
+.place{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,3vw,30px);min-height:300px;display:flex;flex-direction:column;justify-content:center;gap:18px}
+.place>div:first-child{margin:auto;width:min(100%,480px)}
+.place p{color:var(--dim);font-size:16px}
+.ui{background:#1b1d22;color:#e8eaef;border-radius:12px;padding:8px;font-size:15px;box-shadow:0 14px 34px #04103a40}
+.ui div{display:flex;justify-content:space-between;gap:16px;padding:9px 12px;border-radius:7px}
+.ui .now{background:#2f6cf6;color:#fff}.ui span{color:#a5abb8}.ui .now span{color:#dfe8ff}
+kbd{display:inline-block;font:600 22px Figtree,system-ui,sans-serif;padding:14px 20px;border-radius:12px;background:var(--bg);border:1.5px solid var(--line);border-bottom-width:5px;margin:4px}
+
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px clamp(24px,3vw,44px);margin-top:44px}
+.grid a{color:inherit;text-decoration:none;border-top:2px solid var(--blue);padding-top:16px;display:block}
+.grid a:hover h3{text-decoration:underline}.grid p{color:var(--dim);font-size:16px;margin-top:6px}
+
+.apps{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:36px 24px;margin-top:40px}
+.apps a{color:inherit;text-decoration:none;grid-column:span 6}.apps .w{grid-column:span 12}
+.apps a:hover h3{text-decoration:underline}
+.apps img{display:block;width:100%;height:auto;border-radius:14px;object-fit:cover;object-position:top;aspect-ratio:16/10;background:#111;border:1px solid var(--line);margin-bottom:14px}
+.apps .w img{aspect-ratio:21/10}.apps p{color:var(--dim);font-size:16px}
+
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin:44px 0 20px}
+.nums strong{display:block;font-size:clamp(38px,5vw,62px);font-weight:600;letter-spacing:-.03em;line-height:1.1;color:var(--blue)}
+.small{font-size:15px;color:var(--dim);max-width:75ch}
+.end{background:linear-gradient(190deg,var(--water),var(--deep));color:#fff}
+.end .lead{color:#dce7ff}.end pre{margin:28px 0;border:1px solid #ffffff2b;background:#061038}
+.end a:not(.btn){color:#fff}
+footer{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:64px;padding-top:22px;border-top:1px solid #ffffff40;font-size:15px}
+footer span{margin-right:auto;color:#dce7ff}
+@media(max-width:900px){.top,.split{grid-template-columns:minmax(0,1fr)}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){nav .opt{display:none}nav{gap:6px 18px}.grid,.nums{grid-template-columns:minmax(0,1fr)}.apps a{grid-column:span 12}.apps .w img{aspect-ratio:16/10}pre{font-size:13px;padding:16px}#trace{font-size:11.5px}.pond{margin-top:28px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="hero" id="hero">
+  <canvas id="water" aria-hidden="true"></canvas>
+  <nav aria-label="Main">
+    <a class="logo" href="./"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="#fff" aria-hidden="true"><circle cx="14" cy="14" r="12.4" stroke-width="1.4" opacity=".55"/><circle cx="14" cy="14" r="7.6" stroke-width="2"/><circle cx="14" cy="14" r="3.2" fill="#ff7a4d" stroke="none"/></svg>Ripplet</a>
+    <a href="quick-start.html">Guide</a>
+    <a class="opt" href="#apps">Apps</a>
+    <a class="opt" href="https://docs.rs/ripplet">API</a>
+    <a href="https://github.com/irah02/ripplet">GitHub</a>
+  </nav>
+  <div class="top">
+    <div>
+      <h1>Change a value. Only what reads it updates.</h1>
+      <p>Ripplet is a reactive framework for desktop apps in Rust. It runs on GPUI, the GPU-accelerated toolkit behind the Zed editor, and brings signals, components, commands, undo and headless tests.</p>
+      <div class="cta"><a class="btn solid" href="quick-start.html">Get started</a><a class="btn ghost" href="https://github.com/irah02/ripplet">View on GitHub</a></div>
+    </div>
+    <div class="pond">
+      <svg id="graph" viewBox="0 0 640 330" role="img" aria-label="Signals on the left feed memos in the middle, which feed components on the right"></svg>
+      <div class="drops" role="group" aria-label="Change a signal">
+        <button class="btn" id="drop-quantity">Add one item</button>
+        <button class="btn" id="drop-price">Raise the price</button>
+        <button class="btn" id="drop-note">Edit the note</button>
+      </div>
+      <pre id="trace" aria-live="polite"></pre>
+      <p class="note">A model of Ripplet’s rules, running in this page. A test prints your own app’s trace like this with <code>RIPPLET_TRACE=1</code> (on <code>main</code> now, in the next release).</p>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="band">
+  <div class="split">
+    <div>
+      <h2>State without the plumbing</h2>
+      <p class="lead">In plain GPUI you reach state through an entity and say when it changed. A signal is <code>Copy</code>: move it into a handler, an async task or a child, and write to it. What read it re-renders.</p>
+      <ul class="facts">
+        <li><b>Still GPUI underneath.</b> Everything renders to plain GPUI elements, with the same styling methods. Mix in your own views either way.</li>
+        <li><b>Setup runs once.</b> Create state in the outer closure; only the inner one runs again.</li>
+        <li><b>Mistakes are named.</b> Debug builds warn about render loops and point at the line.</li>
+      </ul>
+    </div>
+    <div>
+      <div class="tabs" role="tablist" aria-label="The same counter" id="code-tabs"></div>
+      <pre id="code" role="tabpanel" tabindex="0"></pre>
+    </div>
+  </div>
+</section>
+
+<section class="band soft">
+  <h2>Define an action once. It works everywhere.</h2>
+  <p class="lead">Desktop apps repeat every action in a menu, a shortcut, a palette and more. In Ripplet you register one command, and the rest follows from it.</p>
+  <div class="split" style="margin-top:40px">
+<pre><span class="k">command</span>::<span class="f">register</span>(
+    <span class="k">Command</span>::<span class="f">new</span>(<span class="s">"layer.add"</span>, <span class="s">"Add layer"</span>)
+        .<span class="f">category</span>(<span class="s">"Layer"</span>)
+        .<span class="f">keys</span>(<span class="s">"mod-shift-n"</span>)
+        .<span class="f">undoable</span>(history)
+        .<span class="f">run</span>(<span class="k">move</span> || {
+            doc.<span class="f">update</span>(|d| d.<span class="f">add_layer</span>())
+        }),
+);</pre>
+    <div>
+      <div class="tabs" role="tablist" aria-label="Where the command appears" id="place-tabs"></div>
+      <div class="place" id="place" role="tabpanel" tabindex="0"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="apps">
+  <h2>Real apps are built with it</h2>
+  <p class="lead">Each one uses only Ripplet’s public API, and its source is open.</p>
+  <div class="apps">
+    <a class="w" href="https://github.com/irah02/quire"><img src="quire.webp" width="1400" height="949" alt="Quire showing a PDF with thumbnails and a search for the word ripple" loading="lazy"><h3>Quire</h3><p>A PDF reader and workbench: search, comments, forms, signatures, redaction, page organizing and OCR, with more than 200 commands.</p></a>
+    <a href="https://github.com/irah02/prism"><img src="prism.webp" width="1400" height="756" alt="Prism editing a picture, with tool, color and layer panels" loading="lazy"><h3>Prism</h3><p>A layered image editor with blend modes, adjustment layers, live filters and docked panels.</p></a>
+    <a href="https://github.com/irah02/solar-explorer"><img src="earth.webp" style="object-position:center" width="1400" height="1051" alt="Earth, Mars and Jupiter where they really are on 27 December 2026" loading="lazy"><h3>Solar System</h3><p>An interactive 3D orrery with the planets where they really are today, ray-traced on every CPU core.</p></a>
+  </div>
+</section>
+
+<section class="band soft">
+  <div class="split">
+    <div>
+      <h2>Test the real app, without a screen</h2>
+      <p class="lead">Tests open real GPUI windows with no display. Click, type and press keys, then check what the app did, and how much work it took.</p>
+      <ul class="facts">
+        <li><b>Work you can pin down.</b> Counts of writes, effects and renders are the same on every machine, so a test can catch an effect that starts to run too often.</li>
+        <li><b>Ask why.</b> <code>trace.why("cart.rs:31")</code> follows a redraw back through memos and effects to the line that set the value, and the click that ran it.</li>
+        <li><b>Quick.</b> Quire opens its whole interface and a PDF headlessly in under a tenth of a second.</li>
+      </ul>
+      <p style="margin-top:20px"><a href="testing.html">Read about testing</a></p>
+    </div>
+<pre><span class="c">#[gpui::test]</span>
+<span class="k">fn</span> <span class="f">adding_an_item_updates_the_total</span>(cx: &amp;<span class="k">mut</span> TestAppContext) {
+    <span class="k">let</span> trace = <span class="f">trace</span>();
+    <span class="k">let</span> cx = <span class="f">mount</span>(cx, cart);
+    <span class="k">let</span> before = trace.<span class="f">work</span>();
+
+    <span class="f">click</span>(cx, <span class="s">"add-one"</span>);
+
+    <span class="k">let</span> work = trace.<span class="f">work</span>() - before;
+    <span class="f">assert_eq!</span>(work.writes, 1);
+    <span class="f">assert_eq!</span>(work.<span class="f">needed_renders</span>(), 2);
+}</pre>
+  </div>
+</section>
+
+<section class="band">
+  <h2>What an app needs is already here</h2>
+  <div class="grid" id="parts"></div>
+</section>
+
+<section class="band soft">
+  <h2>The reactive core stays out of the way</h2>
+  <div class="nums">
+    <div><strong>94 µs</strong>to create and dispose 1,000 signals</div>
+    <div><strong>4.8 µs</strong>for 100 batched writes and the effect that reads them</div>
+    <div><strong>0.42 ms</strong>for one write that re-runs 1,000 effects</div>
+  </div>
+  <p class="small">Release build on an Intel Core i5-11400H laptop, December 2026. Run <code>cargo bench -p ripplet-reactive</code> for yours. Drawing usually costs more than this; the guide explains <a href="performance.html">what re-renders and why</a>.</p>
+</section>
+</main>
+
+<section class="band end">
+  <h2>Have a window open today</h2>
+  <p class="lead">The template comes with a menu, a saved counter and a headless test. You need Rust 1.100 or newer; Linux also needs a few <a href="quick-start.html#requirements">system libraries</a>.</p>
+<pre>cargo install cargo-generate
+cargo generate --git https://github.com/irah02/ripplet templates/app</pre>
+  <div class="cta"><a class="btn solid" href="quick-start.html">Read the quick start</a><a class="btn ghost" href="coming-from-js.html">Coming from React or Solid</a></div>
+  <p class="lead" style="font-size:16px;margin-top:28px">Ripplet 2 is stable and follows SemVer, on Linux, macOS and Windows. GPUI itself is still before 1.0, so its upgrades arrive in Ripplet’s minor releases. <a href="stability.html">What that means for you</a></p>
+  <footer><span>MIT or Apache-2.0</span><a href="introduction.html">Guide</a><a href="https://docs.rs/ripplet">API</a><a href="https://crates.io/crates/ripplet">crates.io</a><a href="https://github.com/irah02/ripplet/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/irah02/ripplet-examples">Examples</a></footer>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion:reduce)');
+
+/* A small reactive graph with Ripplet's rules: a write marks its readers, memos
+   run at most once, and an unchanged memo stops the ripple. */
+const N = {
+  price:    {kind:'signal', type:'i32', v:20, x:0, y:125},
+  quantity: {kind:'signal', type:'i32', v:2, x:0, y:20},
+  note:     {kind:'signal', type:'String', v:'gift', x:0, y:264},
+  total:    {kind:'memo', type:'i32', from:['price','quantity'], f:(p,q)=>p*q, x:225, y:98},
+  shipping: {kind:'memo', type:'&str', from:['total'], f:t=>t>=100?'free':'paid', x:225, y:196},
+  Items:    {kind:'component', from:['quantity'], x:450, y:0},
+  Total:    {kind:'component', from:['total'], x:450, y:88},
+  Delivery: {kind:'component', from:['shipping'], x:450, y:176},
+  Note:     {kind:'component', from:['note'], x:450, y:264},
+};
+const W = 180, H = 62, names = Object.keys(N), edges = [];
+for (const k of names) for (const f of N[k].from || []) edges.push([f, k]);
+const val = k => N[k].from ? N[k].f(...N[k].from.map(f => N[f].v)) : N[k].v;
+for (const k of names) if (N[k].kind === 'memo') N[k].v = val(k);
+const words = ['gift', 'card', 'fragile', 'gift'];
+$('graph').innerHTML = edges.map(([a, b]) => {
+  const p = N[a], q = N[b], same = p.x === q.x;
+  const d = same ? `M${p.x + W/2} ${p.y + H}V${q.y}` : `M${p.x + W} ${p.y + H/2}C${p.x + W + 40} ${p.y + H/2} ${q.x - 40} ${q.y + H/2} ${q.x} ${q.y + H/2}`;
+  return `<path class="edge" id="e-${a}-${b}" d="${d}"/>`;
+}).join('') + names.map(k => {
+  const n = N[k];
+  return `<g id="n-${k}"><rect x="${n.x + 1}" y="${n.y + 1}" width="${W - 2}" height="${H - 2}" rx="13"/><text x="${n.x + 15}" y="${n.y + 27}">${k}</text><text class="kind" x="${n.x + 15}" y="${n.y + 47}">${n.kind}</text>${n.kind === 'component' ? '' : `<text class="val" id="v-${k}" x="${n.x + W - 14}" y="${n.y + 38}">${n.v}</text>`}</g>`;
+}).join('');
+
+let run = 0;
+function drop(source, what) {
+  const mine = ++run, hit = [], same = [], order = [];
+  const s = N[source];
+  s.v = source === 'note' ? words[(words.indexOf(s.v) + 1) % 3] : source === 'price' ? (s.v >= 60 ? 20 : s.v + 5) : (s.v >= 9 ? 1 : s.v + 1);
+  let level = [source]; hit.push(source); order.push([source, 0]);
+  for (const k of names) {
+    const n = N[k], reach = (n.from || []).filter(f => hit.includes(f));
+    if (!reach.length) continue;
+    const depth = 1 + Math.max(...reach.map(f => order.find(o => o[0] === f)[1]));
+    if (n.kind === 'memo') { const v = val(k); if (v === n.v) { same.push(k); order.push([k, depth]); continue; } n.v = v; }
+    hit.push(k); order.push([k, depth]);
+  }
+  const memos = order.filter(o => N[o[0]].kind === 'memo'), comps = hit.filter(k => N[k].kind === 'component');
+  const count = (n, w) => n ? `${n} ${w}${n > 1 ? 's' : ''}` : '';
+  $('trace').innerHTML = `<b>── click(${what}): ${[count(1, 'write'), count(memos.length, 'memo'), count(comps.length, 'render')].filter(Boolean).join(', ')}</b>\n` +
+    `   write   ${s.type.replace('&', '&amp;')} <i>${source}</i>\n` +
+    memos.map(([k]) => `   memo    ${N[k].type.replace('&', '&amp;')} <i>${k}</i>${same.includes(k) ? ' (unchanged)' : ''}\n`).join('') +
+    comps.map(k => `   render  <i>${k}</i>\n`).join('');
+  document.querySelectorAll('#graph .hit,#graph .same,#graph .on').forEach(e => e.classList.remove('hit', 'same', 'on'));
+  for (const [k, depth] of order) {
+    const show = () => {
+      if (mine !== run) return;
+      $('n-' + k).classList.add(same.includes(k) ? 'same' : 'hit');
+      if ($('v-' + k)) $('v-' + k).textContent = N[k].v;
+      for (const [a, b] of edges) if (b === k && hit.includes(a)) $(`e-${a}-${b}`).classList.add('on');
+      if (!same.includes(k)) ring(k, depth);
+    };
+    calm.matches ? show() : setTimeout(show, depth * 230);
+  }
+}
+$('drop-quantity').onclick = () => drop('quantity', 'add-one');
+$('drop-price').onclick = () => drop('price', 'raise-price');
+$('drop-note').onclick = () => drop('note', 'edit-note');
+
+/* Rings on the water */
+const water = $('water'), ctx = water.getContext('2d'), rings = [];
+let frame = 0;
+function size() { const r = water.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2); water.width = r.width * d; water.height = r.height * d; ctx.setTransform(d, 0, 0, d, 0, 0); if (!frame) paint(performance.now()); }
+function ring(k, depth) {
+  const a = $('n-' + k).getBoundingClientRect(), b = water.getBoundingClientRect();
+  rings.push({x: a.left + a.width/2 - b.left, y: a.top + a.height/2 - b.top, t: performance.now(), big: depth ? .45 : 1});
+  if (!frame) frame = requestAnimationFrame(paint);
+}
+function paint(now) {
+  frame = 0;
+  const w = water.clientWidth, h = water.clientHeight;
+  ctx.clearRect(0, 0, w, h);
+  ctx.lineWidth = 1.5;
+  const g = $('n-quantity').getBoundingClientRect(), b = water.getBoundingClientRect();
+  for (let i = 1; i < 9; i++) { ctx.strokeStyle = `rgba(255,255,255,${.15 - i * .015})`; ctx.beginPath(); ctx.arc(g.left + g.width/2 - b.left, g.top + g.height/2 - b.top, i * i * 9 + 60, 0, 7); ctx.stroke(); }
+  if (calm.matches) { rings.length = 0; return; }
+  for (let i = rings.length; i--;) {
+    const r = rings[i], p = (now - r.t) / 1900;
+    if (p >= 1) { rings.splice(i, 1); continue; }
+    for (let j = 0; j < 3; j++) {
+      const q = p - j * .09; if (q <= 0) continue;
+      ctx.strokeStyle = `rgba(255,255,255,${(1 - p) * (.6 - j * .15)})`; ctx.lineWidth = 2.5 - j * .5;
+      ctx.beginPath(); ctx.arc(r.x, r.y, 30 + (1 - (1 - q) ** 2) * 420 * r.big, 0, 7); ctx.stroke();
+    }
+  }
+  if (rings.length) frame = requestAnimationFrame(paint);
+}
+const ro = new ResizeObserver(size); ro.observe(water);
+drop('quantity', 'add-one');
+
+/* Tabs */
+function tabs(bar, panel, items) {
+  const pick = i => { [...bar.children].forEach((b, j) => { b.setAttribute('aria-selected', i === j); b.tabIndex = i === j ? 0 : -1; }); panel.innerHTML = items[i][1]; };
+  items.forEach(([name], i) => { const b = document.createElement('button'); b.id = bar.id + '-' + i; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', panel.id); b.textContent = name; b.onclick = () => pick(i); bar.append(b); });
+  bar.onkeydown = e => { const d = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (!d) return; const i = ([...bar.children].indexOf(document.activeElement) + d + items.length) % items.length; pick(i); bar.children[i].focus(); };
+  pick(0);
+}
+const paintCode = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/(\/\/.*)|("[^"]*")|\b(fn|struct|impl|for|let|move|mut|use)\b|\b(\w+)(?=\()/g, (m, c, s, k) => `<span class="${c ? 'c' : s ? 's' : k ? 'k' : 'f'}">${m}</span>`);
+tabs($('code-tabs'), $('code'), [
+['With Ripplet', paintCode(`fn counter() -> Component {
+    component(|| {
+        let count = signal(0);
+        move |_, _| {
+            div()
+                .child(format!("{}", count.get()))
+                .child(
+                    div().id("inc").child("+1").on_click(
+                        move |_, _, _| count.update(|n| *n += 1),
+                    ),
+                )
+        }
+    })
+}
+
+// use it anywhere: .child(counter())`)],
+['In plain GPUI', paintCode(`struct Counter { count: i32 }
+
+impl Render for Counter {
+    fn render(&mut self, _: &mut Window,
+              cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .child(format!("{}", self.count))
+            .child(
+                div().id("inc").child("+1").on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.count += 1;
+                        cx.notify();
+                    }),
+                ),
+            )
+    }
+}`)]]);
+const key = /Mac|iP/.test(navigator.platform) ? ['⌘', '⇧', 'N', '⇧⌘N', '⌘Z'] : ['Ctrl', 'Shift', 'N', 'Ctrl+Shift+N', 'Ctrl+Z'];
+tabs($('place-tabs'), $('place'), [
+['Menu', `<div class="ui"><div class="now">Add layer <span>${key[3]}</span></div><div>Duplicate layer <span></span></div><div>Delete layer <span></span></div></div><p>The menu item takes its label, shortcut and greyed-out state from the command.</p>`],
+['Shortcut', `<div style="text-align:center"><kbd>${key[0]}</kbd><kbd>${key[1]}</kbd><kbd>${key[2]}</kbd></div><p><code>mod</code> means Ctrl on Linux and Windows, and Command on a Mac.</p>`],
+['Palette', `<div class="ui"><div><span>add la</span></div><div class="now">Add layer <span>Layer · ${key[3]}</span></div></div><p>Every command can be found by name in the built-in command palette.</p>`],
+['Undo', `<div class="ui"><div class="now">Undo Add layer <span>${key[4]}</span></div><div>Redo <span></span></div></div><p>Each run becomes one named step in the history.</p>`],
+['AI agents', `<div><pre>claude mcp add studio -- studio --mcp
+
+<span class="c">layer_add</span>  <span class="s">[Layer] Add layer</span></pre></div><p>Start the app with <code>--mcp</code> and each command is a tool an agent can use. Your app opts in.</p>`]]);
+
+$('parts').innerHTML = [
+['async', 'Async data', 'Fetch, cancel and refresh, with the old data on screen until the new arrives.'],
+['lists', 'Long lists', 'Keyed rows keep their state when they move. Virtual lists draw only what shows.'],
+['forms', 'Forms', 'Inputs, selects and switches, with rules that say what is wrong.'],
+['commands', 'Undo and redo', 'Track the signals that make up a document. Drags merge into one step.'],
+['routing', 'Routing', 'Pages with parameters, shared layouts, and back and forward.'],
+['persistence', 'Saved state', 'Swap signal for persisted, and the value is there after a restart.'],
+['panels-and-layout', 'Panels, tabs and trees', 'Resizable splits, document tabs, tree views and a set of icons.'],
+['accessibility', 'Keyboard and screen readers', 'Tab order, focus rings, dialogs that hold focus, and roles for assistive tools.'],
+['devtools', 'Devtools', 'See which components render, how often, and what each frame costs.'],
+].map(([h, t, p]) => `<a href="${h}.html"><h3>${t}</h3><p>${p}</p></a>`).join('');
+}
+</script>
+</body>
+</html>

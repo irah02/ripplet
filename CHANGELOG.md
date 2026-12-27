@@ -7,6 +7,30 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+### Added
+- `testing::trace()`: records what each step of a headless test makes the app do (signal writes, memo and effect runs, renders, mounts, commands), to print or to hold to counts that don't vary between machines. `RIPPLET_TRACE=1 cargo test … -- --nocapture` prints it for a test as it is.
+- `Trace::why("cart.rs:31")`: why something last ran, from a redraw back through memos and effects to the line that set the signal, the command, and the test's step. The trace now also shows where each write came from.
+- `reactive::set_tracer`: reports signal writes and memo and effect runs, for dev tools.
+
+### Changed
+- `window_size` gives the size of the window the component is in, not of whichever window drew last. Outside a component it is the active window's.
+
+### Fixed
+- Persisted state: quitting before the state file was read no longer replaces it with an empty one, a file that isn't valid text is moved aside instead of overwritten, and a failed save is tried again.
+- A panic caught by an error boundary no longer stops later updates: `batch`, the update queue and `UndoHistory` recover from it.
+- `number_field` and the inspector's number controls no longer round a value just by showing it.
+- `text_area`: the wheel can scroll away from the cursor.
+- `listen` no longer polls a finished stream, which panicked for some streams, and a stream that is always ready no longer freezes the window.
+- `Form::reset` also resets `touched`, so errors of edited fields are hidden again.
+- `image`: changing only the object fit takes effect.
+- Tree view: Right on an open folder without children stays there.
+- `drag_area`: pressing a second button during a drag no longer loses the end of the first.
+- `Curves` and `GradientEditor` no longer panic when the dragged point or stop is removed elsewhere.
+- Hex colours with characters that aren't hex digits are rejected.
+- Router: the not-found page gets the path that wasn't found.
+- Changing the app menus, or a shortcut's `enabled` condition reading other shortcuts, no longer panics.
+- The app template and the book ask for Ripplet 2.
+
 ## [2.0.0] - 2026-12-17
 
 ### Changed (breaking)

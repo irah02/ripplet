@@ -327,7 +327,7 @@ impl Router {
                         fallback.clone(),
                     ),
                     (None, None) => (
-                        Params::default(),
+                        Params { path: split_query(&location).0.to_owned(), ..Default::default() },
                         Rc::new(|p: &Params| {
                             div().child(format!("No route for {}", p.path())).into_any_element()
                         }) as View,

@@ -16,9 +16,11 @@
 use gpui::{Modifiers, TestAppContext, VisualTestContext};
 
 use crate::component::{Component, Mounted};
+pub use crate::trace::{Trace, TraceStep, WorkCounts};
 
 /// Installs Ripplet, opens a window with `root()` and renders it.
 pub fn mount(cx: &mut TestAppContext, root: impl FnOnce() -> Component + 'static) -> &mut VisualTestContext {
+    let _step = crate::trace::open_step("mount");
     cx.update(crate::init);
     let (_view, vcx) = cx.add_window_view(move |window, cx| Mounted::from_component(root(), window, cx));
     vcx.run_until_parked();
@@ -30,6 +32,7 @@ pub fn mount_app(
     cx: &mut TestAppContext,
     root: impl FnOnce() -> Component + 'static,
 ) -> &mut VisualTestContext {
+    let _step = crate::trace::open_step("mount_app");
     cx.update(crate::init);
     let (_view, vcx) = cx.add_window_view(move |window, cx| crate::app::Shell::new(root(), None, window, cx));
     vcx.run_until_parked();
@@ -38,6 +41,7 @@ pub fn mount_app(
 
 /// Clicks the centre of the element with this debug selector. Panics if absent.
 pub fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let _step = crate::trace::step(|| format!("click({selector})"));
     let bounds = cx.debug_bounds(selector).unwrap_or_else(|| panic!("no element `{selector}`"));
     cx.simulate_click(bounds.center(), Modifiers::none());
     cx.run_until_parked();
@@ -53,6 +57,7 @@ pub fn drag(
     to: (f32, f32),
     steps: usize,
 ) {
+    let _step = crate::trace::step(|| format!("drag({selector})"));
     use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, point};
     let bounds = cx.debug_bounds(selector).unwrap_or_else(|| panic!("no element `{selector}`"));
     let at = |(fx, fy): (f32, f32)| {
@@ -93,6 +98,7 @@ pub fn exists(cx: &mut VisualTestContext, selector: &'static str) -> bool {
 
 /// Types text into the focused input.
 pub fn type_text(cx: &mut VisualTestContext, text: &str) {
+    let _step = crate::trace::step(|| format!("type_text({text:?})"));
     cx.simulate_input(text);
     cx.run_until_parked();
 }
@@ -102,6 +108,7 @@ pub fn type_text(cx: &mut VisualTestContext, text: &str) {
 /// Each key is released before the next is pressed, as on a real keyboard,
 /// so Enter and Space activate a focused button (GPUI clicks on release).
 pub fn press(cx: &mut VisualTestContext, keys: &str) {
+    let _step = crate::trace::step(|| format!("press({keys})"));
     let os = cx.read(|cx| cx.platform_info().os);
     for key in keys.split_whitespace() {
         cx.simulate_keystrokes(key);
@@ -114,7 +121,38 @@ pub fn press(cx: &mut VisualTestContext, keys: &str) {
 
 /// Runs pending effects, tasks and renders.
 pub fn settle(cx: &mut VisualTestContext) {
+    let _step = crate::trace::step(|| "settle".to_string());
     cx.run_until_parked();
+}
+
+/// Records what this thread does from now until the returned [`Trace`] is
+/// dropped: signal writes, memo and effect runs, renders, mounts and commands,
+/// grouped by the helper call that caused them. Print it to see them, or hold
+/// a step to its [`WorkCounts`], which don't vary between machines:
+///
+/// ```no_run
+/// # fn counter() -> ripplet::Component { todo!() }
+/// # fn test(cx: &mut gpui::TestAppContext) {
+/// use ripplet::testing::{click, mount, trace};
+///
+/// let trace = trace();
+/// let cx = mount(cx, counter);
+/// let before = trace.work();
+/// click(cx, "inc");
+/// let work = trace.work() - before;
+/// assert_eq!((work.writes, work.needed_renders()), (1, 1));
+/// println!("{trace}");
+/// # }
+/// ```
+///
+/// To see a test's trace without changing it, set `RIPPLET_TRACE`:
+/// `RIPPLET_TRACE=1 cargo test increments -- --nocapture` prints each step as
+/// it ends. Times include the test platform's, not a real GPU's: compare them
+/// with each other only.
+///
+/// Panics if this thread is already being traced.
+pub fn trace() -> Trace {
+    Trace::start()
 }
 
 /// How many GPU images Ripplet has freed so far on this thread (from

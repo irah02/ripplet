@@ -169,6 +169,11 @@ pub fn drag_area(
             if CLAIMED.with(|c| c.replace(true)) {
                 return;
             }
+            // Another button pressed during this area's drag doesn't replace it:
+            // the first button's release would then never be reported.
+            if DRAG.with(|d| d.borrow().as_ref().is_some_and(|d| d.key == key && d.button != e.button)) {
+                return;
+            }
             let b = bounds.get();
             let local = e.position - b.origin;
             DRAG.with(|d| {

@@ -2,7 +2,7 @@
 
 ## Requirements
 
-* Rust 1.88 or newer (edition 2024).
+* Rust 1.100 or newer (edition 2024).
 * Linux needs the usual GPUI system libraries, for example on Debian/Ubuntu:
 
   ```sh

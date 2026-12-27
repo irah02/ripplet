@@ -108,7 +108,7 @@ pub(crate) fn start(cx: &mut gpui::App, options: Options) {
             let result = Args::from_value(params.clone()).and_then(|args| command::run_automated(id, args));
             match result {
                 Ok(Value::Null) => {}
-                Ok(value) => println!("{value}"),
+                Ok(value) => write_line(&value),
                 Err(e) => eprintln!("{id}: {e}"),
             }
         }

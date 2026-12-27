@@ -8,4 +8,6 @@ src = "src"
 git-repository-url = "https://github.com/irah02/ripplet"
 edit-url-template = "https://github.com/irah02/ripplet/edit/main/docs/book/{path}"
 default-theme = "light"
-preferred-dark-theme = "ayu"
+preferred-dark-theme = "navy"
+additional-css = ["theme/ripplet.css"]
+additional-js = ["theme/ripplet.js"]

@@ -143,7 +143,7 @@ pub enum Variant {
     Primary,
     /// A quiet action: no fill until hovered.
     Ghost,
-    /// A destructive action: filled with the danger colour.
+    /// A destructive action: outlined in the danger colour.
     Danger,
 }
 

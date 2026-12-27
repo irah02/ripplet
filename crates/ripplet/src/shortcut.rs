@@ -163,7 +163,7 @@ pub fn shortcut_when(
 pub(crate) fn install(cx: &mut App) {
     cx.intercept_keystrokes(|event, window, cx| {
         let typing = event.context_stack.iter().any(|c| c.contains(crate::input::KEY_CONTEXT));
-        let handler = REGISTRY.with(|r| {
+        let candidates: Vec<_> = REGISTRY.with(|r| {
             r.borrow()
                 .iter()
                 .rev()
@@ -176,10 +176,14 @@ pub(crate) fn install(cx: &mut App) {
                         }
                 })
                 .filter(|e| e.chord.matches(&event.keystroke))
-                .find(|e| ripplet_reactive::untrack(|| e.enabled.as_ref().is_none_or(|f| f())))
-                .map(|e| e.handler.clone())
+                .map(|e| (e.enabled.clone(), e.handler.clone()))
+                .collect()
         });
-        if let Some(handler) = handler {
+        // Outside the registry's borrow: `enabled` is app code.
+        let active = candidates
+            .into_iter()
+            .find(|(enabled, _)| ripplet_reactive::untrack(|| enabled.as_ref().is_none_or(|f| f())));
+        if let Some((_, handler)) = active {
             handler(window, cx);
             cx.stop_propagation();
         }

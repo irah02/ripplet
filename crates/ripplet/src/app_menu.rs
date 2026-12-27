@@ -100,7 +100,7 @@ fn app_signal() -> Signal<u64> {
 /// whenever items should change (labels, `disabled`): the native menu bar
 /// doesn't track signals by itself.
 pub fn set_app_menus(cx: &mut gpui::App, menus: Vec<AppMenu>) {
-    let native = with_registry(|r| {
+    let (native, revision) = with_registry(|r| {
         r.actions.clear();
         let native: Vec<gpui::Menu> = menus
             .iter()
@@ -122,9 +122,10 @@ pub fn set_app_menus(cx: &mut gpui::App, menus: Vec<AppMenu>) {
             })
             .collect();
         r.menus = menus;
-        r.revision.update(|n| *n += 1);
-        native
+        (native, r.revision)
     });
+    // Outside the registry's borrow: this may run effects that read the menus.
+    revision.update(|n| *n += 1);
     cx.set_menus(native);
 }
 

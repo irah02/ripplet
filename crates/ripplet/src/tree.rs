@@ -288,7 +288,7 @@ impl<K: Clone + Eq + Hash + 'static> IntoElement for TreeView<K> {
                                 let r = &all[i];
                                 if r.has_children && !r.open {
                                     toggle(expanded, &r.key, true);
-                                } else if r.open && i + 1 < all.len() {
+                                } else if all.get(i + 1).is_some_and(|next| next.parent == Some(i)) {
                                     pick(i + 1);
                                 }
                             }

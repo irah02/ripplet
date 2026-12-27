@@ -262,7 +262,14 @@ impl IntoElement for NumberField {
                 let (range, recorder, id) = (range.clone(), recorder.clone(), id.to_string());
                 effect(move || {
                     let typed = text.get();
-                    if let Ok(v) = typed.trim().parse::<f32>() {
+                    // Text that only shows the value isn't an edit; committing it
+                    // would round the value to the decimals shown.
+                    if typed == format(value.get_untracked()) {
+                        return;
+                    }
+                    if let Ok(v) = typed.trim().parse::<f32>()
+                        && v.is_finite()
+                    {
                         let v = v.clamp(*range.start(), *range.end());
                         if untrack(|| value.get()) != v {
                             untrack(|| recorder.edit(&id, || value.set(v)));
@@ -379,6 +386,9 @@ pub fn to_hex(c: Hsla) -> String {
 /// Parses `#rgb`, `#rrggbb` or `#rrggbbaa` (the `#` is optional).
 pub fn parse_hex(text: &str) -> Option<Hsla> {
     let hex = text.trim().trim_start_matches('#');
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let digits = |s: &str| u8::from_str_radix(s, 16).ok().map(|v| v as f32 / 255.);
     let (r, g, b, a) = match hex.len() {
         3 => {
@@ -757,6 +767,9 @@ impl IntoElement for Curves {
                             let Some(i) = dragging.get_untracked() else { return };
                             recorder.edit(&key, || {
                                 points.update(|p| {
+                                    if i >= p.len() {
+                                        return; // removed elsewhere during the drag
+                                    }
                                     let last = p.len() - 1;
                                     let (lo, hi) = match i {
                                         0 => (0., 0.),
@@ -980,7 +993,13 @@ impl IntoElement for GradientEditor {
                 }
                 DragPhase::Move => {
                     if let Some(i) = selected.get_untracked() {
-                        recorder.edit(&key, || stops.update(|s| s[i].position = x));
+                        recorder.edit(&key, || {
+                            stops.update(|s| {
+                                if let Some(stop) = s.get_mut(i) {
+                                    stop.position = x;
+                                }
+                            })
+                        });
                     }
                 }
                 DragPhase::End => recorder.end(),

@@ -1,0 +1,51 @@
+/* The guide in the colours of the landing page (docs/site). */
+:root {
+    --content-max-width: 780px;
+}
+html {
+    font-family: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.light {
+    --bg: #ffffff;
+    --fg: #0a1636;
+    --sidebar-bg: #edf3ff;
+    --sidebar-fg: #2b3a66;
+    --sidebar-active: #1746d1;
+    --links: #1746d1;
+    --inline-code-color: #0c2a8f;
+    --theme-hover: #dde8ff;
+    --quote-bg: #edf3ff;
+    --quote-border: #d3def6;
+    --table-border-color: #d3def6;
+    --table-header-bg: #edf3ff;
+    --table-alternate-bg: #f7faff;
+}
+.navy {
+    --bg: #071130;
+    --fg: #dbe4ff;
+    --sidebar-bg: #0c1a44;
+    --sidebar-fg: #b7c5ee;
+    --sidebar-active: #ff9a73;
+    --links: #8db0ff;
+    --inline-code-color: #ffb59a;
+    --theme-hover: #16296a;
+    --quote-bg: #0c1a44;
+    --quote-border: #223a7d;
+    --table-border-color: #223a7d;
+    --table-header-bg: #0f2154;
+    --table-alternate-bg: #0a1739;
+}
+.content h1,
+.content h2,
+.content h3 {
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+}
+.content pre > code {
+    border-radius: 12px;
+    padding: 1.2rem;
+}
+.menu-title a {
+    color: inherit;
+    text-decoration: none;
+}

@@ -577,3 +577,83 @@ fn work_disposal_frees_every_node() {
     drop(root);
     assert_eq!(live_nodes(), before);
 }
+
+/// Runs `f`, swallowing its panic, as an error boundary does.
+fn caught(f: impl FnOnce()) {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    assert!(result.is_err(), "expected a panic");
+}
+
+#[test]
+fn a_panic_inside_a_batch_does_not_stop_later_updates() {
+    let runs = Rc::new(Cell::new(0));
+    let (_root, s) = Root::new(|| {
+        let s = signal(0);
+        let runs = runs.clone();
+        effect(move || {
+            s.get();
+            runs.set(runs.get() + 1);
+        });
+        s
+    });
+    caught(|| batch(|| panic!("in batch")));
+    s.set(1);
+    assert_eq!(runs.get(), 2, "the write after the panic runs the effect");
+}
+
+#[test]
+fn a_panicking_effect_does_not_lose_the_effects_queued_after_it() {
+    let seen = Rc::new(Cell::new(0));
+    let (_root, (s, other)) = Root::new(|| {
+        let (s, other) = (signal(0), signal(0));
+        effect(move || {
+            if s.get() == 1 {
+                panic!("in effect");
+            }
+        });
+        let seen = seen.clone();
+        effect(move || seen.set(s.get()));
+        (s, other)
+    });
+    caught(|| s.set(1));
+    other.set(1); // any later update picks the queue up again
+    assert_eq!(seen.get(), 1, "the second effect still saw the write");
+    s.set(2);
+    assert_eq!(seen.get(), 2);
+}
+
+#[test]
+fn the_tracer_sees_every_run_end_even_by_panic_or_disposal() {
+    use crate::{TraceEvent, set_tracer};
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let (_root, n) = Root::new(|| signal(0));
+    let sink = log.clone();
+    set_tracer(Some(Rc::new(move |event| {
+        sink.borrow_mut().push(match event {
+            TraceEvent::Written { .. } => "write",
+            TraceEvent::Started(_) => "start",
+            TraceEvent::Finished { .. } => "end",
+        });
+    })));
+    let slot: Rc<RefCell<Option<Root>>> = Rc::default();
+    let inner = slot.clone();
+    let (root, ()) = Root::new(move || {
+        effect(move || {
+            if n.get() == 1 {
+                drop(inner.borrow_mut().take());
+            }
+        });
+    });
+    *slot.borrow_mut() = Some(root);
+    n.set(1); // the effect disposes itself
+    assert_eq!(std::mem::take(&mut *log.borrow_mut()), ["start", "end", "write", "start", "end"]);
+
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        Root::new(|| effect(|| panic!("on purpose")));
+    }));
+    assert_eq!(std::mem::take(&mut *log.borrow_mut()), ["start", "end"]);
+
+    set_tracer(None);
+    n.set(2);
+    assert!(log.borrow().is_empty(), "off");
+}
