@@ -55,6 +55,7 @@ mod feed;
 mod field_store;
 pub mod focus;
 pub mod form;
+pub mod grid;
 pub mod history;
 pub mod icons;
 mod image;
@@ -98,6 +99,7 @@ pub use dock::{Dock, DockLayout, DockZone, dock};
 pub use feed::{Feed, feed};
 pub use field_store::{FieldStore, FieldStoreOps, field_store};
 pub use form::{Field, Form, form, rules};
+pub use grid::{Column, DataGrid};
 pub use history::UndoHistory;
 pub use icons::{Icon, icon};
 pub use image::{Image, ImageData, image};
@@ -155,7 +157,7 @@ pub mod prelude {
     pub use crate::{
         AppMenu, Notification, app_menus, dismiss_notification, menu_bar, notify, set_app_menus,
     };
-    pub use crate::{Clip, Dock, DockLayout, DragDrop, Timeline, Viewport, dock, timeline, viewport};
+    pub use crate::{Clip, Column, DataGrid, Dock, DockLayout, DragDrop, Timeline, Viewport, dock, timeline, viewport};
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{
         Dispatch, Feed, FieldStore, FieldStoreOps, ForEach, ListHandle, SignalMap, Store, feed, field_store,
