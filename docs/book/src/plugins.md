@@ -6,7 +6,9 @@ shortcuts, makes signals and effects, and adds views to the app's *slots*.
 Everything it creates belongs to it, so switching it off removes all of it,
 and there is nothing to write for that.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::clipboard;
 fn word_count(text: Signal<String>) -> Plugin {
     Plugin::new("word-count", "Word count", move || {
         let words = derived(move || text.with(|t| t.split_whitespace().count()));
@@ -20,11 +22,18 @@ fn word_count(text: Signal<String>) -> Plugin {
 The app creates its `Plugins` in the root component and says where the slots
 are:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn word_count(_: Signal<String>) -> Plugin { todo!() }
+# fn spell_check(_: Signal<String>) -> Plugin { todo!() }
+# fn editor(_: Signal<String>) -> Div { div() }
+# component(|| {
+# let text = signal(String::new());
 let plugins = Plugins::new([word_count(text), spell_check(text)]);
 plugins.enable("word-count");
 
 move |_, _| div().child(editor(text)).child(div().flex().children(slot("status-bar")))
+# });
 ```
 
 * `plugins.list()` has what a settings page needs: each plugin's name, whether

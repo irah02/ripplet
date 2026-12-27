@@ -368,3 +368,8 @@ pub fn checkbox(id: impl Into<gpui::ElementId>, checked: Signal<bool>) -> gpui_c
         .checked(checked.get())
         .on_click(move |value, _, _| checked.set(*value))
 }
+
+/// The code in the book, compiled as doc tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/book/src/gpui-component.md")]
+mod book {}

@@ -4,7 +4,9 @@
 
 `ripplet::animation` has the building blocks for motion:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn f(window: &mut Window) {
 use ripplet::animation::{FrameClock, Spring, Tween, ease};
 
 let mut clock = FrameClock::new();
@@ -15,6 +17,7 @@ zoom.set_target(3.0);
 let dt = clock.tick();                  // seconds, clamped after stalls
 zoom.step(dt);
 if !zoom.is_settled() { window.request_animation_frame(); }
+# }
 ```
 
 * `Spring::with_params(value, stiffness, damping_ratio)` for bouncier motion.
@@ -29,7 +32,11 @@ painting a new image every frame leaks memory unless you free the old ones.
 `paint::FrameImages` does that bookkeeping and skips re-rendering unchanged
 images:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::gpui::{Bounds, Pixels};
+# fn render(w: u32, h: u32) -> Vec<u8> { vec![0; (w * h * 4) as usize] }
+# fn f(images: &mut ripplet::paint::FrameImages, window: &mut Window, bounds: Bounds<Pixels>, zoom: f32, width_px: u32, height_px: u32) {
 use ripplet::paint::{FrameImages, PixelBuffer, key};
 
 // keep `images` in your view state; in a canvas paint callback:
@@ -39,6 +46,7 @@ images.paint(window, k, || {
     Some((PixelBuffer::from_rgba(width_px, height_px, pixels)?, bounds))
 });
 images.finish(window);   // frees images not painted this frame
+# }
 ```
 
 The key should capture everything that affects the pixels. If it matches the
@@ -51,9 +59,15 @@ decodes in the background, shows a neutral placeholder while loading or if
 decoding fails, and fills its parent keeping the aspect ratio
 (`.fit(ObjectFit::Cover)` to crop). Size the parent:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::gpui::ObjectFit;
+# struct Contact { avatar: ImageData }
+# fn f(contact: Contact) {
 div().size(px(40.)).rounded_full().overflow_hidden()
     .child(image(contact.avatar.clone()).fit(ObjectFit::Cover))
+# ;
+# }
 ```
 
 GPUI keeps every painted `RenderImage` in GPU memory until it's dropped

@@ -3,12 +3,17 @@
 Ripplet components are GPUI views, so you can adopt Ripplet one screen at a
 time.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::gpui;
+# fn settings_page() -> Component { component(|| |_, _| div()) }
+# fn f(window: &mut Window, cx: &mut gpui::App) {
 // once, at startup:
 ripplet::init(cx);
 
 // anywhere you'd create a view:
 let view = cx.new(|cx| ripplet::Mounted::from_component(settings_page(), window, cx));
+# }
 ```
 
 `init` installs the scheduler, the text input key bindings and shortcut

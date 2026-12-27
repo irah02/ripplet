@@ -5,7 +5,14 @@
 Every control takes a `Signal` and keeps it in sync, so there are no change
 handlers to write.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# #[derive(Clone, Copy, PartialEq)]
+# enum Size { S, M, L }
+# #[derive(Clone, Copy, PartialEq)]
+# enum Plan { Free, Pro }
+# fn save(_: String) {}
+# let password = signal(String::new());
 let name = signal(String::new());
 let agree = signal(false);
 let dark = signal(true);
@@ -19,6 +26,7 @@ div()
     .child(switch("dark", dark))
     .child(segmented("size", size, [(Size::S, "S"), (Size::M, "M"), (Size::L, "L")]))
     .child(select("plan", plan, vec![(Plan::Free, "Free".into()), (Plan::Pro, "Pro".into())]))
+# ;
 ```
 
 All of them work from the keyboard and report their state to screen readers;
@@ -31,15 +39,22 @@ list can change while it's open.
 `text_area` wraps, grows with its content between a minimum and maximum
 number of rows, then scrolls:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# let notes = signal(String::new());
 text_area(notes).rows(3, 10).placeholder("Notes")
+# ;
 ```
 
 By default Enter starts a new line and Ctrl/⌘+Enter submits. For a chat
 composer, flip it: Enter sends, Shift+Enter starts a new line.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# let draft = signal(String::new());
+# fn send(_: String) {}
 text_area(draft).rows(1, 6).submit_on_enter().on_submit(move |text| send(text))
+# ;
 ```
 
 ## Read-only text you can copy: `selectable_text`
@@ -50,8 +65,12 @@ surrounding font and colour, and the user can select it with the mouse
 (double-click for a word) or Ctrl/⌘+A, then copy. It is focusable for
 copying but isn't a Tab stop.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# struct Message { body: String }
+# let message = Message { body: String::new() };
 div().max_w(px(420.)).child(selectable_text(message.body.clone()))
+# ;
 ```
 
 ### Editing keys
@@ -72,7 +91,9 @@ starts a fresh undo history.
 
 ## Validation
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn create(_: String, _: String) {}
 component(|| {
     let form = form();
     let email = form.field(signal(String::new()), [rules::required("Enter your email"), rules::email()]);
@@ -88,6 +109,7 @@ component(|| {
                 .on_click(move |_, _, _| form.submit(|| create(email.get(), password.get()))))
     }
 })
+# ;
 ```
 
 * Errors are derived values. They update as the user types, and `error()`

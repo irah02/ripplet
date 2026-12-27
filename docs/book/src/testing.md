@@ -18,7 +18,9 @@ gpui = { version = "0.3", features = ["test-support"] }
 State that lives in signals, memos and stores can be tested directly. Create
 it inside a `Root`, which owns it:
 
-```rust
+```rust,no_run
+# struct Todo { done: bool }
+# fn todo(_: &str, done: bool) -> Todo { Todo { done } }
 use ripplet::prelude::*;
 
 #[test]
@@ -42,7 +44,9 @@ This is the fastest kind of test, so keep logic out of views where you can.
 `mount_app` also adds the toast layer, as `App` does. The helpers then drive
 it like a user:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn todo_app() -> Component { component(|| |_, _| div()) }
 use ripplet::testing::{click, drag, exists, mount, press, settle, type_text};
 
 #[gpui::test]
@@ -104,13 +108,18 @@ RIPPLET_TRACE=1 cargo test adds_a_todo -- --nocapture
 The counts are the same on every machine, where a time is not, so a test can
 hold a step to them and catch an effect that starts to run too often:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::testing::{click, mount};
+# fn todo_app() -> Component { component(|| |_, _| div()) }
+# fn f(cx: &mut gpui::TestAppContext) {
 let trace = ripplet::testing::trace();
 let cx = mount(cx, todo_app);
 let before = trace.work();
 click(cx, "toggle-1");
 let work = trace.work() - before;
 assert_eq!((work.writes, work.effects, work.needed_renders()), (1, 0, 1));
+# }
 ```
 
 A *wasted* render is one where nothing the component reads had changed. GPUI
@@ -126,7 +135,9 @@ test platform's: compare them only with each other.
 `trace.why(…)` follows one thing back to its cause: what changed, the line
 that changed it, and what ran that line, up to the test's step.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# let trace = ripplet::testing::trace();
 println!("{}", trace.why("cart.rs:31"));
 ```
 
@@ -156,11 +167,16 @@ the same paths as the UI and survive layout changes.
 A view that closes should free what it created. Check it with reactive node
 counts:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::testing::settle;
+# fn open_and_close_the_dialog(_: &mut gpui::VisualTestContext) {}
+# fn f(cx: &mut gpui::VisualTestContext) {
 let before = ripplet::reactive::live_nodes();
 open_and_close_the_dialog(cx);
 settle(cx);
 assert_eq!(ripplet::reactive::live_nodes(), before);
+# }
 ```
 
 `signal.is_alive()` checks one value, and `testing::images_freed()` counts

@@ -11,8 +11,11 @@
 Step 3 is GPUI's model, not something Ripplet can change. Render closures are
 usually cheap, so this rarely matters, but for big subtrees and long lists:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn expensive_panel() -> Component { component(|| |_, _| div()) }
 expensive_panel().cached(StyleRefinement::default().w(px(360.)).h_full())
+# ;
 ```
 
 A cached component is skipped unless its own signals changed. GPUI lays it

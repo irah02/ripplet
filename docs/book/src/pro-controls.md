@@ -5,7 +5,7 @@ Creative and technical tools need more than buttons and text fields. Ripplet's
 built from. Each one is bound to a signal: it shows the signal's value and
 writes edits back, so the rest of the app just reads the signal.
 
-```rust
+```rust,no_run
 use ripplet::prelude::*;
 
 component(|| {
@@ -22,6 +22,7 @@ component(|| {
             .child(color_picker("color", color))
     }
 })
+# ;
 ```
 
 ## Numbers: `slider` and `number_field`
@@ -67,8 +68,13 @@ Every control here takes `.history(history, "label")`. Each gesture, such as a
 whole slider drag, a scrub, or a curve point move, becomes **one** undo step in
 that [`UndoHistory`](commands.md), however many values it passed through.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# struct Brush { size: Signal<f32> }
+# let brush = Brush { size: signal(1.) };
+# let history = UndoHistory::new();
 slider("size", brush.size, 1.0..=500.0).history(history, "Brush size")
+# ;
 ```
 
 ## Your own controls: `drag_area`
@@ -76,7 +82,9 @@ slider("size", brush.size, 1.0..=500.0).history(history, "Brush size")
 For controls Ripplet doesn't have, `drag_area(id, on_drag)` gives you pointer
 drags that keep tracking when the pointer leaves the element:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# let (grab, angle) = (signal(0.0f32), signal(0.0f32));
 drag_area("dial", move |e: &DragEvent, _, _| match e.phase {
     DragPhase::Start => grab.set(angle.get()),
     DragPhase::Move => angle.set(grab.get() + f32::from(e.local.x - e.start.x)),
@@ -84,6 +92,7 @@ drag_area("dial", move |e: &DragEvent, _, _| match e.phase {
     _ => {}
 })
 .size(px(64.))
+# ;
 ```
 
 A `DragEvent` carries the phase, button, window and local positions, where

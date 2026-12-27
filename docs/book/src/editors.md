@@ -7,15 +7,19 @@ create in setup, and a function you call in render.
 
 `Viewport` holds the zoom and position; `viewport` shows content through it:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# component(|| {
+# let picture = std::path::PathBuf::new();
 let view = Viewport::new(1600., 1000.); // the content's size
 
 move |_, _| viewport("canvas", view, |map| {
     let page = map.rect(0., 0., 1600., 1000.);
     div().absolute().left(page.left()).top(page.top()).w(page.size.width).h(page.size.height)
-        .child(image(picture))
+        .child(image(picture.clone()))
 })
 .rulers()
+# });
 ```
 
 * The content gets a `ViewportMap` and places itself with it. `map.point` and
@@ -31,12 +35,16 @@ move |_, _| viewport("canvas", view, |map| {
 
 ## A timeline
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# component(|| {
+# let history = UndoHistory::new();
 let time = Timeline::new();
 let clips = signal(vec![Clip::new(1, 0, 0.0, 4.0, "Intro"), Clip::new(2, 1, 1.5, 6.0, "Music")]);
 history.track(clips);
 
 move |_, _| timeline("edit", time, clips, ["Video", "Sound"]).frame_rate(24.).history(history)
+# });
 ```
 
 Clips move, also between tracks, and trim at their ends. They snap to each
@@ -46,7 +54,12 @@ set it from your decoder's clock.
 
 ## A data grid
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# #[derive(Clone, PartialEq)]
+# struct Person { name: String, score: u32 }
+# component(|| {
+# let people = signal(Vec::<Person>::new());
 let grid = DataGrid::new(people, [
     Column::new("Name", |p: &Person| p.name.clone())
         .width(220.)
@@ -58,6 +71,7 @@ let grid = DataGrid::new(people, [
 ]);
 
 move |_, _| div().h_full().child(grid.view("people"))
+# });
 ```
 
 * Only the rows in view are built. The source is a signal or memo of a `Vec`,

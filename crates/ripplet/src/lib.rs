@@ -41,6 +41,8 @@ pub mod animation;
 pub(crate) mod app;
 mod app_menu;
 pub mod automation;
+#[cfg(doctest)]
+mod book;
 mod boundary;
 mod bridge;
 pub mod clipboard;

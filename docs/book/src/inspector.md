@@ -4,8 +4,14 @@ Tools are full of settings panels: brush options, export settings, an
 object's properties. Writing a label and a control for every field gets old.
 Derive `Inspect` next to [`Store`](stores.md) and Ripplet builds the panel:
 
-```rust
-#[derive(Store, Inspect, Clone, PartialEq)]
+```rust,no_run
+# use ripplet::prelude::*;
+# #[derive(Clone, Copy, Default, PartialEq)]
+# enum Shape { #[default] Round, Square }
+# impl ripplet::inspector::Choices for Shape {
+#     fn choices() -> Vec<(Self, SharedString)> { vec![] }
+# }
+#[derive(Store, Inspect, Clone, Default, PartialEq)]
 struct Brush {
     #[inspect(min = 1, max = 500, step = 1, suffix = "px")]
     size: f32,
@@ -19,8 +25,9 @@ struct Brush {
     cache: Vec<u8>,
 }
 
-let brush = field_store(Brush { /* .. */ });
+let brush = field_store(Brush::default());
 inspector("brush", brush) // in a render
+# ;
 ```
 
 Each row is a label and an editor bound to that field's signal, so editing a
@@ -40,7 +47,9 @@ The field's type picks its editor, through the `inspector::Editable` trait:
 
 For an enum, list its values:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::inspector::Choices;
 #[derive(Clone, Copy, PartialEq)]
 enum Shape { Round, Square }
 

@@ -10,13 +10,17 @@ is a column of icon buttons.
 divider. `size` is a `Signal<f32>` holding the first pane's width in pixels,
 so the layout can be saved (see [persisted state](persistence.md)):
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn file_tree() -> Div { div() }
+# fn editor() -> Div { div() }
 let sidebar = persisted("sidebar_width", 260.0f32);
 
 split("main", sidebar, file_tree(), editor())
     .min(160.)
     .max(480.)
     .reset_to(260.) // double-click the divider to reset
+# ;
 ```
 
 * `.vertical()` stacks the panes, top and bottom.
@@ -30,7 +34,10 @@ split("main", sidebar, file_tree(), editor())
 `tab_bar(id, value, tabs)` switches a `Signal<T>` between tabs. Render the
 selected tab's content yourself, which keeps each tab an ordinary view:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn layers_panel() -> Div { div() }
+# fn history_panel() -> Div { div() }
 let panel = signal("layers");
 
 div()
@@ -39,6 +46,7 @@ div()
         "layers" => layers_panel().into_any_element(),
         _ => history_panel().into_any_element(),
     })
+# ;
 ```
 
 For open documents, `.document()` gives the taller editor-style tabs and
@@ -52,7 +60,12 @@ Tabs are keyboard navigable with the arrow keys.
 joins it; onto a group's edge, splits it. Dividers resize, and a double click
 on one evens the two sides out:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn files() -> Div { div() }
+# fn editor() -> Div { div() }
+# fn terminal() -> Div { div() }
+# component(|| {
 let layout = persisted("panels", DockLayout::columns(
     0.2,
     DockLayout::tabs(["files", "search"]),
@@ -66,6 +79,7 @@ move |_, _| dock("panels", panels, |panel| match panel {
     _ => terminal().into_any_element(),
 })
 .closable()
+# });
 ```
 
 * The layout is a plain value in a signal: save it, reset it, or track it in
@@ -83,12 +97,17 @@ move |_, _| dock("panels", panels, |panel| match panel {
 `selected` is a `Signal<Option<K>>` and `expanded` a `Signal<HashSet<K>>` of
 open keys:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use std::{collections::HashSet, path::PathBuf};
+# fn folder_items() -> Vec<TreeItem<PathBuf>> { vec![] }
+# fn open(_: PathBuf) {}
 let selected = signal(None::<PathBuf>);
 let expanded = signal(HashSet::new());
 
 tree_view("files", move || folder_items(), selected, expanded)
     .on_activate(|path| open(path)) // double-click or Enter
+# ;
 ```
 
 * Build items with `TreeItem::new(key, label).icon(Icon::Folder).children(..)`.
@@ -107,8 +126,11 @@ tree_view("files", move || folder_items(), selected, expanded)
 [Lucide](https://lucide.dev). Icons are sized like text and drawn in the
 surrounding text colour, so a button's hover colour recolours its icon too:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# let t = use_theme();
 div().flex().gap_2().text_color(t.muted).child(icon(Icon::Layers)).child("Layers")
+# ;
 ```
 
 `ui::icon_button(id, icon, label, selected)` is a square toolbar button; the
@@ -123,6 +145,9 @@ colourful thing on screen. It is also denser: `Theme::density` scales text
 and control heights, and `theme.scaled(14.)` gives a size scaled by it for
 your own views. The other themes keep a density of 1.0.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn app() -> Component { component(|| |_, _| div()) }
 App::new("Studio").theme(Theme::studio()).run(app)
+# ;
 ```

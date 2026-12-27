@@ -3,14 +3,17 @@
 Context passes values down the tree without threading them through every
 function, like React's `useContext`.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
 #[derive(Clone, Copy)]
 struct Session { user: Signal<Option<String>> }
 
-component(|| {
-    provide_context(Session { user: signal(None) });
-    move |_, _| div().child(profile_menu())
-})
+fn app() -> Component {
+    component(|| {
+        provide_context(Session { user: signal(None) });
+        move |_, _| div().child(profile_menu())
+    })
+}
 
 fn profile_menu() -> Component {
     component(|| {

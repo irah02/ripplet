@@ -5,7 +5,9 @@
 Any element with an id can be dragged, and can take drops. What is dragged is
 a value of your own type, and a target only takes its own type:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn move_to_done(_: u32) {}
 #[derive(Clone)]
 struct CardId(u32);
 
@@ -23,8 +25,11 @@ use [`drag_area`](animation-and-painting.md) instead.
 
 ## Files from other apps
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn open_all(_: Vec<std::path::PathBuf>) {}
 div().id("window").size_full().drop_files(|paths| open_all(paths))
+# ;
 ```
 
 ## The clipboard
@@ -32,7 +37,11 @@ div().id("window").size_full().drop_files(|paths| open_all(paths))
 `ripplet::clipboard` works from any UI code. Writing is immediate, and reading
 is async:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::clipboard;
+# fn insert(_: Vec<u8>) {}
+# let png_bytes = vec![];
 clipboard::write_text("Hello");
 clipboard::write_image(clipboard::ImageFormat::Png, png_bytes);
 

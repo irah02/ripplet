@@ -1,6 +1,12 @@
 # Routing
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn home() -> Div { div() }
+# fn nav_bar() -> Div { div() }
+# fn product(_: String) -> Div { div() }
+# fn docs(_: String) -> Div { div() }
+# fn not_found(_: &str) -> Div { div() }
 App::new("Shop").run(|| {
     Router::new()
         .route("/", |_| home())
@@ -10,6 +16,7 @@ App::new("Shop").run(|| {
         .layout(|page, _, _| ui::page().child(nav_bar()).child(page))
         .into_component()
 })
+# ;
 ```
 
 * Patterns support static segments, `:param` and a trailing `*rest`. Routes
