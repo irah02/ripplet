@@ -50,6 +50,7 @@ pub mod controls;
 pub mod devtools;
 pub mod dialogs;
 pub mod dnd;
+pub mod dock;
 mod feed;
 mod field_store;
 pub mod focus;
@@ -91,6 +92,7 @@ pub use command::{Args, Command, CommandInfo, Param, ParamKind};
 pub use component::{Component, Mounted, component, component_props, component_with};
 pub use controls::{checkbox, field, segmented, select, switch};
 pub use dnd::DragDrop;
+pub use dock::{Dock, DockLayout, DockZone, dock};
 pub use feed::{Feed, feed};
 pub use field_store::{FieldStore, FieldStoreOps, field_store};
 pub use form::{Field, Form, form, rules};
@@ -149,7 +151,7 @@ pub mod prelude {
     pub use crate::{
         AppMenu, Notification, app_menus, dismiss_notification, menu_bar, notify, set_app_menus,
     };
-    pub use crate::DragDrop;
+    pub use crate::{Dock, DockLayout, DragDrop, dock};
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{
         Dispatch, Feed, FieldStore, FieldStoreOps, ForEach, ListHandle, SignalMap, Store, feed, field_store,

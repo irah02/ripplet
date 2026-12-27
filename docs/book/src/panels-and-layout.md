@@ -46,6 +46,37 @@ For open documents, `.document()` gives the taller editor-style tabs and
 `.trailing(element)` puts something after the tabs, such as a "+" button.
 Tabs are keyboard navigable with the arrow keys.
 
+## Panels people arrange
+
+`dock` shows panels in groups of tabs. Dragging a tab onto another group
+joins it; onto a group's edge, splits it. Dividers resize, and a double click
+on one evens the two sides out:
+
+```rust
+let layout = persisted("panels", DockLayout::columns(
+    0.2,
+    DockLayout::tabs(["files", "search"]),
+    DockLayout::rows(0.7, DockLayout::tabs(["editor"]), DockLayout::tabs(["terminal"])),
+));
+let panels = Dock::new(layout); // in setup
+
+move |_, _| dock("panels", panels, |panel| match panel {
+    "files" => files().into_any_element(),
+    "editor" => editor().into_any_element(),
+    _ => terminal().into_any_element(),
+})
+.closable()
+```
+
+* The layout is a plain value in a signal: save it, reset it, or track it in
+  an `UndoHistory`. `panels.show("terminal")` brings a panel to the front,
+  also after it was closed, which makes a good command.
+* A panel's components keep their state when it is moved. Only a group's
+  front tab is drawn, so what a panel should remember while it is behind
+  another belongs in signals outside it.
+* If a later version of your app drops a panel, call `DockLayout::retain` on
+  the saved layout with the names it still knows.
+
 ## Trees
 
 `tree_view(id, items, selected, expanded)` shows a hierarchy of `TreeItem`s.
