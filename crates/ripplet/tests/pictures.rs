@@ -56,7 +56,11 @@ fn text_and_icons_are_drawn_in_the_theme() {
         all.map(|(_, _, c)| c.0).collect::<std::collections::HashSet<_>>().len()
     };
     assert!(colors(&dark, 0, 30) > 3, "text");
-    assert!(dark.pixels().zip(light.pixels()).all(|(a, b)| a != b), "the theme colours everything");
+    // A smooth edge between text and background may cross the same grey in both.
+    let same = dark.pixels().zip(light.pixels()).filter(|(a, b)| a == b).count();
+    let all = dark.pixels().len();
+    assert!(same * 100 < all, "the theme colours everything, but {same} of {all} pixels are the same");
+    assert_ne!(dark.get_pixel(dark.width() - 1, 0), light.get_pixel(light.width() - 1, 0), "background");
 }
 
 #[test]
