@@ -190,6 +190,8 @@ struct Tracked {
     name: Rc<str>,
     node: NodeId,
     get: Rc<dyn Fn() -> Value>,
+    /// Used by `testing::replay`.
+    #[cfg_attr(not(feature = "test-support"), allow(dead_code))]
     set: Setter,
 }
 
