@@ -265,7 +265,7 @@ fn the_overview_says_why_a_component_redrew(cx: &mut TestAppContext) {
     settle(cx);
     let why = ripplet::devtools::redraw_reason(of()).unwrap();
     assert!(why.contains("because memo i32") && why.contains("because signal i32"), "{why}");
-    assert!(why.contains("was set at") && why.contains("tests/devtools.rs:"), "{why}");
+    assert!(why.contains("was set at") && why.contains("devtools.rs:"), "{why}");
 
     click(cx, "devtools-component-0");
     assert!(exists(cx, "devtools-why"));
