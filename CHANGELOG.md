@@ -27,6 +27,7 @@ the book's *Stability and versioning* chapter.
 - A failed `Form::submit` moves the keyboard to the first invalid field, if that is a text field.
 
 ### Fixed
+- A dialog that opens just as another closes keeps the keyboard. The closing one took it back.
 - Toasts use the theme's text colour. They were black on dark themes.
 - Book: every code sample is compiled in the tests. Several had missing `move`s, values or semicolons.
 

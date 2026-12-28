@@ -100,7 +100,7 @@ pub struct Event {
 }
 
 /// What the recorder kept. Save it, load it, print it, or
-/// [replay](crate::testing::replay) it.
+/// replay it with `ripplet::testing::replay`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Recording {

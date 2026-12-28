@@ -188,3 +188,36 @@ fn a_failed_submit_focuses_the_first_invalid_field(cx: &mut TestAppContext) {
     ripplet::testing::click(cx, "send");
     assert_eq!(sent.get_untracked(), 1);
 }
+
+#[gpui::test]
+fn a_dialog_that_opens_as_another_closes_gets_the_keyboard(cx: &mut TestAppContext) {
+    for closing_first in [true, false] {
+        let slot = std::rc::Rc::new(std::cell::Cell::new(None));
+        let out = slot.clone();
+        let cx = ripplet::testing::mount(cx, move || {
+            component(move || {
+                let (first, second, text) = (signal(false), signal(false), signal(String::new()));
+                let page = signal(String::new());
+                out.set(Some((first, second, text, page)));
+                move |_, _| {
+                    let one = modal(first, "Working", || div().child("…"));
+                    let two = modal(second, "Password", move || text_input(text).autofocus());
+                    let (a, b) = if closing_first { (one, two) } else { (two, one) };
+                    div().size_full().child(text_input(page).key("page").autofocus()).child(a).child(b)
+                }
+            })
+        });
+        let (first, second, text, page) = slot.get().unwrap();
+        ripplet::testing::type_text(cx, "on the page");
+        assert_eq!(page.get_untracked(), "on the page", "the page has the keyboard to give back");
+        first.set(true);
+        ripplet::testing::settle(cx);
+        batch(|| {
+            first.set(false);
+            second.set(true);
+        });
+        ripplet::testing::settle(cx);
+        ripplet::testing::type_text(cx, "sesame");
+        assert_eq!(text.get_untracked(), "sesame", "closing first: {closing_first}");
+    }
+}
