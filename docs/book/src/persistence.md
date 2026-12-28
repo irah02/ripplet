@@ -1,6 +1,9 @@
 # Persisted state
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# type Todo = String;
+# let todo = Todo::new();
 let todos = persisted("todos", Vec::<Todo>::new());  // loads the saved value
 todos.update(|t| t.push(todo));                      // saved automatically
 ```
@@ -27,7 +30,10 @@ dependency.
 `persisted_map(key)` is a [`SignalMap`](stores.md#collections-keyed-by-id-signal_map)
 that is loaded from and saved to the same state file:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# type ChatId = u64;
+# let chat = 1;
 let drafts = persisted_map::<ChatId, String>("drafts");
 drafts.insert(chat, "half-written reply".into());   // saved (batched)
 let draft = drafts.get(&chat);                       // tracks `chat` only

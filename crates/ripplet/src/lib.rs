@@ -41,17 +41,23 @@ pub mod animation;
 pub(crate) mod app;
 mod app_menu;
 pub mod automation;
+#[cfg(doctest)]
+mod book;
 mod boundary;
 mod bridge;
+pub mod clipboard;
 pub mod command;
 mod component;
 pub mod controls;
 pub mod devtools;
 pub mod dialogs;
+pub mod dnd;
+pub mod dock;
 mod feed;
 mod field_store;
 pub mod focus;
 pub mod form;
+pub mod grid;
 pub mod history;
 pub mod icons;
 mod image;
@@ -65,18 +71,25 @@ pub mod paint;
 mod palette;
 #[cfg(feature = "persist")]
 pub mod persist;
+#[cfg(feature = "test-support")]
+mod picture;
+pub mod plugins;
 pub mod pointer;
+pub mod recorder;
 mod resource;
 mod router;
 mod scheduler;
+mod scrollbar;
 mod shortcut;
 mod split;
 mod store;
 mod tabs;
 mod task;
 mod timed;
+pub mod timeline;
 mod tree;
 pub mod ui;
+pub mod viewport;
 pub mod widgets;
 
 pub use app::{App, NewWindow, app_data_dir, data_dir_for, open_window, window_size};
@@ -88,9 +101,12 @@ pub use bridge::{set_tokio_handle, spawn_tokio, tokio_handle};
 pub use command::{Args, Command, CommandInfo, Param, ParamKind};
 pub use component::{Component, Mounted, component, component_props, component_with};
 pub use controls::{checkbox, field, segmented, select, switch};
+pub use dnd::DragDrop;
+pub use dock::{Dock, DockLayout, DockZone, dock};
 pub use feed::{Feed, feed};
 pub use field_store::{FieldStore, FieldStoreOps, field_store};
 pub use form::{Field, Form, form, rules};
+pub use grid::{Column, DataGrid};
 pub use history::UndoHistory;
 pub use icons::{Icon, icon};
 pub use image::{Image, ImageData, image};
@@ -101,6 +117,7 @@ pub use notify::{Notification, dismiss_notification, notify};
 pub use palette::command_palette;
 #[cfg(feature = "persist")]
 pub use persist::{persisted, persisted_map, persisted_with};
+pub use plugins::{Plugin, Plugins, contribute, slot};
 pub use pointer::{DragEvent, DragPhase, drag_area};
 pub use resource::{AsyncState, Resource, resource};
 /// `#[derive(Store)]`: a field-level store (see [`FieldStore`]).
@@ -108,18 +125,22 @@ pub use ripplet_macros::{Inspect, Store};
 pub use widgets::{GradientStop, color_picker, curves, gradient_editor, number_field, slider};
 #[cfg(feature = "test-support")]
 pub mod testing;
-#[cfg(feature = "test-support")]
+// Without `test-support`, only the flight recorder and devtools use it.
+#[cfg_attr(not(feature = "test-support"), allow(dead_code, unused_must_use))]
 mod trace;
 pub use overlay::{Toast, ToastKind, modal, toast, toaster, wide_modal};
 pub use router::{Navigator, Params, Router, link, use_navigator};
 pub use scheduler::{init, sleep, spawn_background, spawn_local};
+pub use scrollbar::{Scrollable, scrollbar, scrollbar_x};
 pub use shortcut::{shortcut, shortcut_when};
 pub use split::{Split, split};
 pub use store::{Dispatch, Store, reducer, store};
 pub use tabs::{TabBar, tab_bar};
 pub use task::{TaskCtx, TaskHandle, TaskSource, TaskStatus, restartable, task};
 pub use timed::{debounced, throttled};
+pub use timeline::{Clip, Timeline, timeline};
 pub use tree::{TreeItem, TreeView, tree_view};
+pub use viewport::{Guide, GuideAxis, Viewport, viewport};
 
 pub use gpui;
 pub use ripplet_reactive as reactive;
@@ -145,6 +166,10 @@ pub mod prelude {
     };
     pub use crate::{
         AppMenu, Notification, app_menus, dismiss_notification, menu_bar, notify, set_app_menus,
+    };
+    pub use crate::{
+        Clip, Column, DataGrid, Dock, DockLayout, DragDrop, Plugin, Plugins, Timeline, Viewport, contribute,
+        dock, scrollbar, slot, timeline, viewport,
     };
     pub use crate::{ContextMenu, Image, ImageData, MenuItem, context_menu, image, menu, popover, tooltip};
     pub use crate::{

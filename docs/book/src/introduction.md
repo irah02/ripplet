@@ -16,7 +16,7 @@ Everything Ripplet renders is a plain GPUI element, so you keep GPUI's styling
 API (`.flex()`, `.p_4()`, `.rounded_md()`...) and can mix Ripplet components
 with hand-written GPUI views in either direction.
 
-```rust
+```rust,no_run
 use ripplet::prelude::*;
 
 fn main() {

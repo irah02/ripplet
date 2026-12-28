@@ -7,6 +7,30 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-28
+
+### Added
+- `dock`, `Dock` and `DockLayout`: panels people arrange by dragging tabs, with a layout that can be saved and undone.
+- `viewport` and `Viewport`: a canvas that zooms around the pointer and pans, with optional rulers and guides. `center_on` and `ViewportMap::visible` are there for a navigator.
+- `timeline`, `Timeline` and `Clip`: clips on tracks that move, trim and snap, with undo.
+- `DataGrid` and `Column`: a grid with sorting, resizable columns, a keyboard cell cursor and editing, that only builds the rows in view.
+- `scrollbar` and `scrollbar_x`: bars to see and drag, for lists and scrolling areas. `DataGrid` and `tree_view` have them built in.
+- `DragDrop`: `.draggable(…)`, `.drop_target(…)` and `.drop_files(…)` on any element with an id.
+- `clipboard`: read and write text and images, and read copied files, from any UI code.
+- `Plugins`, `Plugin`, `contribute` and `slot`: parts of an app that switch on and off while it runs, and clean up after themselves.
+- `App::flight_recorder` and `recorder`: keeps the last commands and tracked signals of a running app, saves them on a panic or on command, and `testing::replay` plays them back as a test that names the first step that goes differently.
+- Devtools: click a component in the Overview tab to see why it last redrew, back to the line that set the signal. `devtools::redraw_reason` gives the same to code.
+- `testing::Picture`: draws a component without a window and compares it with a saved image, on Linux and macOS.
+- `Signal::node_id`: tells whether two handles are the same signal.
+
+### Changed
+- A failed `Form::submit` moves the keyboard to the first invalid field, if that is a text field.
+
+### Fixed
+- A dialog that opens just as another closes keeps the keyboard. The closing one took it back.
+- Toasts use the theme's text colour. They were black on dark themes.
+- Book: every code sample is compiled in the tests. Several had missing `move`s, values or semicolons.
+
 ## [2.1.0] - 2026-12-27
 
 ### Added

@@ -27,7 +27,9 @@ A clickable `div` becomes keyboard-accessible with three calls. GPUI turns
 Space and Enter on a focused element into a click, so your `on_click` keeps
 working unchanged:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# let starred = signal(false);
 let t = use_theme();
 div()
     .id("star")
@@ -38,6 +40,7 @@ div()
     .focus_visible(move |s| ripplet::focus::focus_ring(s, &t))
     .on_click(move |_, _, _| starred.update(|s| *s = !*s))
     .child(if starred.get() { "★" } else { "☆" })
+# ;
 ```
 
 Give controls without visible text a label: `switch("digest", on).aria_label("Weekly digest")`.
@@ -51,8 +54,11 @@ with `.on_key_down(..)`.
 Tab and Shift-Tab are actions (`focus::FocusNext`, `focus::FocusPrev`); the
 innermost handler wins. A code editor that inserts tabs handles them itself:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn insert_tab() {}
 div().on_action(|_: &ripplet::focus::FocusNext, _, _| insert_tab())
+# ;
 ```
 
 `focus::trap_focus(element, handle)` keeps Tab inside an element, as dialogs
@@ -66,8 +72,12 @@ element with `ripplet::focus::tab_navigation(div())`.
 `testing::press` presses and releases keys like a real keyboard, so keyboard
 behaviour is testable headlessly:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::testing::{mount_app, press};
+# fn f(cx: &mut gpui::TestAppContext, settings: fn() -> Component, agree: Signal<bool>) {
 let cx = mount_app(cx, settings);   // mount_app includes Tab handling
 press(cx, "tab space");             // focus the first control and toggle it
 assert!(agree.get_untracked());
+# }
 ```

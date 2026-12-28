@@ -32,6 +32,7 @@ pub struct App {
     devtools: bool,
     perf_hud: bool,
     automation: bool,
+    flight_recorder: bool,
     // AssertUnwindSafe: the builder is plain configuration; keeps `App`
     // UnwindSafe as it was in 1.0.
     assets: Option<std::panic::AssertUnwindSafe<Box<dyn gpui::AssetSource>>>,
@@ -67,6 +68,7 @@ impl App {
             devtools: env.as_ref().is_some_and(|v| v != "0"),
             perf_hud: env.as_ref().is_some_and(|v| v == "perf"),
             automation: false,
+            flight_recorder: false,
             assets: None,
             hooks: Default::default(),
         }
@@ -105,6 +107,15 @@ impl App {
     /// [`crate::automation`]. Off by default: an app opts in.
     pub fn automation(mut self, on: bool) -> Self {
         self.automation = on;
+        self
+    }
+
+    /// Keeps the last commands and tracked signals, and saves them when the
+    /// app panics or on the "Save recording" command, to replay as a test.
+    /// Off by default, as recordings hold what the user did and typed. See
+    /// [`crate::recorder`].
+    pub fn flight_recorder(mut self, on: bool) -> Self {
+        self.flight_recorder = on;
         self
     }
 
@@ -201,6 +212,7 @@ impl App {
             devtools,
             perf_hud,
             automation,
+            flight_recorder,
             assets,
             hooks: std::panic::AssertUnwindSafe(hooks),
         } = self;
@@ -251,6 +263,9 @@ impl App {
                         }
                     })
                     .detach();
+                }
+                if flight_recorder {
+                    crate::recorder::install();
                 }
                 for f in on_start {
                     f(&theme, cx);
@@ -358,17 +373,7 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
         ..Default::default()
     };
     cx.open_window(options, move |window, cx| {
-        // The window's root scope provides the theme to every component.
-        let (theme_root, (root, size)) = ripplet_reactive::Root::new(|| {
-            ripplet_reactive::provide_context(theme);
-            let size = ripplet_reactive::signal((0., 0.));
-            ripplet_reactive::provide_context(WindowSize(size));
-            (root(), size)
-        });
-        let shell = cx.new(|cx| Shell::new(root, font_family, window, cx));
-        shell.update(cx, |shell, _| shell.size = Some(size));
-        // Keep the theme scope alive as long as the window's root view.
-        shell.update(cx, |shell, cx| shell.root.update(cx, |root, _| root.retain(theme_root)));
+        let shell = shell(theme, font_family, root, window, cx);
         let view: gpui::AnyView = match &wrap {
             Some(wrap) => wrap(shell.into(), window, cx),
             None => shell.into(),
@@ -376,6 +381,27 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
         cx.new(|_| Frame(view))
     })
     .detach_and_log_err(cx);
+}
+
+/// A window's shell around `root()`, in a scope that provides the theme.
+pub(crate) fn shell(
+    theme: Theme,
+    font_family: Option<SharedString>,
+    root: impl FnOnce() -> Component,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) -> Entity<Shell> {
+    let (theme_root, (root, size)) = ripplet_reactive::Root::new(|| {
+        ripplet_reactive::provide_context(theme);
+        let size = ripplet_reactive::signal((0., 0.));
+        ripplet_reactive::provide_context(WindowSize(size));
+        (root(), size)
+    });
+    let shell = cx.new(|cx| Shell::new(root, font_family, window, cx));
+    shell.update(cx, |shell, _| shell.size = Some(size));
+    // Keep the theme scope alive as long as the window's root view.
+    shell.update(cx, |shell, cx| shell.root.update(cx, |root, _| root.retain(theme_root)));
+    shell
 }
 
 /// A window's root view: the shell, or what an extension wrapped it in.
@@ -506,7 +532,7 @@ impl Render for Shell {
 
 /// On Linux GPUI's system UI font often doesn't resolve; pick an installed
 /// UI family instead. Elsewhere, keep the platform font.
-fn default_font_family(cx: &gpui::App) -> Option<SharedString> {
+pub(crate) fn default_font_family(cx: &gpui::App) -> Option<SharedString> {
     if !cfg!(any(target_os = "linux", target_os = "freebsd")) {
         return None;
     }

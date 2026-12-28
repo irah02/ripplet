@@ -19,6 +19,19 @@ mounted, how many times they rendered, and how many renders happened in the
 last second. A component rendering dozens of times a second while nothing
 visible changes shows up in red: something it reads is changing too often.
 
+Click a component to see **why it last redrew**: the value it reads that
+changed, back through memos and effects to the line that set the signal.
+
+```text
+Why cart.rs:31 last redrew
+because memo i32 cart.rs:12 changed
+because signal i32 cart.rs:9 was set at cart.rs:24
+written by command cart.add
+```
+
+Ripplet notes this only while the Overview tab is showing, so open it, do the
+thing, then click. In a test, use [`trace.why`](testing.md) instead.
+
 ## Performance
 
 The Performance tab measures how expensive frames are:

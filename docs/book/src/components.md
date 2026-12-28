@@ -2,7 +2,8 @@
 
 ## Setup once, render reactively
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
 fn counter(start: i32) -> Component {
     component(move || {
         let count = signal(start);                    // setup: runs once
@@ -29,8 +30,13 @@ same rule as React's rules of hooks, applied to children, so helpers like
 
 Lists that reorder, filter or insert need explicit keys:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# struct Item { id: u64 }
+# fn row(_: u64) -> Component { component(|| |_, _| div()) }
+# let items: Vec<Item> = vec![];
 items.iter().map(|item| row(item.id).key(("row", item.id)))
+# ;
 ```
 
 Or use [`for_each`](lists.md), which keys rows for you. Changing a component's
@@ -45,17 +51,24 @@ mounted, choose one of these:
 * **Pass a signal or memo.** The child reads it in render and stays current.
 * **`Prop<T>`**: a static value *or* a reactive one, decided by the caller:
 
-  ```rust
-  fn label(text: impl Into<Prop<String>>) -> Component { .. }
+  ```rust,no_run
+  # use ripplet::prelude::*;
+  # let my_signal = signal(String::new());
+  fn label(text: impl Into<Prop<String>>) -> Component {
+      let text = text.into();
+      component(move || move |_, _| div().child(text.get()))
+  }
+
   label("fixed".to_string()); // static
-  label(my_signal);         // reactive
+  label(my_signal);           // reactive
   ```
 
 * **`component_props(props, |props| ..)`**: the React model. On every parent
   render the latest props are written into a per-instance signal, and the child
   re-renders only if they changed (`!=`):
 
-  ```rust
+  ```rust,no_run
+  # use ripplet::prelude::*;
   fn badge(label: String, count: u32) -> Component {
       component_props((label, count), |props| {
           let hovered = signal(false);           // instance state survives

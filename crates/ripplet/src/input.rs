@@ -450,6 +450,7 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
             }
         });
         let focus_handle = state.read(cx).focus_handle.clone();
+        crate::focus::register_editor(value.node_id(), &focus_handle, window);
         if autofocus {
             window.focus(&focus_handle, cx);
         }

@@ -5,7 +5,8 @@ dependency) and is re-exported by `ripplet`.
 
 ## Signals
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
 let count = signal(0);
 count.get();                 // read (clones) and subscribe
 count.with(|n| *n > 3);      // read by reference and subscribe
@@ -31,7 +32,8 @@ access.
 
 ## Derived values
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
 let first = signal("Ada".to_string());
 let last = signal("Lovelace".to_string());
 let full = derived(move || format!("{} {}", first.get(), last.get()));
@@ -47,7 +49,10 @@ actually changed. `memo(|previous| ..)` also receives the previous value.
 `debounced` and `throttled` turn a signal, memo or closure into a read-only
 signal that lags behind it, using a timer:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use std::time::Duration;
+# type Sample = f32;
 let query = signal(String::new());
 // Search as you type: update only once typing pauses.
 let search = debounced(query, Duration::from_millis(200));
@@ -55,6 +60,7 @@ let search = debounced(query, Duration::from_millis(200));
 let samples = signal(Vec::new());
 // Live histogram: redraw at most ten times a second while samples stream in.
 let plotted = throttled(samples, Duration::from_millis(100));
+# let _: Signal<Vec<Sample>> = samples;
 ```
 
 `debounced(source, duration)` starts from the source's current value and
@@ -75,7 +81,9 @@ headless tests, advance the simulated clock with
 
 ## Effects
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# let count = signal(0);
 effect(move || println!("count is {}", count.get()));
 watch(move || count.get(), |now, before| println!("{before:?} -> {now}"), false);
 ```
@@ -90,7 +98,10 @@ before an effect re-runs.
 
 ## Batching and untracking
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# let (first, last) = (signal(String::new()), signal(String::new()));
+# let count = signal(0);
 batch(|| {
     first.set("Grace".into());
     last.set("Hopper".into());
@@ -104,12 +115,16 @@ are already coalesced into a single render on the next frame.
 
 ## A common mistake
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# component(|| {
+# let count = signal(0);
 move |_, _| {
     let n = count.get();
     count.set(n + 1); // re-renders itself forever
     div()
 }
+# });
 ```
 
 Writing a signal you read during the same render schedules another render.

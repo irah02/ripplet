@@ -15,7 +15,7 @@ default = ["persist"]
 ## `persisted(key, default)` signals saved to disk (serde + JSON).
 persist = []
 ## `ripplet::testing`: mount components in headless GPUI windows and drive them.
-test-support = ["gpui/test-support"]
+test-support = ["gpui/test-support", "gpui_platform/test-support", "dep:gpui_platform_apple"]
 ## `spawn_tokio`: run futures on a tokio runtime and await them from UI code.
 tokio = ["dep:tokio"]
 
@@ -26,13 +26,18 @@ futures.workspace = true
 unicode-segmentation = "1.10"
 # Same version GPUI uses for `RenderImage` frames; no codecs needed.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ripplet-reactive.workspace = true
 ripplet-macros.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
 
+# Its text system, for picture tests: the platform's needs the main thread.
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform_apple = { version = "0.3.0", features = ["font-kit"], optional = true }
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+image = { version = "0.25", default-features = false }
 # Our own test helpers, for the integration tests.
 ripplet = { path = ".", features = ["test-support", "tokio"] }

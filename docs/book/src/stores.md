@@ -6,11 +6,16 @@ component subscribe to just the part it uses.
 
 ## `store` and `select`
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# #[derive(Clone, PartialEq)]
+# struct Todo { done: bool }
+# #[derive(Clone, Copy, PartialEq)]
+# enum Filter { All, Active }
 #[derive(Clone)]
 struct AppState { user: String, todos: Vec<Todo>, filter: Filter }
 
-let state = store(AppState { .. });
+let state = store(AppState { user: "Ada".into(), todos: vec![], filter: Filter::All });
 provide_context(state);
 
 // in a component's setup:
@@ -30,16 +35,27 @@ not re-render components that only show `user`.
 
 `field` gives a `Signal` for one field, synced both ways, ideal for controls:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# #[derive(Clone)]
+# struct AppState { user: String }
+# let state = store(AppState { user: String::new() });
 let name = state.field(|s| &mut s.user);
 text_input(name)
+# ;
 ```
 
 ## Reducers
 
 When you want every change to go through one function (Elm, Redux):
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# #[derive(Clone)]
+# struct Todo { done: bool }
+# #[derive(Clone, Default)]
+# struct Todos { items: Vec<Todo> }
+# impl Todos { fn add(&mut self, _: String) {} fn toggle(&mut self, _: u64) {} }
 enum Action { Add(String), Toggle(u64), ClearDone }
 
 let (todos, dispatch) = reducer(Todos::default(), |s, action| match action {
@@ -50,6 +66,7 @@ let (todos, dispatch) = reducer(Todos::default(), |s, action| match action {
 
 ui::button("clear", "Clear done", Variant::Ghost)
     .on_click(move |_, _, _| dispatch.send(Action::ClearDone))
+# ;
 ```
 
 `Dispatch` is `Copy`, so it drops into any handler.
@@ -60,7 +77,11 @@ A `Signal<HashMap<K, V>>` notifies every reader when any value changes. For
 state keyed by id (messages per chat, documents by path, users by id), use a
 `SignalMap`: each key is its own signal.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::signal_map;
+# type ChatId = u64;
+# let (chat, other) = (1, 2);
 let unread = signal_map::<ChatId, u32>();
 
 unread.insert(chat, 0);
@@ -82,8 +103,13 @@ A `Store<T>` is a single signal, so everything that reads it re-runs when
 any part of `T` changes. For a document with many independent parts,
 derive a **field-level store** instead: one signal per field.
 
-```rust
-#[derive(Store, Clone, PartialEq)]
+```rust,no_run
+# use ripplet::prelude::*;
+# #[derive(Store, Clone, Default, PartialEq)]
+# struct Brush { size: f32 }
+# let history = UndoHistory::new();
+# let loaded = Doc::default();
+#[derive(Store, Clone, Default, PartialEq)]
 struct Doc {
     title: String,
     zoom: f32,

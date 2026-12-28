@@ -38,7 +38,7 @@ opt-level = 2
 
 Then `src/main.rs`:
 
-```rust
+```rust,no_run
 use ripplet::prelude::*;
 
 fn main() {

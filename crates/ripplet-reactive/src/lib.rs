@@ -155,6 +155,11 @@ impl<T: 'static> Signal<T> {
         with_runtime(|rt| rt.track(self.id));
     }
 
+    /// This signal's node id: the same for every copy of the handle.
+    pub fn node_id(&self) -> NodeId {
+        self.id
+    }
+
     /// `true` until the owning scope is disposed.
     pub fn is_alive(&self) -> bool {
         with_runtime(|rt| rt.is_alive(self.id))

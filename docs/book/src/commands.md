@@ -7,7 +7,13 @@ action **once**, as a `Command`, and derives all of those from it.
 
 ## Defining commands
 
-```rust
+```rust,no_run
+# #[derive(Clone, Default, PartialEq)]
+# struct Layer { opacity: f32 }
+# #[derive(Clone, Default, PartialEq)]
+# struct Doc { layers: Vec<Layer> }
+# impl Doc { fn add_layer(&mut self) {} }
+# let doc = signal(Doc::default());
 use ripplet::prelude::*;
 use ripplet::command::Value;
 
@@ -30,8 +36,9 @@ component(move || {
                 Ok(Value::Null)
             }),
     );
-    move |_, _| /* ... */
+    move |_, _| div()
 })
+# ;
 ```
 
 * A command lives as long as the component that registered it, like a
@@ -56,7 +63,13 @@ component(move || {
 
 `UndoHistory` snapshots the signals you track around each change:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# #[derive(Clone, Default, PartialEq)]
+# struct Layer { opacity: f32 }
+# #[derive(Clone, Default, PartialEq)]
+# struct Doc { layers: Vec<Layer> }
+# impl Doc { fn add_layer(&mut self) {} }
 let history = UndoHistory::new();
 let doc = history.track(signal(Doc::default()));
 history.commands(); // edit.undo (mod-z) and edit.redo (mod-shift-z)
@@ -93,8 +106,11 @@ Add `command_palette()` to your root component. Ctrl+Shift+P (⇧⌘P on
 macOS), or running the `palette.open` command, opens a searchable list of
 every command that needs no arguments:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn app_body() -> Div { div() }
 div().size_full().child(app_body()).child(command_palette())
+# ;
 ```
 
 Matching is fuzzy (`svas` finds "Save as"), prefers runs of typed letters

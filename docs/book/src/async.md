@@ -2,7 +2,13 @@
 
 ## Resources
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# mod api {
+#     #[derive(Clone, PartialEq)]
+#     pub struct User;
+#     pub async fn fetch_user(_: i32) -> Result<User, String> { todo!() }
+# }
 let user_id = signal(1);
 let user = resource(move || user_id.get(), |id| async move { api::fetch_user(id).await });
 ```
@@ -13,16 +19,22 @@ returns `Result<T, E>` where `E: Display`.
 
 Render its state:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# #[derive(Clone, PartialEq)]
+# struct User { name: String }
+# fn f(user: Resource<User>) {
 // The common case: loading, value, or a default error view.
-user.view(|| ui::muted("Loading…"), |u| div().child(u.name))
+user.view(|| ui::muted("Loading…"), |u| div().child(u.name));
 
 // Or match yourself:
 match user.state() {
-    AsyncState::Loading => ..,
-    AsyncState::Ready(u) => ..,
-    AsyncState::Failed(message) => ..,
+    AsyncState::Loading => ui::muted("Loading…"),
+    AsyncState::Ready(u) => div().child(u.name),
+    AsyncState::Failed(message) => div().child(message),
 }
+# ;
+# }
 ```
 
 * `refetch()` runs the fetcher again **without** clearing the value: the old
@@ -36,7 +48,9 @@ match user.state() {
 The UI thread must never block. Run heavy or blocking work on GPUI's
 background executor and await it:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn decode_textures() -> Result<Vec<u8>, String> { Ok(vec![]) }
 let textures = resource(|| (), |_| async {
     spawn_background(async { decode_textures() }).await
 });
@@ -52,8 +66,11 @@ For synchronous work that reports progress and can be stopped — extracting a
 batch of PDF pages, decoding many files — use `task`. It runs on the
 background executor and returns a reactive handle:
 
-```rust
-let extraction = task(|ctx: TaskCtx| {
+```rust,no_run
+# use ripplet::prelude::*;
+# fn extract_page(_: usize) {}
+# let (n, pages) = (3, 3);
+let extraction = task(move |ctx: TaskCtx| {
     for i in 0..n {
         if ctx.cancelled() {
             return None;
@@ -83,7 +100,10 @@ results, a rendered page after zooming — `restartable(source, work)` reruns
 whenever `source` changes, cancels the previous run, and never publishes a
 stale result:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use std::time::Duration;
+# fn filter_previews(_: &str) -> Vec<u8> { vec![] }
 let query = signal(String::new());
 let previews = restartable(query, |query, ctx: TaskCtx| {
     if ctx.cancelled() {
@@ -106,7 +126,14 @@ Signals live on the UI thread. When data comes from somewhere else (a
 worker thread, a tokio-based library, a socket), give that code a
 `Sender` and handle what it sends on the UI thread:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::channel;
+# struct Message;
+# struct Socket;
+# impl Socket { fn recv(&mut self) -> Option<Message> { None } }
+# fn render_messages(_: Signal<Vec<Message>>) -> Div { div() }
+# let mut socket = Socket;
 component(|| {
     let messages = signal(Vec::<Message>::new());
     let inbox = channel(move |msg: Message| messages.update(|m| m.push(msg)));
@@ -120,6 +147,7 @@ component(|| {
 
     move |_, _| render_messages(messages)
 })
+# ;
 ```
 
 Messages that arrive together are handled in one `batch`, so a burst of a
@@ -139,7 +167,14 @@ result can be awaited from UI code, including a resource fetcher:
 ripplet = { version = "2", features = ["tokio"] }
 ```
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# mod reqwest {
+#     pub struct Response;
+#     impl Response { pub async fn text(self) -> Result<String, std::io::Error> { todo!() } }
+#     pub async fn get(_: String) -> Result<Response, std::io::Error> { todo!() }
+# }
+# let url = signal(String::new());
 let page = resource(move || url.get(), |url| {
     spawn_tokio(async move { reqwest::get(url).await?.text().await })
 });
@@ -163,10 +198,13 @@ and `fallback(message, reset)` is shown; `reset.reset()` rebuilds it.
 Without a boundary, panics propagate as before. Panics in event handlers,
 effects and async tasks aren't caught: report those errors through state.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn profile_page() -> Component { component(|| |_, _| div()) }
 error_boundary(
     |error, reset| div().child(format!("Couldn't show the profile: {error}"))
         .child(ui::button("retry", "Try again", Variant::Primary).on_click(move |_, _, _| reset.reset())),
     || suspense(|| ui::muted("Loading…"), || profile_page()),
 )
+# ;
 ```

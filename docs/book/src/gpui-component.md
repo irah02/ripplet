@@ -19,9 +19,10 @@ this support lives in its own crate.
 
 Pass your `App` through `install`:
 
-```rust
+```rust,no_run
 use ripplet::prelude::*;
 use ripplet_gpui_component as gc;
+# fn app() -> Component { component(|| |_, _| div()) }
 
 fn main() {
     gc::install(App::new("Demo").theme(Theme::studio())).run(app);
@@ -38,7 +39,9 @@ at runtime, call `gc::sync_theme(&theme, cx)` so its widgets follow.
 These adapters bind a gpui-component widget to a signal in both directions,
 like Ripplet's own controls:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet_gpui_component as gc;
 let name = signal(String::new());
 let volume = signal(0.5f32);
 let size = signal(2u32);
@@ -49,6 +52,7 @@ div()
     .child(gc::slider(volume, 0.0..=1.0).step(0.01))
     .child(gc::select(size, vec![(1, "Small".into()), (2, "Medium".into()), (3, "Large".into())]))
     .child(gc::switch("dark", dark).label("Dark mode"))
+# ;
 ```
 
 `gc::checkbox(id, signal)` works like `switch`. `switch` and `checkbox` return
@@ -58,10 +62,14 @@ the gpui-component widget, so its own options chain on.
 
 Any other gpui-component widget works directly in a render:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet_gpui_component as gc;
+# fn save() {}
 use gc::gpui_component::button::{Button, ButtonVariants as _};
 
 Button::new("save").primary().label("Save").on_click(move |_, _, _| save())
+# ;
 ```
 
 Widgets that keep state in an entity (tables, editors, date pickers) are
@@ -69,15 +77,23 @@ created in `component_with`'s setup, which gets the window and app context.
 Keep the entity in the render closure, and subscribe to its events there to
 write your signals:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet_gpui_component as gc;
+use gc::gpui_component::date_picker::{DatePicker, DatePickerEvent, DatePickerState};
+
 component_with(move |window, cx| {
-    let state = cx.new(|cx| SomeState::new(window, cx));
-    let _sub = cx.subscribe(&state, move |_, event, _| { /* write signals */ });
+    let due = signal(String::new());
+    let state = cx.new(|cx| DatePickerState::new(window, cx));
+    let changes = cx.subscribe(&state, move |_, event, _| match event {
+        DatePickerEvent::Change(date) => due.set(date.format("%d %b %Y").unwrap_or_default().to_string()),
+    });
     move |_, _| {
-        let _ = &_sub; // keep the subscription alive
-        SomeWidget::new(&state)
+        let _ = &changes; // keep the subscription alive
+        div().child(DatePicker::new(&state)).child(format!("Due {}", due.get()))
     }
 })
+# ;
 ```
 
 The adapters in `ripplet-gpui-component` follow this pattern; read them when

@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use ripplet::command;
 use ripplet::prelude::*;
-use ripplet::testing::{exists, mount, mount_app, press, settle};
+use ripplet::testing::{click, exists, mount, mount_app, press, settle};
 
 /// Defined above the tests, so it's this file's first component location.
 fn counter(count: Signal<i32>) -> Component {
@@ -246,4 +246,38 @@ fn renders_caused_only_by_an_ancestor_are_counted_as_wasted(cx: &mut TestAppCont
     let reading = find(reading_line);
     assert_eq!(reading.recent_wasted_renders, 1, "{reading:?}");
     assert!(reading.recent_renders >= 3, "{reading:?}");
+}
+
+#[gpui::test]
+fn the_overview_says_why_a_component_redrew(cx: &mut TestAppContext) {
+    let count = signal(1);
+    ripplet::devtools::enable();
+    let cx = mount_app(cx, move || {
+        component(move || {
+            let double = memo(move |_| count.get() * 2);
+            move |_, _| div().child(double.get().to_string())
+        })
+    });
+    press(cx, "secondary-shift-d");
+    let of = || ripplet::devtools::snapshot().components.iter().find(|c| c.renders > 0).unwrap().location;
+    assert_eq!(ripplet::devtools::redraw_reason(of()), None, "nothing has changed yet");
+    count.set(5);
+    settle(cx);
+    let why = ripplet::devtools::redraw_reason(of()).unwrap();
+    assert!(why.contains("because memo i32") && why.contains("because signal i32"), "{why}");
+    assert!(why.contains("was set at") && why.contains("devtools.rs:"), "{why}");
+
+    click(cx, "devtools-component-0");
+    assert!(exists(cx, "devtools-why"));
+    // It doesn't grow with a long session, and knows the last reason.
+    for i in 0..30_000 {
+        count.set(i);
+        if i % 1000 == 0 {
+            settle(cx);
+        }
+    }
+    settle(cx);
+    assert!(ripplet::devtools::redraw_reason(of()).is_some());
+    press(cx, "secondary-shift-d");
+    assert_eq!(ripplet::devtools::redraw_reason(of()), None, "off when the panel is closed");
 }

@@ -153,3 +153,71 @@ fn dialog_takes_focus_traps_tab_and_gives_focus_back(cx: &mut TestAppContext) {
     press(cx, "space");
     assert!(open.get_untracked(), "focus returned to the button that opened the dialog");
 }
+
+#[gpui::test]
+fn a_failed_submit_focuses_the_first_invalid_field(cx: &mut TestAppContext) {
+    let (name, email, age) = (signal("Ada".to_string()), signal(String::new()), signal(String::new()));
+    let sent = signal(0);
+    let cx = ripplet::testing::mount(cx, move || {
+        component(move || {
+            let form = form();
+            let name = form.field(name, [rules::required("Name?")]);
+            let email = form.field(email, [rules::required("Email?")]);
+            let age = form.field(age, [rules::required("Age?")]);
+            move |_, _| {
+                div()
+                    .child(text_input(name.value))
+                    .child(text_input(email.value))
+                    .child(text_input(age.value))
+                    .child(
+                        div()
+                            .id("send")
+                            .debug_selector(|| "send".into())
+                            .size(px(20.))
+                            .on_click(move |_, _, _| form.submit(|| sent.update(|n| *n += 1))),
+                    )
+            }
+        })
+    });
+    ripplet::testing::click(cx, "send");
+    ripplet::testing::type_text(cx, "a@b.c");
+    assert_eq!(email.get_untracked(), "a@b.c", "the first empty one, not the first");
+    ripplet::testing::click(cx, "send");
+    ripplet::testing::type_text(cx, "36");
+    assert_eq!((age.get_untracked().as_str(), sent.get_untracked()), ("36", 0));
+    ripplet::testing::click(cx, "send");
+    assert_eq!(sent.get_untracked(), 1);
+}
+
+#[gpui::test]
+fn a_dialog_that_opens_as_another_closes_gets_the_keyboard(cx: &mut TestAppContext) {
+    for closing_first in [true, false] {
+        let slot = std::rc::Rc::new(std::cell::Cell::new(None));
+        let out = slot.clone();
+        let cx = ripplet::testing::mount(cx, move || {
+            component(move || {
+                let (first, second, text) = (signal(false), signal(false), signal(String::new()));
+                let page = signal(String::new());
+                out.set(Some((first, second, text, page)));
+                move |_, _| {
+                    let one = modal(first, "Working", || div().child("…"));
+                    let two = modal(second, "Password", move || text_input(text).autofocus());
+                    let (a, b) = if closing_first { (one, two) } else { (two, one) };
+                    div().size_full().child(text_input(page).key("page").autofocus()).child(a).child(b)
+                }
+            })
+        });
+        let (first, second, text, page) = slot.get().unwrap();
+        ripplet::testing::type_text(cx, "on the page");
+        assert_eq!(page.get_untracked(), "on the page", "the page has the keyboard to give back");
+        first.set(true);
+        ripplet::testing::settle(cx);
+        batch(|| {
+            first.set(false);
+            second.set(true);
+        });
+        ripplet::testing::settle(cx);
+        ripplet::testing::type_text(cx, "sesame");
+        assert_eq!(text.get_untracked(), "sesame", "closing first: {closing_first}");
+    }
+}

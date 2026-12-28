@@ -2333,6 +2333,7 @@ dependencies = [
  "gpui_platform_macos",
  "gpui_platform_web",
  "gpui_platform_windows",
+ "gpui_renderer_wgpu",
 ]
 
 [[package]]
@@ -2561,6 +2562,7 @@ dependencies = [
  "find-msvc-tools",
  "gpui",
  "gpui_util",
+ "image",
  "itertools 0.14.0",
  "log",
  "parking_lot",
@@ -2579,6 +2581,7 @@ dependencies = [
  "etagere",
  "gpui",
  "gpui_util",
+ "image",
  "itertools 0.14.0",
  "js-sys",
  "log",
@@ -5481,11 +5484,12 @@ dependencies = [
 
 [[package]]
 name = "ripplet"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "futures",
  "gpui",
  "gpui_platform",
+ "gpui_platform_apple",
  "image",
  "ripplet",
  "ripplet-macros",
@@ -5498,7 +5502,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-gpui-component"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -5508,7 +5512,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-macros"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5517,7 +5521,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-reactive"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "criterion 0.5.1",
 ]

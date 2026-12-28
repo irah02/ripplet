@@ -9,10 +9,13 @@
 //! When embedding Ripplet in your own GPUI window, add the handlers to your
 //! root element with [`tab_navigation`].
 
+use std::cell::RefCell;
+
 use gpui::{
-    App, BoxShadow, FocusHandle, InteractiveElement, KeyBinding, StyleRefinement, Styled, Window, actions,
-    point, px,
+    AnyWindowHandle, App, BoxShadow, FocusHandle, InteractiveElement, KeyBinding, StyleRefinement, Styled,
+    Window, actions, point, px,
 };
+use ripplet_reactive::NodeId;
 
 use crate::ui::Theme;
 
@@ -107,5 +110,30 @@ pub fn focus_last_in(container: &FocusHandle, window: &mut Window, cx: &mut App)
     match last {
         Some(handle) => window.focus(&handle, cx),
         None => window.focus(container, cx),
+    }
+}
+
+thread_local! {
+    /// The text fields in windows, by the signal they edit.
+    static EDITORS: RefCell<Vec<(NodeId, FocusHandle, AnyWindowHandle)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Remembers that `handle` is the text field editing the signal `value`,
+/// until the current scope ends.
+pub(crate) fn register_editor(value: NodeId, handle: &FocusHandle, window: &Window) {
+    EDITORS.with(|e| e.borrow_mut().push((value, handle.clone(), window.window_handle())));
+    let handle = handle.clone();
+    ripplet_reactive::on_cleanup(move || {
+        let _ = EDITORS.try_with(|e| e.borrow_mut().retain(|(_, h, _)| *h != handle));
+    });
+}
+
+/// Focuses the text field that edits the signal `value`, if one is shown.
+pub(crate) fn focus_editor(value: NodeId) {
+    let found = EDITORS.with(|e| e.borrow().iter().find(|(id, ..)| *id == value).cloned());
+    if let Some((_, handle, window)) = found {
+        crate::scheduler::with_app_later(move |cx| {
+            let _ = window.update(cx, |_, window, cx| window.focus(&handle, cx));
+        });
     }
 }

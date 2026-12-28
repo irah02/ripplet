@@ -18,7 +18,9 @@ gpui = { version = "0.3", features = ["test-support"] }
 State that lives in signals, memos and stores can be tested directly. Create
 it inside a `Root`, which owns it:
 
-```rust
+```rust,no_run
+# struct Todo { done: bool }
+# fn todo(_: &str, done: bool) -> Todo { Todo { done } }
 use ripplet::prelude::*;
 
 #[test]
@@ -42,7 +44,9 @@ This is the fastest kind of test, so keep logic out of views where you can.
 `mount_app` also adds the toast layer, as `App` does. The helpers then drive
 it like a user:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn todo_app() -> Component { component(|| |_, _| div()) }
 use ripplet::testing::{click, drag, exists, mount, press, settle, type_text};
 
 #[gpui::test]
@@ -104,13 +108,18 @@ RIPPLET_TRACE=1 cargo test adds_a_todo -- --nocapture
 The counts are the same on every machine, where a time is not, so a test can
 hold a step to them and catch an effect that starts to run too often:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::testing::{click, mount};
+# fn todo_app() -> Component { component(|| |_, _| div()) }
+# fn f(cx: &mut gpui::TestAppContext) {
 let trace = ripplet::testing::trace();
 let cx = mount(cx, todo_app);
 let before = trace.work();
 click(cx, "toggle-1");
 let work = trace.work() - before;
 assert_eq!((work.writes, work.effects, work.needed_renders()), (1, 0, 1));
+# }
 ```
 
 A *wasted* render is one where nothing the component reads had changed. GPUI
@@ -126,7 +135,9 @@ test platform's: compare them only with each other.
 `trace.why(…)` follows one thing back to its cause: what changed, the line
 that changed it, and what ran that line, up to the test's step.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# let trace = ripplet::testing::trace();
 println!("{}", trace.why("cart.rs:31"));
 ```
 
@@ -144,6 +155,87 @@ drawn from that file. It explains the last time it ran, and passes over
 wasted renders if there is a better answer. When several values changed
 together, it names the first one that made the thing run.
 
+## Replaying what a running app did
+
+`App::flight_recorder(true)` keeps the last 2,000 things an app did: the
+commands it ran, and every change to the signals you name, with the line that
+made it. A panic saves them to a file in the app's data folder, and so does
+the "Save recording" command.
+
+```rust,no_run
+use ripplet::prelude::*;
+use ripplet::recorder;
+
+fn app() -> Component {
+    component(|| {
+        let cart = signal(Vec::<String>::new());
+        recorder::track("cart", cart);
+        move |_, _| div().child(format!("{} items", cart.with(|c| c.len())))
+    })
+}
+
+fn main() {
+    App::new("Shop").flight_recorder(true).run(app);
+}
+```
+
+Print a recording to read what led up to the problem, or play it to the app
+in a test:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::testing::mount;
+# fn app() -> Component { component(|| |_, _| div()) }
+# fn f(cx: &mut gpui::TestAppContext) {
+use ripplet::{recorder::Recording, testing::replay};
+
+let cx = mount(cx, app);
+let recording = Recording::load("tests/crash.json").unwrap();
+replay(cx, &recording).unwrap();
+# }
+```
+
+`replay` runs the same commands and compares the tracked signals after each.
+It stops at the first step that goes differently: "`price` is 18, but was 20".
+A command that panicked runs again too, so the test fails until it is fixed.
+
+Clicks and keys are only known through the commands they run and the tracked
+signals they change, so an app whose actions are [commands](commands.md)
+replays best. Untracked state, files and the network are not recorded.
+
+**A recording holds what the user did and typed.** The recorder is off unless
+you turn it on, and never sends anything. Don't track passwords, and tell
+people what is in a file before they send it to you.
+
+## Picture tests
+
+Counting elements doesn't notice a wrong colour or text drawn over text. A
+picture test draws a component without opening a window and compares it with a
+saved image:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# fn price_tag(_: u32) -> Component { component(|| |_, _| div()) }
+use ripplet::testing::Picture;
+
+#[test]
+fn a_price_tag_looks_right() {
+    Picture::new("price-tag").size(200., 80.).check(|| price_tag(12));
+}
+```
+
+The first run saves `tests/pictures/price-tag.png`. Look at it, then commit
+it. When a later run draws something else, the test fails, says where, and
+puts the new image in `target/pictures/`. To accept the new look, run with
+`RIPPLET_PICTURES=update`.
+
+* It works on Linux and macOS. GPUI can't draw without a window on Windows, so
+  the check is skipped there, as it is without a graphics driver. Set
+  `RIPPLET_PICTURES=require` in CI to fail instead of skipping.
+* Systems draw text slightly differently. Compare on one system, and give the
+  picture its own font with `.font(include_bytes!("…"), "Family")`.
+* `.draw(…)` returns the image, to check pixels yourself.
+
 ## Whole apps through their commands
 
 An app built on [commands](commands.md) can be tested the way an agent drives
@@ -156,11 +248,16 @@ the same paths as the UI and survive layout changes.
 A view that closes should free what it created. Check it with reactive node
 counts:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::testing::settle;
+# fn open_and_close_the_dialog(_: &mut gpui::VisualTestContext) {}
+# fn f(cx: &mut gpui::VisualTestContext) {
 let before = ripplet::reactive::live_nodes();
 open_and_close_the_dialog(cx);
 settle(cx);
 assert_eq!(ripplet::reactive::live_nodes(), before);
+# }
 ```
 
 `signal.is_alive()` checks one value, and `testing::images_freed()` counts

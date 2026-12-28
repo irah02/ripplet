@@ -180,6 +180,7 @@ pub fn toaster() -> Component {
                         .border_1()
                         .border_color(t.border)
                         .shadow_lg()
+                        .text_color(t.text)
                         .text_sm()
                         .cursor_pointer()
                         .on_click(move |_, _, _| toast::dismiss(id))
@@ -245,7 +246,14 @@ pub fn wide_modal<E: IntoElement>(
                     let card_focus = card_focus.clone();
                     window.defer(cx, move |window, cx| window.focus(&card_focus, cx));
                 } else if let Some(previous) = restore.borrow_mut().take() {
-                    window.defer(cx, move |window, cx| window.focus(&previous, cx));
+                    // Unless something else, such as a dialog that opens as
+                    // this one closes, takes the focus meanwhile.
+                    let now = window.focused(cx);
+                    window.defer(cx, move |window, cx| {
+                        if window.focused(cx) == now {
+                            window.focus(&previous, cx);
+                        }
+                    });
                 }
             } else if is_open && needs_first_stop.get() && card_focus.is_focused(window) {
                 needs_first_stop.set(false);

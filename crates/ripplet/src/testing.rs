@@ -16,6 +16,7 @@
 use gpui::{Modifiers, TestAppContext, VisualTestContext};
 
 use crate::component::{Component, Mounted};
+pub use crate::picture::Picture;
 pub use crate::trace::{Trace, TraceStep, WorkCounts};
 
 /// Installs Ripplet, opens a window with `root()` and renders it.
@@ -153,6 +154,20 @@ pub fn settle(cx: &mut VisualTestContext) {
 /// Panics if this thread is already being traced.
 pub fn trace() -> Trace {
     Trace::start()
+}
+
+/// Plays a [`Recording`](crate::recorder::Recording) to the mounted app: sets
+/// the tracked signals as they were, runs each command, and compares what
+/// they did with the recording. Fails at the first step that goes
+/// differently, saying how.
+///
+/// A command that panicked when recorded is run too, so the test panics until
+/// the bug is fixed.
+pub fn replay(cx: &mut VisualTestContext, recording: &crate::recorder::Recording) -> Result<(), String> {
+    crate::recorder::replay(recording, |what| {
+        let _step = crate::trace::step(|| format!("replay({what})"));
+        cx.run_until_parked();
+    })
 }
 
 /// How many GPU images Ripplet has freed so far on this thread (from

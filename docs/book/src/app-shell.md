@@ -2,7 +2,10 @@
 
 ## `App`
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# macro_rules! include_bytes { ($path:literal) => { b"" } }
+# fn root() -> Component { component(|| |_, _| div()) }
 App::new("Atlas")
     .app_id("dev.example.Atlas")     // Wayland app_id / X11 WM_CLASS, persistence folder
     .size(1200., 800.)
@@ -24,7 +27,9 @@ App::new("Atlas")
 (`page`, `card`, `heading`, `muted`, `button`, `row`, `column`) and the
 controls read it with `use_theme()`.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::gpui::rgb;
 let mut theme = Theme::light();
 theme.accent = rgb(0x1f6feb).into();
 provide_context(theme);
@@ -53,7 +58,8 @@ it if needed: `~/.local/share/<app id>` on Linux,
 Windows. `persisted` state lives there too, in `state.json`. Keep
 databases, caches and downloads next to it:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
 let db = ripplet::app_data_dir().expect("no home folder").join("app.db");
 ```
 
@@ -63,10 +69,16 @@ let db = ripplet::app_data_dir().expect("no home folder").join("app.db");
 any event handler. It gets the app's theme (or `.theme(..)` for its own),
 font, toasts and focus handling, and runs `root()` like the main window.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# #[derive(Clone, Copy)]
+# struct State;
+# fn settings(_: State) -> Component { component(|| |_, _| div()) }
+# let state = State;
 ui::button("prefs", "Settings…", Variant::Ghost).on_click(move |_, _, cx| {
     open_window(cx, NewWindow::new("Settings").size(480., 360.).min_size(360., 280.), move || settings(state));
 })
+# ;
 ```
 
 A new window doesn't inherit context from the component that opened it:
@@ -83,7 +95,13 @@ native menu bar. Linux and Windows have no native application menu bar,
 so put `menu_bar()` at the top of your window: it draws the same menus
 there, and nothing on macOS.
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# #[derive(Clone, Copy)]
+# struct State;
+# impl State { fn new_chat(&self) {} }
+# fn body() -> Div { div() }
+# let state = State;
 component_with(move |_, cx| {
     set_app_menus(cx, vec![
         AppMenu::new("File", vec![
@@ -94,6 +112,7 @@ component_with(move |_, cx| {
     ]);
     move |_, _| div().size_full().flex().flex_col().child(menu_bar()).child(body())
 })
+# ;
 ```
 
 Native menus don't follow signals by themselves: call `set_app_menus`

@@ -133,13 +133,11 @@ fn record(location: Loc, f: impl FnOnce(&mut Stats, Loc)) {
 }
 
 pub(crate) fn mounted(location: Loc) {
-    #[cfg(feature = "test-support")]
     crate::trace::mounted(location);
     record(location, |s, l| s.components.entry(l).or_default().live += 1);
 }
 
 pub(crate) fn unmounted(location: Loc) {
-    #[cfg(feature = "test-support")]
     crate::trace::unmounted(location);
     record(location, |s, l| {
         if let Some(e) = s.components.get_mut(l) {
@@ -712,6 +710,30 @@ fn details(view: GraphView) -> impl IntoElement {
         })
 }
 
+/// Why the chosen component last redrew.
+fn why(chosen: Option<Loc>, t: Theme) -> Div {
+    let Some(location) = chosen else {
+        return div().mt_2().child("Click a component to see why it redrew.");
+    };
+    let reason = redraw_reason(location)
+        .unwrap_or_else(|| "Nothing it reads has changed since this panel opened.".to_string());
+    div()
+        .debug_selector(|| "devtools-why".into())
+        .mt_2()
+        .flex()
+        .flex_col()
+        .child(div().text_color(t.text).child(format!("Why {} last redrew", short(location))))
+        .children(reason.lines().map(|line| div().child(line.trim().to_string())))
+}
+
+/// Why the component created at `location` last redrew: what it reads that
+/// changed, back to the line that set the signal, a line per cause. `None` if
+/// nothing it reads has changed. Only known while the panel's Overview tab is
+/// showing.
+pub fn redraw_reason(location: Loc) -> Option<String> {
+    crate::trace::reason(location)
+}
+
 /// The panel, mounted by every window's shell while devtools are enabled.
 pub(crate) fn panel() -> Component {
     component(|| {
@@ -741,6 +763,12 @@ pub(crate) fn panel() -> Component {
                 }
             });
         }
+        // While the overview shows, note why components redraw.
+        ripplet_reactive::effect(move || {
+            crate::trace::explain_redraws(open.get() && tab.get() == "overview");
+        });
+        on_cleanup(|| crate::trace::explain_redraws(false));
+        let explained = signal(None::<Loc>);
         crate::shortcut::shortcut("mod-shift-d", move |_, _| open.update(|o| *o = !*o));
         command::register(
             Command::new("devtools.perf_hud", "Toggle performance HUD")
@@ -885,9 +913,22 @@ pub(crate) fn panel() -> Component {
                             .into_iter()
                             .filter(|c| c.live > 0 || c.recent_renders > 0)
                             .take(14)
-                            .map(|c| {
+                            .enumerate()
+                            .map(|(i, c)| {
                                 let hot = c.recent_renders > 30;
+                                let location = c.location;
+                                let chosen = explained.get() == Some(location);
                                 div()
+                                    .id(("devtools-component", i))
+                                    .debug_selector(move || format!("devtools-component-{i}"))
+                                    .px_1()
+                                    .rounded(px(3.))
+                                    .cursor_pointer()
+                                    .when(chosen, |d| d.bg(t.border))
+                                    .hover(move |s| s.bg(t.border))
+                                    .on_click(move |_, _, _| {
+                                        explained.set((!chosen).then_some(location));
+                                    })
                                     .flex()
                                     .justify_between()
                                     .gap_2()
@@ -902,6 +943,7 @@ pub(crate) fn panel() -> Component {
                                     .child(format!("{} · {} · {}", c.live, c.renders, c.recent_renders))
                             }),
                     )
+                    .child(why(explained.get(), t))
                     .into_any_element()
             });
             let hud_el = hud_on.then(|| {

@@ -18,7 +18,9 @@ template already has this profile.
 
 Give the app a stable id and a title:
 
-```rust
+```rust,no_run
+# use ripplet::prelude::*;
+# fn app() -> Component { component(|| |_, _| div()) }
 App::new("Notes").app_id("com.example.Notes").run(app);
 ```
 
@@ -85,7 +87,7 @@ nothing, so the same code works on every platform.
 Hide the console window in release builds by putting this at the top of
 `main.rs` (the template does):
 
-```rust
+```rust,no_run
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 ```
 

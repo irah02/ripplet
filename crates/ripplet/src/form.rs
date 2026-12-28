@@ -25,7 +25,7 @@
 use std::rc::Rc;
 
 use gpui::SharedString;
-use ripplet_reactive::{Memo, Signal, derived, signal, untrack, watch};
+use ripplet_reactive::{Memo, NodeId, Signal, derived, signal, untrack, watch};
 
 /// A validation rule: `None` if valid, otherwise the message to show.
 pub type Rule<T> = Rc<dyn Fn(&T) -> Option<SharedString>>;
@@ -36,6 +36,8 @@ pub struct Form {
     submitted: Signal<bool>,
     /// Each field's `touched`, for [`Form::reset`].
     touched: Signal<Vec<Signal<bool>>>,
+    /// The signals the fields edit, to find their controls.
+    values: Signal<Vec<NodeId>>,
 }
 impl Clone for Form {
     fn clone(&self) -> Self {
@@ -46,7 +48,12 @@ impl Copy for Form {}
 
 /// Creates a [`Form`] (in setup).
 pub fn form() -> Form {
-    Form { errors: signal(Vec::new()), submitted: signal(false), touched: signal(Vec::new()) }
+    Form {
+        errors: signal(Vec::new()),
+        submitted: signal(false),
+        touched: signal(Vec::new()),
+        values: signal(Vec::new()),
+    }
 }
 
 /// A validated field: its value signal plus derived error state. `Copy`.
@@ -79,6 +86,7 @@ impl Form {
         untrack(|| {
             self.errors.update(|e| e.push(error));
             self.touched.update(|t| t.push(touched));
+            self.values.update(|v| v.push(value.node_id()));
         });
         Field { value, error, touched, submitted: self.submitted }
     }
@@ -88,11 +96,20 @@ impl Form {
         self.errors.with(|errors| errors.iter().all(|e| e.with(Option::is_none)))
     }
 
-    /// Runs `on_valid` if the form is valid; otherwise reveals every error.
+    /// Runs `on_valid` if the form is valid; otherwise reveals every error
+    /// and, if the first invalid field is a text field, moves the keyboard to it.
     pub fn submit(&self, on_valid: impl FnOnce()) {
         self.submitted.set(true);
         if untrack(|| self.is_valid()) {
             on_valid();
+            return;
+        }
+        let first = untrack(|| {
+            let invalid = self.errors.with(|errors| errors.iter().position(|e| e.with(Option::is_some)));
+            invalid.and_then(|i| self.values.with(|v| v.get(i).copied()))
+        });
+        if let Some(value) = first {
+            crate::focus::focus_editor(value);
         }
     }
 

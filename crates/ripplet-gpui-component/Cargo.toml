@@ -10,7 +10,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-ripplet = { path = "../ripplet", version = "2.1.0" }
+ripplet = { path = "../ripplet", version = "2.2.0" }
 gpui = { workspace = true }
 gpui-component = "1.1.0"
 gpui-kit-assets = "1.1.0"
