@@ -75,3 +75,16 @@ fn a_check_saves_then_passes_then_catches_a_change() {
     let message = *changed.unwrap_err().downcast::<String>().unwrap();
     assert!(message.contains("(50.0%) between"), "{message}");
 }
+
+#[test]
+fn a_toast_is_readable_on_a_dark_theme() {
+    let drawn = Picture::new("unused").size(300., 100.).theme(Theme::studio()).draw(|| {
+        component(|| {
+            toast::success("MMMMMMMM");
+            |_, _| div().size_full().relative().child(ripplet::toaster())
+        })
+    });
+    let Some(picture) = drawn.unwrap() else { return };
+    let light = picture.pixels().filter(|p| p.0[..3].iter().all(|c| *c > 180)).count();
+    assert!(light > 50, "only {light} light pixels");
+}

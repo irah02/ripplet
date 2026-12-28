@@ -7,7 +7,7 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
-## [2.2.0]
+## [2.2.0] - 2026-12-28
 
 ### Added
 - `dock`, `Dock` and `DockLayout`: panels people arrange by dragging tabs, with a layout that can be saved and undone.
@@ -27,6 +27,7 @@ the book's *Stability and versioning* chapter.
 - A failed `Form::submit` moves the keyboard to the first invalid field, if that is a text field.
 
 ### Fixed
+- Toasts use the theme's text colour. They were black on dark themes.
 - Book: every code sample is compiled in the tests. Several had missing `move`s, values or semicolons.
 
 ## [2.1.0] - 2026-12-27

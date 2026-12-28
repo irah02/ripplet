@@ -180,6 +180,7 @@ pub fn toaster() -> Component {
                         .border_1()
                         .border_color(t.border)
                         .shadow_lg()
+                        .text_color(t.text)
                         .text_sm()
                         .cursor_pointer()
                         .on_click(move |_, _, _| toast::dismiss(id))
