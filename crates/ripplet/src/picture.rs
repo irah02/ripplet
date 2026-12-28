@@ -100,7 +100,7 @@ impl Picture {
         if !CAN_DRAW.get_or_init(|| matches!(gpui_platform::current_headless_renderer(), Ok(Some(_)))) {
             return Ok(None);
         }
-        let text = gpui_platform::current_platform(true).text_system();
+        let text = text_system();
         let assets = Arc::new(crate::icons::Assets(Vec::new()));
         let mut cx =
             HeadlessAppContext::with_platform(text, assets, gpui_platform::current_headless_renderer);
@@ -163,6 +163,15 @@ impl Picture {
             );
         }
     }
+}
+
+/// The system's own text drawing. On macOS the platform that usually provides
+/// it can only be made on the main thread, and tests run on others.
+fn text_system() -> Arc<dyn gpui::PlatformTextSystem> {
+    #[cfg(target_os = "macos")]
+    return Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    #[cfg(not(target_os = "macos"))]
+    gpui_platform::current_platform(true).text_system()
 }
 
 fn save(picture: &RgbaImage, path: &Path) {
