@@ -7,6 +7,8 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+## [2.2.0]
+
 ### Added
 - `dock`, `Dock` and `DockLayout`: panels people arrange by dragging tabs, with a layout that can be saved and undone.
 - `viewport` and `Viewport`: a canvas that zooms around the pointer and pans, with optional rulers and guides. `center_on` and `ViewportMap::visible` are there for a navigator.
