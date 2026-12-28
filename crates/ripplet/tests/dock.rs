@@ -48,6 +48,7 @@ fn a_dock_layout_moves_closes_and_shows_panels() {
     assert!(matches!(l, DockLayout::Tabs { .. }));
     l.show("b");
     assert!(matches!(&l, DockLayout::Tabs { active: 2, .. }));
+    assert!(l.is_front("b") && !l.is_front("a"));
     // Closing one behind the front keeps the front.
     l.close("c");
     assert_eq!(l, DockLayout::Tabs { panels: vec!["a".into(), "b".into()], active: 1 });

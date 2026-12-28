@@ -25,7 +25,7 @@ move |_, _| viewport("canvas", view, |map| {
 * The content gets a `ViewportMap` and places itself with it. `map.point` and
   `map.rect` go from content units to pixels, `map.to_content` the other way,
   for pointer events.
-* The wheel pans; Ctrl or ⌘ with the wheel, or a pinch, zooms around the
+* The wheel pans; Ctrl, ⌘ or Alt with the wheel, or a pinch, zooms around the
   pointer; the middle button drags the view, also over the content.
 * It starts with everything in sight and stays so when resized, until someone
   zooms or pans. `view.fit()` goes back to that.

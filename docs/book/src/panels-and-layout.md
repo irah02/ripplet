@@ -88,6 +88,8 @@ move |_, _| dock("panels", panels, |panel| match panel {
 * A panel's components keep their state when it is moved. Only a group's
   front tab is drawn, so what a panel should remember while it is behind
   another belongs in signals outside it.
+* `layout.with(|l| l.is_front("files"))` says whether a panel is in sight, for a
+  menu's check mark or a button that shows it.
 * If a later version of your app drops a panel, call `DockLayout::retain` on
   the saved layout with the names it still knows.
 

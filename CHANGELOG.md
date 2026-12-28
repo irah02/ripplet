@@ -9,7 +9,7 @@ the book's *Stability and versioning* chapter.
 
 ### Added
 - `dock`, `Dock` and `DockLayout`: panels people arrange by dragging tabs, with a layout that can be saved and undone.
-- `viewport` and `Viewport`: a canvas that zooms around the pointer and pans, with optional rulers and guides.
+- `viewport` and `Viewport`: a canvas that zooms around the pointer and pans, with optional rulers and guides. `center_on` and `ViewportMap::visible` are there for a navigator.
 - `timeline`, `Timeline` and `Clip`: clips on tracks that move, trim and snap, with undo.
 - `DataGrid` and `Column`: a grid with sorting, resizable columns, a keyboard cell cursor and editing, that only builds the rows in view.
 - `scrollbar` and `scrollbar_x`: bars to see and drag, for lists and scrolling areas. `DataGrid` and `tree_view` have them built in.

@@ -134,6 +134,14 @@ impl DockLayout {
         }
     }
 
+    /// Whether a panel is in front in its group: what people see.
+    pub fn is_front(&self, panel: &str) -> bool {
+        match self {
+            DockLayout::Tabs { panels, active } => panels.get(*active).is_some_and(|p| p == panel),
+            DockLayout::Split { first, second, .. } => first.is_front(panel) || second.is_front(panel),
+        }
+    }
+
     /// Whether the layout has this panel, in front or not.
     pub fn contains(&self, panel: &str) -> bool {
         self.panels().contains(&panel)
@@ -445,6 +453,7 @@ impl RenderOnce for DockView {
                     .aria_selected(on)
                     .aria_label(label.clone())
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap_2()
                     .h_full()
@@ -519,7 +528,8 @@ impl RenderOnce for DockView {
                 .flex()
                 .flex_none()
                 .h(tabs_height)
-                .overflow_hidden()
+                // More tabs than fit are reached with the wheel.
+                .overflow_x_scroll()
                 .border_b_1()
                 .border_color(t.border)
                 .children(tabs);

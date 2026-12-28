@@ -51,6 +51,11 @@ fn a_viewport_fits_zooms_around_the_pointer_and_pans(cx: &mut TestAppContext) {
     let lost = view.map();
     assert!(lost.origin.0 + 1000. * lost.zoom > 30. && lost.origin.1 < 380.);
 
+    // A navigator centres on a place, and shows what is in sight.
+    view.set_zoom(2.);
+    view.center_on(500., 250.);
+    assert_eq!(view.map().visible(), (350., 150., 300., 200.));
+
     // The middle button pans.
     view.fit();
     settle(cx);

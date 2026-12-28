@@ -18,7 +18,7 @@
 //! # }
 //! ```
 //!
-//! The wheel scrolls (Shift for sideways); Ctrl or ⌘ with the wheel, or a
+//! The wheel scrolls (Shift for sideways); Ctrl, ⌘ or Alt with the wheel, or a
 //! pinch, zooms around the pointer; dragging with the middle button pans.
 //! The view starts with everything in sight. Drag a guide out of a ruler,
 //! and back onto it to remove it.
@@ -87,6 +87,13 @@ impl ViewportMap {
     /// The content position under a point of the view.
     pub fn to_content(&self, p: Point<Pixels>) -> (f32, f32) {
         ((f32::from(p.x) - self.origin.0) / self.zoom, (f32::from(p.y) - self.origin.1) / self.zoom)
+    }
+
+    /// The part of the canvas in sight, in content units: x, y, width and
+    /// height. It reaches beyond the content where the view does.
+    pub fn visible(&self) -> (f32, f32, f32, f32) {
+        let (x, y) = self.to_content(Point::default());
+        (x, y, self.view.0 / self.zoom, self.view.1 / self.zoom)
     }
 }
 
@@ -198,6 +205,12 @@ impl Viewport {
     /// Whether the view shows everything by itself (tracked).
     pub fn is_fitted(&self) -> bool {
         self.placed.with(Option::is_none)
+    }
+
+    /// Puts a content position in the middle of the view, as a navigator does.
+    pub fn center_on(&self, x: f32, y: f32) {
+        let map = self.now();
+        self.place(map.zoom, (map.view.0 / 2. - x * map.zoom, map.view.1 / 2. - y * map.zoom));
     }
 
     /// Moves just enough to bring a content rectangle into sight.
@@ -473,7 +486,7 @@ impl RenderOnce for ViewportView {
                     ScrollDelta::Pixels(p) => (p.x.into(), p.y.into()),
                     ScrollDelta::Lines(l) => (line * l.x, line * l.y),
                 };
-                if e.modifiers.secondary(cx) || e.modifiers.control {
+                if e.modifiers.secondary(cx) || e.modifiers.control || e.modifiers.alt {
                     state.zoom_around(state.now().zoom * (dy / 160.).exp(), e.position - corner_wheel.get());
                 } else if e.modifiers.shift && dx == 0. {
                     state.pan(dy, 0.);
