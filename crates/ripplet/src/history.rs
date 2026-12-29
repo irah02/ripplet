@@ -39,10 +39,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::SharedString;
+use gpui::prelude::*;
+use gpui::{Div, MouseButton, SharedString, div};
 use ripplet_reactive::{Signal, batch, on_cleanup, signal, untrack};
 
 use crate::command::{self, Command};
+use crate::icons::Icon;
 
 type Op = Rc<dyn Fn()>;
 
@@ -552,5 +554,34 @@ impl UndoHistory {
                     .run(move || _ = h.redo()),
             );
         }
+    }
+
+    /// An Undo and a Redo button for a toolbar, named after the step they
+    /// would undo or redo. Their ids are `<id>-undo` and `<id>-redo`.
+    ///
+    /// Both are always there, faded while there is nothing to do, so a second
+    /// press on Undo never lands on Redo. A click leaves the keyboard focus
+    /// where it was: the keys of a canvas go on working.
+    pub fn buttons(&self, id: impl Into<SharedString>) -> Div {
+        let (h, id) = (*self, id.into());
+        let button =
+            |name: &str, icon: Icon, verb: &str, step: Option<SharedString>, run: fn(&Self) -> bool| {
+                let label = match &step {
+                    Some(step) => format!("{verb} {step}"),
+                    None => verb.to_owned(),
+                };
+                crate::ui::icon_button(SharedString::from(format!("{id}-{name}")), icon, label, false)
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    .map(|b| match step {
+                        Some(_) => b.on_click(move |_, _, _| _ = run(&h)),
+                        None => b.opacity(0.35).cursor_default(),
+                    })
+            };
+        div()
+            .flex()
+            .flex_none()
+            .gap_1()
+            .child(button("undo", Icon::Undo2, "Undo", self.undo_label(), Self::undo))
+            .child(button("redo", Icon::Redo2, "Redo", self.redo_label(), Self::redo))
     }
 }

@@ -7,8 +7,26 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+### Added
+- `UndoHistory::buttons`: an Undo and a Redo button that stay in place, name the step, and leave the keyboard focus alone.
+- `on_cancel` on `text_input` and `text_area`: called for Escape in the field, before a dialog around it sees the key.
+- `on_submit_in`: like `on_submit`, with the window at hand.
+
+### Changed
+- A text field that disappears with the keyboard focus gives it back to what had it before. The keys went nowhere.
+- Signals, memos and scopes used on a thread other than their own panic and say so. They read or overwrote whatever that thread had in the same place.
+- Writing a signal inside its own `with` closure panics with a message that names the signal.
+
 ### Fixed
 
+- A memo that panicked runs again when it is next read. It returned its old value, as if up to date. An effect waiting for it is no longer lost.
+- A panicking cleanup doesn't keep the other cleanups from running, nor the scope from being freed.
+- What an effect creates after disposing itself is freed when its run ends.
+- A chain of memos can be as long as memory allows. Updating one of about 50,000 overflowed the stack.
+- An effect, memo or component that reads thousands of signals no longer slows down with the square of their number.
+- Updating many effects or components that read the same signal is faster: 8 times for 1,000 effects.
+- `==` and `Drop` of a signal's value may read that signal.
+- Stopping an effect that re-triggers itself doesn't stop others waiting in the same update.
 - A multi-line `text_area` in a line height of its own is as tall as its lines. It was measured with the
   window's line height, so the text scrolled inside a field that had room to grow.
 

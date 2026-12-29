@@ -268,7 +268,8 @@ struct Options {
     masked: bool,
     autofocus: bool,
     submit_on_enter: bool,
-    on_submit: Option<Rc<dyn Fn(String)>>,
+    on_submit: Option<OnSubmit>,
+    on_cancel: Option<crate::focus::OnCancel>,
     on_blur: Option<Rc<dyn Fn(String)>>,
     mode: Mode,
     text_size: Option<gpui::AbsoluteLength>,
@@ -286,6 +287,7 @@ impl Options {
             autofocus: false,
             submit_on_enter: !mode.multiline(),
             on_submit: None,
+            on_cancel: None,
             on_blur: None,
             mode,
             text_size: None,
@@ -293,6 +295,8 @@ impl Options {
         }
     }
 }
+
+type OnSubmit = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 macro_rules! shared_builder_methods {
     () => {
@@ -302,7 +306,23 @@ macro_rules! shared_builder_methods {
             self
         }
 
-        /// Focuses the field when it first appears.
+        /// Like `on_submit`, with the window at hand: to move the focus, open
+        /// a dialog or close the window. The last of the two that is set counts.
+        pub fn on_submit_in(mut self, f: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {
+            self.options.on_submit = Some(Rc::new(f));
+            self
+        }
+
+        /// Called when the user presses Escape in the field: to give up an
+        /// edit. The field takes the key then, so a dialog around it stays
+        /// open.
+        pub fn on_cancel(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+            self.options.on_cancel = Some(Rc::new(f));
+            self
+        }
+
+        /// Focuses the field when it first appears. If it still has the focus
+        /// when it disappears, whatever had it before gets it back.
         pub fn autofocus(mut self) -> Self {
             self.options.autofocus = true;
             self
@@ -346,7 +366,7 @@ impl TextInput {
 
     /// Called with the current text when the user presses Enter.
     pub fn on_submit(mut self, f: impl Fn(String) + 'static) -> Self {
-        self.options.on_submit = Some(Rc::new(f));
+        self.options.on_submit = Some(Rc::new(move |text, _, _| f(text)));
         self
     }
 
@@ -377,7 +397,7 @@ impl TextArea {
 
     /// Called with the current text on submit (see [`TextArea::submit_on_enter`]).
     pub fn on_submit(mut self, f: impl Fn(String) + 'static) -> Self {
-        self.options.on_submit = Some(Rc::new(f));
+        self.options.on_submit = Some(Rc::new(move |text, _, _| f(text)));
         self
     }
 }
@@ -418,6 +438,7 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
         autofocus,
         submit_on_enter,
         on_submit,
+        on_cancel,
         on_blur,
         mode,
         text_size,
@@ -450,8 +471,10 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
             }
         });
         let focus_handle = state.read(cx).focus_handle.clone();
-        crate::focus::register_editor(value.node_id(), &focus_handle, window);
+        crate::focus::register_editor(value.node_id(), &focus_handle, on_cancel, window);
+        let give_back = crate::focus::GiveBack::new(&focus_handle, window);
         if autofocus {
+            give_back.remember(window, cx);
             window.focus(&focus_handle, cx);
         }
         let blur = on_blur.map(|on_blur| {
@@ -473,10 +496,10 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
             let submit = {
                 let state = state.clone();
                 let on_submit = on_submit.clone();
-                move |cx: &mut App| {
+                move |window: &mut Window, cx: &mut App| {
                     if let Some(on_submit) = &on_submit {
                         let text = state.read(cx).content.clone();
-                        on_submit(text);
+                        on_submit(text, window, cx);
                     }
                 }
             };
@@ -485,7 +508,7 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
                 let submit = submit.clone();
                 move |_: &Enter, window: &mut Window, cx: &mut App| {
                     if submit_on_enter || !mode.multiline() {
-                        submit(cx);
+                        submit(window, cx);
                     } else {
                         state.update(cx, |s, cx| s.insert_newline(window, cx));
                     }
@@ -498,15 +521,17 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
                     if mode.multiline() {
                         state.update(cx, |s, cx| s.insert_newline(window, cx));
                     } else {
-                        submit(cx);
+                        submit(window, cx);
                     }
                 }
             };
-            let on_submit_action = move |_: &Submit, _: &mut Window, cx: &mut App| submit(cx);
+            let on_submit_action = move |_: &Submit, window: &mut Window, cx: &mut App| submit(window, cx);
             let mouse_down = {
                 let state = state.clone();
                 let focus_handle = focus_handle.clone();
+                let give_back = give_back.clone();
                 move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+                    give_back.remember(window, cx);
                     window.focus(&focus_handle, cx);
                     state.update(cx, |s, cx| s.on_mouse_down(event, window, cx));
                 }

@@ -12,15 +12,19 @@
 
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Identifies one node in the reactive graph. Stale ids (of disposed nodes)
-/// are detected through the generation counter.
+/// are detected through the generation counter, and ids of another thread's
+/// graph through `thread`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NodeId {
     idx: u32,
     generation: u32,
+    thread: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -65,8 +69,20 @@ pub(crate) struct Node {
     kind: Kind,
     value: Option<Value>,
     state: State,
+    /// The last run (or the check whether to run) panicked, or was cut short:
+    /// what it holds can't be trusted, so it runs again when next asked. Not
+    /// the same as `Dirty`: a write must still pass through it to its
+    /// subscribers.
+    stale: bool,
+    /// Being checked by `update_if_necessary`, further up.
+    checking: bool,
     sources: Vec<NodeId>,
-    subscribers: Vec<NodeId>,
+    /// `sources` again, once there are too many to search one by one.
+    /// Boxed, as hardly any node has one and every node has the field.
+    #[allow(clippy::box_collection)]
+    source_set: Option<Box<HashSet<NodeId>>>,
+    /// In the order they subscribed, which is the order they run in.
+    subscribers: VecDeque<NodeId>,
     /// Context parent. Also the disposal owner unless `detached`.
     parent: Option<NodeId>,
     owned: Vec<NodeId>,
@@ -100,6 +116,16 @@ impl Debug {
 }
 
 impl Node {
+    /// Removes a subscriber. Those of a signal run, and are disposed, one
+    /// after the other: the one to remove is nearly always at an end.
+    fn unsubscribe(&mut self, id: NodeId) {
+        if self.subscribers.front() == Some(&id) {
+            self.subscribers.pop_front();
+        } else if let Some(at) = self.subscribers.iter().rposition(|s| *s == id) {
+            self.subscribers.remove(at);
+        }
+    }
+
     fn vacant(generation: u32) -> Self {
         Node {
             generation,
@@ -107,8 +133,11 @@ impl Node {
             kind: Kind::Root,
             value: None,
             state: State::Clean,
+            stale: false,
+            checking: false,
             sources: Vec::new(),
-            subscribers: Vec::new(),
+            source_set: None,
+            subscribers: VecDeque::new(),
             parent: None,
             owned: Vec::new(),
             cleanups: Vec::new(),
@@ -126,7 +155,14 @@ pub(crate) struct Runtime {
     owner: Cell<Option<NodeId>>,
     batch_depth: Cell<u32>,
     pending: RefCell<Vec<NodeId>>,
+    /// The stack of `mark`, kept for its memory.
+    marking: RefCell<Vec<(NodeId, State)>>,
     flushing: Cell<bool>,
+    /// Which thread's graph this is. 0 until the first node is made.
+    thread: Cell<u32>,
+    /// Made by a computation that had already disposed itself: freed when its
+    /// run ends.
+    orphans: RefCell<Vec<NodeId>>,
 }
 
 thread_local! {
@@ -138,7 +174,10 @@ thread_local! {
             owner: Cell::new(None),
             batch_depth: Cell::new(0),
             pending: RefCell::new(Vec::new()),
+            marking: RefCell::new(Vec::new()),
             flushing: Cell::new(false),
+            thread: Cell::new(0),
+            orphans: RefCell::new(Vec::new()),
         }
     };
 }
@@ -154,6 +193,34 @@ pub(crate) fn try_with_runtime(f: impl FnOnce(&Runtime)) {
 }
 
 const DISPOSED: &str = "ripplet: accessed a reactive value after its owner was disposed";
+const OTHER_THREAD: &str = "ripplet: used a signal, memo or scope on a thread other than the one that made it. \
+     Each thread has a reactive graph of its own: send the value to the other thread instead, and set the \
+     signal back on the UI thread";
+
+/// From this many sources on, a computation finds them in a set.
+const MANY_SOURCES: usize = 256;
+
+/// The first panic of several steps that must all be taken.
+#[derive(Default)]
+#[must_use = "raise the panic once the work is finished"]
+struct Caught(Option<Box<dyn Any + Send>>);
+
+impl Caught {
+    fn step(&mut self, f: impl FnOnce()) {
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(f)) {
+            self.0.get_or_insert(panic);
+        }
+    }
+
+    /// Goes on panicking, unless a panic is already on its way.
+    fn raise(self) {
+        if let Some(panic) = self.0
+            && !std::thread::panicking()
+        {
+            resume_unwind(panic);
+        }
+    }
+}
 
 impl Runtime {
     // ----- node storage ---------------------------------------------------
@@ -175,7 +242,8 @@ impl Runtime {
     /// Every live node, for devtools.
     pub(crate) fn graph(&self) -> Vec<crate::GraphNode> {
         let nodes = self.nodes.borrow();
-        let id_of = |idx: usize| NodeId { idx: idx as u32, generation: nodes[idx].generation };
+        let thread = self.thread.get();
+        let id_of = |idx: usize| NodeId { idx: idx as u32, generation: nodes[idx].generation, thread };
         nodes
             .iter()
             .enumerate()
@@ -185,7 +253,7 @@ impl Runtime {
                 kind: n.kind.public(),
                 parent: n.parent,
                 sources: n.sources.clone(),
-                subscribers: n.subscribers.clone(),
+                subscribers: n.subscribers.iter().copied().collect(),
                 location: n.debug.location,
                 type_name: n.debug.type_name,
                 changes: n.debug.changes,
@@ -202,7 +270,12 @@ impl Runtime {
     }
 
     pub(crate) fn create(&self, kind: Kind, value: Option<Value>, detached: bool, debug: Debug) -> NodeId {
-        let parent = self.owner.get().filter(|p| self.is_alive(*p));
+        let owner = self.owner.get();
+        let parent = owner.filter(|p| self.is_alive(*p));
+        if self.thread.get() == 0 {
+            static THREADS: AtomicU32 = AtomicU32::new(1);
+            self.thread.set(THREADS.fetch_add(1, Ordering::Relaxed));
+        }
         let id = {
             let mut nodes = self.nodes.borrow_mut();
             let idx = match self.free.borrow_mut().pop() {
@@ -225,15 +298,33 @@ impl Runtime {
                 ..Node::vacant(node.generation)
             };
             node.parent = parent;
-            NodeId { idx, generation: node.generation }
+            NodeId { idx, generation: node.generation, thread: self.thread.get() }
         };
         if let (Some(parent), false) = (parent, detached) {
             self.with_node(parent, |p| p.owned.push(id));
         }
+        if owner.is_some() && parent.is_none() && !detached {
+            self.orphans.borrow_mut().push(id);
+        }
         id
     }
 
+    fn is_foreign(&self, id: NodeId) -> bool {
+        id.thread != self.thread.get()
+    }
+
+    /// Panics if `id` belongs to another thread's graph. Without this, it
+    /// would name whatever this thread has in the same place.
+    fn check_thread(&self, id: NodeId) {
+        if self.is_foreign(id) {
+            panic!("{OTHER_THREAD}");
+        }
+    }
+
     fn with_node<R>(&self, id: NodeId, f: impl FnOnce(&mut Node) -> R) -> Option<R> {
+        if self.is_foreign(id) {
+            return None;
+        }
         let mut nodes = self.nodes.borrow_mut();
         match nodes.get_mut(id.idx as usize) {
             Some(node) if node.alive && node.generation == id.generation => Some(f(node)),
@@ -259,15 +350,12 @@ impl Runtime {
         self.with_node(id, |n| n.state).unwrap_or(State::Clean)
     }
 
-    fn set_state(&self, id: NodeId, state: State) {
-        self.with_node(id, |n| n.state = state);
-    }
-
     pub(crate) fn value(&self, id: NodeId) -> Value {
         self.try_value(id).expect(DISPOSED)
     }
 
     pub(crate) fn try_value(&self, id: NodeId) -> Option<Value> {
+        self.check_thread(id);
         self.with_node(id, |n| n.value.clone()).flatten()
     }
 
@@ -302,22 +390,28 @@ impl Runtime {
 
     /// Records that the running observer (if any) read `source`.
     pub(crate) fn track(&self, source: NodeId) {
+        self.check_thread(source);
         let Some(observer) = self.observer.get() else { return };
         if observer == source {
             return;
         }
         let added = self
             .with_node(observer, |n| {
-                if n.sources.contains(&source) {
-                    false
-                } else {
+                let new = match &mut n.source_set {
+                    Some(set) => set.insert(source),
+                    None => !n.sources.contains(&source),
+                };
+                if new {
                     n.sources.push(source);
-                    true
+                    if n.source_set.is_none() && n.sources.len() >= MANY_SOURCES {
+                        n.source_set = Some(Box::new(n.sources.iter().copied().collect()));
+                    }
                 }
+                new
             })
             .unwrap_or(false);
         if added {
-            self.with_node(source, |n| n.subscribers.push(observer));
+            self.with_node(source, |n| n.subscribers.push_back(observer));
         }
     }
 
@@ -346,17 +440,19 @@ impl Runtime {
 
     /// Called after a signal's value was replaced, by the code at `at`.
     pub(crate) fn notify(&self, source: NodeId, at: &'static std::panic::Location<'static>) {
-        let subscribers = self
-            .with_node(source, |n| {
-                n.debug.changes += 1;
-                n.subscribers.clone()
-            })
-            .unwrap_or_default();
+        let mut stack = self.marking.borrow_mut();
+        self.with_node(source, |n| {
+            n.debug.changes += 1;
+            stack.extend(n.subscribers.iter().rev().map(|sub| (*sub, State::Dirty)));
+        });
         if tracing()
             && let Some(node) = self.trace_node(source)
         {
+            // The tracer is code of its own: nothing is borrowed meanwhile.
+            let subscribers = std::mem::take(&mut *stack);
+            drop(stack);
             emit(crate::TraceEvent::Written { node, at });
-            for sub in &subscribers {
+            for (sub, _) in &subscribers {
                 self.with_node(*sub, |n| {
                     // Already waiting to run: the first change stays the cause.
                     if n.state != State::Dirty {
@@ -364,54 +460,138 @@ impl Runtime {
                     }
                 });
             }
+            stack = self.marking.borrow_mut();
+            *stack = subscribers;
         }
-        for sub in subscribers {
-            self.mark(sub, State::Dirty);
-        }
+        self.mark(&mut stack);
+        drop(stack);
         if self.batch_depth.get() == 0 {
             self.flush();
         }
     }
 
-    fn mark(&self, id: NodeId, state: State) {
-        let marked = self.with_node(id, |n| {
-            if n.state >= state {
-                return None;
-            }
-            let schedule = n.state == State::Clean && n.kind.is_reactive_consumer();
-            n.state = state;
-            Some((schedule, n.subscribers.clone()))
-        });
-        let Some(Some((schedule, subscribers))) = marked else { return };
-        if schedule {
-            self.pending.borrow_mut().push(id);
+    /// Marks the nodes on `stack`, last first, and what depends on them as
+    /// `Check`. No recursion: a chain may be longer than the thread's stack
+    /// is deep.
+    fn mark(&self, stack: &mut Vec<(NodeId, State)>) {
+        if stack.is_empty() {
+            return;
         }
-        for sub in subscribers {
-            self.mark(sub, State::Check);
+        let mut nodes = self.nodes.borrow_mut();
+        let mut pending = self.pending.borrow_mut();
+        while let Some((id, state)) = stack.pop() {
+            let Some(n) = nodes.get_mut(id.idx as usize) else { continue };
+            if !n.alive || n.generation != id.generation || n.state >= state {
+                continue;
+            }
+            if n.state == State::Clean && n.kind.is_reactive_consumer() {
+                pending.push(id);
+            }
+            n.state = state;
+            stack.extend(n.subscribers.iter().rev().map(|sub| (*sub, State::Check)));
         }
     }
 
     /// Brings `id` up to date, re-running it only if one of its sources
-    /// really changed.
+    /// really changed. Like `mark`, without recursion.
     pub(crate) fn update_if_necessary(&self, id: NodeId) {
-        if self.state(id) == State::Check {
-            let sources = self.with_node(id, |n| n.sources.clone()).unwrap_or_default();
-            for source in sources {
-                let is_memo = self.with_node(source, |n| matches!(n.kind, Kind::Memo(_))).unwrap_or(false);
-                if is_memo {
-                    self.update_if_necessary(source);
-                }
-                if self.state(id) == State::Dirty {
-                    break;
+        self.check_thread(id);
+        // Most are up to date, or known to be out of date: nothing to check.
+        let known = self.with_node(id, |n| match n.state {
+            State::Clean if !n.stale => Some(false),
+            State::Check if !n.stale => None,
+            _ => {
+                (n.state, n.stale) = (State::Clean, false);
+                Some(true)
+            }
+        });
+        match known {
+            None | Some(Some(false)) => return,
+            Some(Some(true)) => return self.run(id),
+            Some(None) => {}
+        }
+        /// The nodes being checked, each with its sources still to look at
+        /// (last first). If one panics, those waiting for it are left stale.
+        struct Checks<'a>(&'a Runtime, Vec<(NodeId, Option<Vec<NodeId>>)>);
+        impl Drop for Checks<'_> {
+            fn drop(&mut self) {
+                for (id, _) in self.1.drain(..) {
+                    self.0.with_node(id, |n| (n.state, n.stale, n.checking) = (State::Clean, true, false));
                 }
             }
         }
-        let dirty = self.state(id) == State::Dirty;
-        // Clean *before* running, so writes made while running re-dirty us.
-        self.set_state(id, State::Clean);
-        if dirty {
-            self.run(id);
+        let mut checks = Checks(self, vec![(id, None)]);
+        while let Some((id, sources)) = checks.1.last_mut() {
+            let id = *id;
+            if self.state(id) == State::Check {
+                let sources = sources.get_or_insert_with(|| {
+                    self.with_node(id, |n| {
+                        n.checking = true;
+                        n.sources.iter().rev().copied().collect()
+                    })
+                    .unwrap_or_default()
+                });
+                let next = std::iter::from_fn(|| sources.pop()).find(|source| {
+                    self.with_node(*source, |n| {
+                        matches!(n.kind, Kind::Memo(_)) && (n.state != State::Clean || n.stale) && !n.checking
+                    })
+                    .unwrap_or(false)
+                });
+                if let Some(source) = next {
+                    checks.1.push((source, None));
+                    continue;
+                }
+            }
+            checks.1.pop();
+            // Clean *before* running, so writes made while running re-dirty us.
+            let run = self.with_node(id, |n| {
+                let run = n.state == State::Dirty || n.stale;
+                (n.state, n.stale, n.checking) = (State::Clean, false, false);
+                run
+            });
+            if run == Some(true) {
+                self.run(id);
+            }
         }
+    }
+
+    /// Calls `f`, the run of `id`. If it panics, `id` is left stale.
+    fn attempt<R>(&self, id: NodeId, f: impl FnOnce() -> R) -> R {
+        struct Attempt<'a>(&'a Runtime, NodeId);
+        impl Drop for Attempt<'_> {
+            fn drop(&mut self) {
+                if std::thread::panicking() {
+                    self.0.with_node(self.1, |n| n.stale = true);
+                }
+            }
+        }
+        let _attempt = Attempt(self, id);
+        f()
+    }
+
+    /// Runs the body of a memo or effect as `id`. What it creates after
+    /// disposing itself has no owner left, and is freed at the end.
+    fn compute<R>(&self, id: NodeId, f: impl FnOnce() -> R) -> R {
+        struct Orphans<'a>(&'a Runtime, NodeId, usize);
+        impl Drop for Orphans<'_> {
+            fn drop(&mut self) {
+                if self.0.is_alive(self.1) {
+                    return;
+                }
+                let mut caught = Caught::default();
+                loop {
+                    let last = {
+                        let mut orphans = self.0.orphans.borrow_mut();
+                        if orphans.len() > self.2 { orphans.pop() } else { None }
+                    };
+                    let Some(orphan) = last else { break };
+                    caught.step(|| self.0.dispose(orphan));
+                }
+                caught.raise();
+            }
+        }
+        let _orphans = Orphans(self, id, self.orphans.borrow().len());
+        self.attempt(id, || self.scoped(Some(id), Some(id), f))
     }
 
     fn run(&self, id: NodeId) {
@@ -426,14 +606,15 @@ impl Runtime {
             Kind::Observer(on_invalidate) => on_invalidate(),
             Kind::Effect(f) => {
                 let _span = Span::start(self, id);
-                self.reset(id);
-                self.scoped(Some(id), Some(id), || (f.borrow_mut())());
+                let caught = self.reset(id);
+                self.compute(id, || (f.borrow_mut())());
+                caught.raise();
             }
             Kind::Memo(recompute) => {
                 let mut span = Span::start(self, id);
-                self.reset(id);
+                let caught = self.reset(id);
                 let value = self.value(id);
-                let changed = self.scoped(Some(id), Some(id), || recompute(&value));
+                let changed = self.compute(id, || recompute(&value));
                 span.changed = changed;
                 drop(span);
                 if changed {
@@ -449,6 +630,7 @@ impl Runtime {
                         });
                     }
                 }
+                caught.raise();
             }
         }
     }
@@ -475,8 +657,11 @@ impl Runtime {
         }
         let _done = Done(&self.flushing);
         let mut rounds = 0u32;
+        // What ran in the last rounds before the limit: that is what repeats.
+        // Anything else waiting then has done nothing wrong.
+        let mut repeating = HashSet::new();
         loop {
-            let batch = std::mem::take(&mut *self.pending.borrow_mut());
+            let mut batch = std::mem::take(&mut *self.pending.borrow_mut());
             if batch.is_empty() {
                 break;
             }
@@ -486,13 +671,20 @@ impl Runtime {
                 // itself (an effect writing a signal it reads, on every run).
                 // Drop what is left of this update instead of freezing the
                 // app; the next change runs these nodes again.
-                for id in batch {
-                    self.report_runaway(id);
+                let endless = rounds > 2 * RUNAWAY_ROUNDS;
+                batch.retain(|id| {
+                    if !endless && !repeating.contains(id) {
+                        return true;
+                    }
+                    self.report_runaway(*id);
                     // Clean, so the next change queues it again: stopped for
                     // this update, not dead for good.
-                    self.set_state(id, State::Clean);
-                }
-                continue;
+                    self.with_node(*id, |n| (n.state, n.stale) = (State::Clean, true));
+                    false
+                });
+            }
+            if rounds > RUNAWAY_ROUNDS - 100 {
+                repeating.extend(batch.iter().copied());
             }
             // If a node panics (an error boundary may catch it), the ones after
             // it go back in the queue instead of being lost: they are still
@@ -563,60 +755,81 @@ impl Runtime {
 
     /// Runs `f` as the body of `observer`, replacing its previous dependencies.
     pub(crate) fn run_tracked<R>(&self, observer: NodeId, f: impl FnOnce() -> R) -> R {
-        self.reset(observer);
-        self.set_state(observer, State::Clean);
-        self.scoped(Some(observer), Some(observer), f)
+        self.check_thread(observer);
+        let caught = self.reset(observer);
+        self.with_node(observer, |n| (n.state, n.stale) = (State::Clean, false));
+        let result = self.attempt(observer, || self.scoped(Some(observer), Some(observer), f));
+        caught.raise();
+        result
     }
 
     // ----- ownership & disposal ------------------------------------------
 
     /// Drops everything a computation created/subscribed during its last run.
-    fn reset(&self, id: NodeId) {
+    /// All of it, even if a cleanup panics: the caller raises that panic
+    /// once its own work is done.
+    fn reset(&self, id: NodeId) -> Caught {
+        let mut caught = Caught::default();
         let taken = self.with_node(id, |n| {
+            n.source_set = None;
             (std::mem::take(&mut n.owned), std::mem::take(&mut n.cleanups), std::mem::take(&mut n.sources))
         });
-        let Some((owned, cleanups, sources)) = taken else { return };
+        let Some((owned, cleanups, sources)) = taken else { return caught };
         // Cleanups first, so they can still read the signals of their scope.
         for cleanup in cleanups.into_iter().rev() {
-            self.untracked(cleanup);
+            caught.step(|| self.untracked(cleanup));
         }
         for child in owned.into_iter().rev() {
-            self.dispose(child);
+            caught.step(|| self.dispose(child));
         }
         for source in sources {
-            self.with_node(source, |n| n.subscribers.retain(|s| *s != id));
+            self.with_node(source, |n| n.unsubscribe(id));
         }
+        caught
     }
 
     pub(crate) fn dispose(&self, id: NodeId) {
+        if self.is_foreign(id) {
+            // Often from a `Drop`, where a panic could abort the program.
+            eprintln!(
+                "\x1b[31merror\x1b[0m {OTHER_THREAD}. A scope dropped on another thread is never freed."
+            );
+            return;
+        }
         if !self.is_alive(id) {
             return;
         }
-        self.reset(id);
+        let mut caught = self.reset(id);
         let subscribers = self.with_node(id, |n| std::mem::take(&mut n.subscribers)).unwrap_or_default();
         for sub in subscribers {
             self.with_node(sub, |n| n.sources.retain(|s| *s != id));
         }
-        let parent = self.with_node(id, |n| {
-            let parent = n.parent;
+        let vacated = self.with_node(id, |n| {
             let generation = n.generation.wrapping_add(1);
             // Dropping the value may run user `Drop` impls: do it outside the borrow.
-            let old = std::mem::replace(n, Node::vacant(generation));
-            (parent, old)
+            std::mem::replace(n, Node::vacant(generation))
         });
-        let Some((parent, old)) = parent else { return };
-        self.free.borrow_mut().push(id.idx);
-        if let Some(parent) = parent {
-            self.with_node(parent, |n| n.owned.retain(|c| *c != id));
+        if let Some(old) = vacated {
+            self.free.borrow_mut().push(id.idx);
+            if let Some(parent) = old.parent {
+                self.with_node(parent, |n| n.owned.retain(|c| *c != id));
+            }
+            self.pending.borrow_mut().retain(|p| *p != id);
+            caught.step(|| drop(old));
         }
-        self.pending.borrow_mut().retain(|p| *p != id);
-        drop(old);
+        caught.raise();
     }
 
     pub(crate) fn on_cleanup(&self, f: Box<dyn FnOnce()>) {
         let Some(owner) = self.owner.get() else {
             // No owner: nothing will ever dispose this, mirror Solid and ignore.
             return;
+        };
+        let owner = if self.is_alive(owner) {
+            owner
+        } else {
+            // Disposed itself while running: cleaned up when the run ends.
+            self.create(Kind::Root, None, false, Debug::default())
         };
         self.with_node(owner, |n| n.cleanups.push(f));
     }
@@ -701,12 +914,12 @@ pub(crate) const RUNAWAY_ROUNDS: u32 = 10_000;
 thread_local! {
     /// Creation sites already reported as runaway (in every build: a runaway
     /// effect would otherwise freeze a release app with no trace).
-    static RUNAWAYS: RefCell<std::collections::HashSet<String>> = RefCell::default();
+    static RUNAWAYS: RefCell<HashSet<String>> = RefCell::default();
 }
 
 #[cfg(debug_assertions)]
 thread_local! {
-    static WARNED: RefCell<std::collections::HashSet<&'static std::panic::Location<'static>>> = RefCell::default();
+    static WARNED: RefCell<HashSet<&'static std::panic::Location<'static>>> = RefCell::default();
     static WARNINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 

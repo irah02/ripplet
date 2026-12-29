@@ -57,6 +57,30 @@ text_area(draft).rows(1, 6).submit_on_enter().on_submit(move |text| send(text))
 # ;
 ```
 
+## Giving up an edit, and where the keys go next
+
+`on_cancel` runs when the user presses Escape in the field. The field takes
+the key, so a dialog around it stays open. `on_submit_in` is `on_submit` with
+the window at hand:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# let name = signal(String::new());
+# let renaming = signal(true);
+# fn rename(_: String) {}
+text_input(name)
+    .autofocus()
+    .on_submit(move |text| {
+        rename(text);
+        renaming.set(false);
+    })
+    .on_cancel(move |_, _| renaming.set(false))
+# ;
+```
+
+When a field disappears with the keyboard focus, as this one does, what had
+the focus before it gets it back.
+
 ## Read-only text you can copy: `selectable_text`
 
 Plain text elements can't be selected. For message bodies, logs or error
