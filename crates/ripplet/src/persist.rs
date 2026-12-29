@@ -335,7 +335,8 @@ fn merge(path: &Path, changes: &BTreeMap<String, Value>) -> std::io::Result<()> 
 /// has no locks; an error if another copy keeps it for long.
 fn lock(path: &Path) -> std::io::Result<Option<std::fs::File>> {
     let mut options = std::fs::File::options();
-    options.create(true).append(true);
+    // Not `append`: Windows refuses to lock such a file.
+    options.create(true).write(true).truncate(false);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let Ok(file) = options.open(path.with_extension("json.lock")) else { return Ok(None) };
