@@ -3,157 +3,132 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#05070d">
 <title>Ripplet: reactive desktop apps in Rust</title>
 <meta name="description" content="Ripplet is a reactive application framework for GPUI, the GPU-accelerated UI toolkit behind the Zed editor. Signals, components, commands, undo, routing and headless tests, in plain Rust.">
 <meta property="og:title" content="Ripplet: reactive desktop apps in Rust">
 <meta property="og:description" content="Change a value, and only what reads it updates. A reactive application framework for GPUI.">
 <meta property="og:image" content="https://irah02.github.io/ripplet/quire.webp">
 <meta property="og:url" content="https://irah02.github.io/ripplet/">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231746d1'/%3E%3Cg fill='none' stroke='%23fff'%3E%3Ccircle cx='16' cy='16' r='10' stroke-width='1.6' opacity='.55'/%3E%3Ccircle cx='16' cy='16' r='6' stroke-width='2'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23ff7a4d'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1530'/%3E%3Cg fill='none' stroke='%235b9bff'%3E%3Ccircle cx='16' cy='16' r='10.5' stroke-width='1.6' opacity='.5'/%3E%3Ccircle cx='16' cy='16' r='6.6' stroke-width='2'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2.8' fill='%23bfe0ff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-:root{color-scheme:light dark;
---bg:light-dark(#fff,#071130);--soft:light-dark(#edf3ff,#0c1a44);--panel:light-dark(#fff,#0f2154);
---ink:light-dark(#0a1636,#eef3ff);--dim:light-dark(#47557c,#a9b8e2);--line:light-dark(#d3def6,#223a7d);
---blue:light-dark(#1746d1,#8db0ff);--hot:light-dark(#c8400f,#ff9a73);
---water:#1746d1;--deep:#0c2a8f;--code:#081743;--codeink:#dbe6ff}
+:root{color-scheme:dark;--bg:#05070d;--tile:#0e121c;--card:#1a2030;--ink:#f1f5fd;--dim:#98a4bb;--line:#1f2738;--blue:#6ba8ff;--code:#090d17;--shadow:0 1px 0 #ffffff14 inset,0 12px 32px #000a}
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth;scroll-padding-top:72px}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
-a{color:var(--blue);text-underline-offset:3px}
-h1,h2,h3,p{margin:0}h1,h2{font-weight:600;letter-spacing:-.025em;line-height:1.08;text-wrap:balance}
-h2{font-size:clamp(30px,3.6vw,46px)}h3{font-size:20px;font-weight:600;line-height:1.3}
-code,pre{font-family:"JetBrains Mono",ui-monospace,monospace}
-:focus-visible{outline:3px solid #ff7a4d;outline-offset:3px;border-radius:6px}
-.band{padding:clamp(56px,8vw,112px) max(5vw,16px,calc(50vw - 600px))}
-.soft{background:var(--soft)}
-.lead{color:var(--dim);max-width:62ch;margin-top:16px}
-.btn{display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:12px;font:600 16px Figtree,system-ui,sans-serif;text-decoration:none;border:1.5px solid transparent;cursor:pointer}
-.solid{background:#fff;color:#0c2a8f}.ghost{color:#fff;border-color:#ffffff80;background:none}
-.solid:hover{background:#dfe9ff}.ghost:hover{background:#ffffff1f}
-
-/* The pond */
-.hero{position:relative;color:#fff;background:linear-gradient(170deg,#2a62f0,var(--water) 40%,var(--deep));overflow:hidden}
-.hero canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-nav,.top{position:relative;padding-inline:max(5vw,16px,calc(50vw - 600px))}
-nav{display:flex;align-items:center;gap:6px 26px;min-height:68px;flex-wrap:wrap}
-nav a{color:#fff;text-decoration:none;font-weight:500;font-size:16px;padding:10px 0}nav a:hover{text-decoration:underline}
-nav .logo{font-weight:700;font-size:20px;display:flex;gap:10px;align-items:center;margin-right:auto}
-.top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,64px);align-items:center;padding-block:clamp(28px,4vw,56px) clamp(48px,6vw,84px)}
-h1{font-size:clamp(38px,5.1vw,64px)}
-.top>div>p{font-size:19px;line-height:1.55;margin:22px 0 28px;color:#e2ebff;max-width:46ch}
-.cta{display:flex;flex-wrap:wrap;gap:12px}
-.pond{min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
+.w{width:min(100% - 40px,1240px);margin-inline:auto}
+h1,h2,h3,p,ul{margin:0}h1,h2,h3{font-weight:500}
+h1{font-size:clamp(74px,10.5vw,132px);letter-spacing:-.05em;line-height:.95;margin-left:-.04em}
+h2{font-size:clamp(27px,2.8vw,36px);letter-spacing:-.022em;line-height:1.15;text-wrap:balance}h3{font-size:17px;line-height:1.4}
+a{color:inherit;text-underline-offset:4px;text-decoration-color:var(--blue)}img{display:block;max-width:100%;height:auto}
+button{font:inherit;color:inherit}:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace}code{font-size:.88em;overflow-wrap:anywhere}
+pre{margin:0;overflow-x:auto;background:var(--code);color:#cfdaf0;border-radius:16px;border:1px solid var(--line);padding:20px 22px;font-size:14px;line-height:1.65}
+.dim{color:var(--dim)}.dim a,.dim code,.dim b{color:var(--ink);font-weight:500}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 28px;border-radius:25px;border:0;text-decoration:none;font-weight:500;font-size:17px;color:#fff;cursor:pointer;
+background:linear-gradient(#273042,#0f1420);box-shadow:0 0 0 1px #ffffff2e,0 0 0 2.5px #0f1420 inset,0 2px 5px #ffffff38 inset,0 -5px 10px #ffffff14 inset;transition:filter .2s}
+.btn:hover{filter:brightness(1.18)}.btn.main{background:linear-gradient(#5fa6ff,#1f62ea 62%,#174fd0);box-shadow:0 0 0 1px #9cc8ff,0 0 0 2.5px #1b55d6 inset,0 3px 6px #ffffff80 inset,0 -6px 12px #7db6ff66 inset,0 6px 34px #2f74ff59}
+.btn.sm{min-height:44px;padding:0 18px;font-size:15px}
+nav{display:flex;align-items:center;gap:4px 28px;min-height:64px;font-weight:500;font-size:15px}
+nav a{text-decoration:none;padding:10px 0}nav a:hover{color:var(--blue)}nav a:first-child{display:flex;gap:9px;align-items:center;font-size:16px;font-weight:600}nav a:last-child{margin-left:auto}
+header{position:relative}header>*:not(canvas){position:relative}
+#light{position:absolute;top:0;left:50%;width:100vw;height:calc(100% + 110px);transform:translateX(-50%)}
+.top,.sys{pointer-events:none}.top a,.sys a{pointer-events:auto}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;padding-top:clamp(28px,5vw,64px)}
+.top h2{font-size:clamp(25px,3vw,38px);margin-top:22px}.top p{font-size:18px;max-width:46ch;margin:16px 0 28px;color:#b4bfd4}
+.go{display:flex;flex-wrap:wrap;gap:12px}#drop{height:clamp(330px,38vw,500px)}
+.sys{display:flex;flex-wrap:wrap;justify-content:space-between;gap:18px 36px;padding-top:26px;font-size:20px;line-height:1.35}.sys small{display:block;font-size:14px;color:#a9b5cb}.sys a{text-decoration:none}.sys a:hover{color:var(--blue)}
+section{padding-top:clamp(84px,11vw,150px)}
+.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 40px;align-items:end;margin-bottom:36px}.head p{max-width:56ch}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,5vw,72px);align-items:center}
+.facts{margin:26px 0 0;padding:0;list-style:none}.facts li{padding:13px 0;border-top:1px solid var(--line);color:var(--dim)}.facts b{font-weight:500;color:var(--ink)}
+.panel{background:var(--tile);border-radius:20px;padding:clamp(16px,2.6vw,34px)}.panel pre{border-color:#ffffff12}
 #graph{display:block;width:100%;height:auto;overflow:visible}
-#graph .edge{fill:none;stroke:#ffffff4d;stroke-width:1.6}
-#graph .edge.on{stroke:#fff;stroke-width:2.6}
-#graph rect{fill:#0b2a92;stroke:#ffffff59;stroke-width:1.4}
-#graph text{fill:#fff;font:600 17px Figtree,system-ui,sans-serif}
-#graph .kind{font-weight:500;font-size:14px;fill:#c9d8ff}
-#graph .val{font:600 17px "JetBrains Mono",monospace;text-anchor:end}
-#graph .hit rect{fill:#ffe9df;stroke:#ff7a4d;stroke-width:3}#graph .hit text{fill:#7c2506}
-#graph .same rect{stroke:#fff;stroke-width:2.4;stroke-dasharray:5 5}
-.drops{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 14px}
-.drops .btn{background:#ff7a4d;color:#2b0b00}.drops .btn:hover{background:#ff9a76}
-pre{margin:0;overflow-x:auto;background:var(--code);color:var(--codeink);border-radius:14px;padding:18px 20px;font-size:14px;line-height:1.65}
-#trace{min-height:166px;background:#061038;border:1px solid #ffffff2b}
-#trace b{color:#ffb59a;font-weight:600}#trace i{font-style:normal;color:#93a9e6}
-.top .pond .note{font-size:14px;color:#c9d8ff;margin:10px 0 0;max-width:none}
-
-.split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,5vw,72px);align-items:start}
-.k{color:#ff9d7c}.s{color:#9fe0c4}.c{color:#8ba0dc}.f{color:#a8c4ff}
-.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
-.tabs button{min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);font:600 15px Figtree,system-ui,sans-serif;cursor:pointer}
-.tabs button[aria-selected=true]{background:#1746d1;border-color:#1746d1;color:#fff}
-.facts{margin:28px 0 0;padding:0;list-style:none}
-.facts li{padding:14px 0;border-top:1px solid var(--line)}.facts b{font-weight:600}
-
-/* One command */
-.place{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,3vw,30px);min-height:300px;display:flex;flex-direction:column;justify-content:center;gap:18px}
-.place>div:first-child{margin:auto;width:min(100%,480px)}
-.place p{color:var(--dim);font-size:16px}
-.ui{background:#1b1d22;color:#e8eaef;border-radius:12px;padding:8px;font-size:15px;box-shadow:0 14px 34px #04103a40}
-.ui div{display:flex;justify-content:space-between;gap:16px;padding:9px 12px;border-radius:7px}
-.ui .now{background:#2f6cf6;color:#fff}.ui span{color:#a5abb8}.ui .now span{color:#dfe8ff}
-kbd{display:inline-block;font:600 22px Figtree,system-ui,sans-serif;padding:14px 20px;border-radius:12px;background:var(--bg);border:1.5px solid var(--line);border-bottom-width:5px;margin:4px}
-
-.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px clamp(24px,3vw,44px);margin-top:44px}
-.grid a{color:inherit;text-decoration:none;border-top:2px solid var(--blue);padding-top:16px;display:block}
-.grid a:hover h3{text-decoration:underline}.grid p{color:var(--dim);font-size:16px;margin-top:6px}
-
-.apps{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:36px 24px;margin-top:40px}
-.apps a{color:inherit;text-decoration:none;grid-column:span 6}.apps .w{grid-column:span 12}
-.apps a:hover h3{text-decoration:underline}
-.apps img{display:block;width:100%;height:auto;border-radius:14px;object-fit:cover;object-position:top;aspect-ratio:16/10;background:#111;border:1px solid var(--line);margin-bottom:14px}
-.apps .w img{aspect-ratio:21/10}.apps p{color:var(--dim);font-size:16px}
-
-.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin:44px 0 20px}
-.nums strong{display:block;font-size:clamp(38px,5vw,62px);font-weight:600;letter-spacing:-.03em;line-height:1.1;color:var(--blue)}
-.small{font-size:15px;color:var(--dim);max-width:75ch}
-.end{background:linear-gradient(190deg,var(--water),var(--deep));color:#fff}
-.end .lead{color:#dce7ff}.end pre{margin:28px 0;border:1px solid #ffffff2b;background:#061038}
-.end a:not(.btn){color:#fff}
-footer{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:64px;padding-top:22px;border-top:1px solid #ffffff40;font-size:15px}
-footer span{margin-right:auto;color:#dce7ff}
-@media(max-width:900px){.top,.split{grid-template-columns:minmax(0,1fr)}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){nav .opt{display:none}nav{gap:6px 18px}.grid,.nums{grid-template-columns:minmax(0,1fr)}.apps a{grid-column:span 12}.apps .w img{aspect-ratio:16/10}pre{font-size:13px;padding:16px}#trace{font-size:11.5px}.pond{margin-top:28px}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+#graph .edge{fill:none;stroke:#ffffff26;stroke-width:1.6;transition:stroke .3s}#graph .edge.on{stroke:#6ba8ff;stroke-width:2.6;filter:drop-shadow(0 0 6px #3f86ff)}
+#graph rect{fill:#161c2b;stroke:#ffffff24;stroke-width:1.4;transition:fill .3s}#graph text{fill:#eef3fd;font:500 17px Figtree,system-ui,sans-serif}
+#graph .kind{font-size:14px;fill:#8e9bb4}#graph .val{font:600 17px "JetBrains Mono",monospace;text-anchor:end}
+#graph .hit rect{fill:#1f5fe6;stroke:#a5ccff;stroke-width:2;filter:drop-shadow(0 0 14px #2f74ff99)}#graph .hit .kind{fill:#d3e4ff}
+#graph .same rect{stroke:#8fb9f5;stroke-width:2;stroke-dasharray:5 5}
+.drops{display:flex;flex-wrap:wrap;gap:10px;margin:24px 0 16px}#trace{min-height:170px}#trace b{color:#8fc0ff;font-weight:600}#trace i{font-style:normal;color:#8e9bb4}
+.k{color:#8ab6ff}.s{color:#9fe0c4}.c{color:#7f8ca6}.f{color:#c6b8ff}
+.tabs{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:14px;background:var(--tile);border:1px solid var(--line);border-radius:15px;padding:3px;width:fit-content}
+.tabs button{min-height:42px;padding:0 15px;border-radius:12px;border:0;background:none;font-weight:500;font-size:15px;cursor:pointer;color:var(--dim)}.tabs button[aria-selected=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 0 #ffffff1f inset}
+.place{background:var(--tile);border-radius:20px;padding:clamp(18px,3vw,30px);min-height:310px;display:flex;flex-direction:column;justify-content:center;gap:18px}.place>div:first-child{margin:auto;width:min(100%,460px)}.place p{color:var(--dim);font-size:15px}
+.ui{background:var(--card);border-radius:12px;padding:8px;font-size:15px;box-shadow:var(--shadow)}.ui div{display:flex;justify-content:space-between;gap:16px;padding:9px 12px;border-radius:7px}.ui .now{background:#2263e8;color:#fff}.ui span{color:var(--dim)}.ui .now span{color:#dbe8ff}
+kbd{display:inline-block;font:600 22px Figtree,system-ui,sans-serif;padding:14px 20px;border-radius:12px;background:linear-gradient(#2a3348,#161c2a);box-shadow:0 0 0 1px #ffffff24,0 2px 3px #ffffff30 inset,0 5px 0 #0a0e17;margin:4px}
+.apps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px 20px}.apps a{text-decoration:none}.apps .wide{grid-column:1/-1}
+.apps span{display:block;background:var(--tile);border-radius:20px;padding:clamp(10px,2.2vw,28px);margin-bottom:16px}.apps img{width:100%;border-radius:9px;outline:1px solid #ffffff1a;object-fit:cover;object-position:top}.apps a:not(.wide) img{aspect-ratio:16/10}.apps a:hover h3{color:var(--blue)}.apps p{color:var(--dim);font-size:15px;max-width:70ch}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px 20px}.tiles p{color:var(--dim);font-size:15px;margin-top:3px;max-width:44ch}.tiles p a{color:var(--ink)}
+.box{height:264px;border-radius:20px;background:var(--tile);overflow:hidden;position:relative;margin-bottom:16px;display:grid;place-items:center}
+.win{width:min(86%,310px);background:var(--card);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;font-size:14px}.win header{position:static;display:flex;gap:6px;align-items:center;padding:10px 12px;border-bottom:1px solid #ffffff12}.win header i{width:9px;height:9px;border-radius:50%;background:#ffffff2b}.win header span{margin-left:6px;color:var(--dim);font-size:13px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 14px;height:38px}
+.mini{border:0;background:#ffffff14;border-radius:9px;min-height:40px;padding:0 14px;cursor:pointer;font-size:14px}.mini:disabled{opacity:.35;cursor:default}
+#shapes{height:112px;position:relative}#shapes i{position:absolute;bottom:22px;width:44px;height:44px;border-radius:12px;background:linear-gradient(#5fa6ff,#1f62ea);box-shadow:0 2px 4px #ffffff66 inset;transition:.3s cubic-bezier(.2,.9,.3,1.2)}#shapes i.gone{opacity:0;transform:scale(.4)}
+#list{height:172px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#ffffff30 #0000}#list>div{position:relative}#list .row{position:absolute;left:0;right:0;border-bottom:1px solid #ffffff0d}
+.dock{display:grid;height:176px;grid-template-columns:var(--a,38%) 11px minmax(0,1fr)}.dock>div{padding:12px 14px;color:var(--dim)}.dock b{display:block;color:var(--ink);font-weight:500;margin-bottom:8px}.dock i{display:block;height:6px;border-radius:3px;background:#ffffff1c;margin:9px 0}
+.dock button{border:0;padding:0;background:linear-gradient(90deg,#0000 4px,#ffffff24 4px 6px,#0000 6px);cursor:col-resize;touch-action:none}.dock button:hover,.dock.move button{background:linear-gradient(90deg,#0000 4px,#5b9bff 4px 6px,#0000 6px)}
+.old{opacity:.45}#fetch .row span{transition:opacity .25s}.spin{width:14px;height:14px;border-radius:50%;border:2px solid #ffffff30;border-top-color:#6ba8ff;animation:sp .8s linear infinite;visibility:hidden}.busy .spin{visibility:visible}@keyframes sp{to{rotate:1turn}}
+.win.shut{transform:scale(.86) translateY(26px);opacity:0}.win{transition:transform .35s,opacity .3s}.sw{width:46px;height:27px;border-radius:14px;border:0;background:#ffffff26;position:relative;cursor:pointer;transition:.2s}.sw::after{content:"";position:absolute;left:3px;top:3px;width:21px;height:21px;border-radius:50%;background:#fff;transition:.2s}.sw[aria-checked=true]{background:#2f74ff}.sw[aria-checked=true]::after{left:22px}
+#dev{display:grid;gap:8px;width:min(86%,310px)}#dev>*{border-radius:10px;background:var(--card);padding:0 14px;height:46px;display:flex;align-items:center;justify-content:space-between;font:14px "JetBrains Mono",monospace;outline:1.5px solid #0000}#dev span{color:var(--dim)}#dev .lit{animation:lit .8s}@keyframes lit{0%{outline-color:#6ba8ff;background:#1f4fae}100%{outline-color:#6ba8ff00}}
+.more{display:flex;flex-wrap:wrap;gap:4px 28px;margin-top:44px;padding-top:20px;border-top:1px solid var(--line)}.more a{padding:9px 0}
+.big{display:grid;grid-template-columns:2fr 1fr 1fr;gap:28px;align-items:end}.big strong{font-weight:400;letter-spacing:-.035em;font-size:32px;line-height:1.1;display:block;margin-bottom:6px}.big div:first-child strong{font-size:clamp(64px,8.6vw,112px)}
+.last{text-align:center;padding-top:clamp(100px,13vw,180px)}.last h2{font-size:clamp(34px,5vw,62px);letter-spacing:-.035em}.last>p{margin:16px auto 24px;max-width:60ch}.last .go{justify-content:center}.last pre{width:fit-content;max-width:100%;margin:0 auto 26px;text-align:left}
+.last svg{display:block;width:100vw;margin:clamp(20px,4vw,50px) 0 0 calc(50% - 50vw);height:auto}
+.last svg ellipse{animation:wave 5s linear infinite;transform-origin:600px 330px;animation-delay:calc(var(--i)*-1s)}@keyframes wave{0%{transform:scale(.08);opacity:0}25%{opacity:1}100%{transform:scale(1.25);opacity:0}}
+footer{display:flex;flex-wrap:wrap;gap:8px 28px;padding:26px 0 44px;font-size:15px}footer p{margin-right:auto}
+@media(max-width:900px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.head,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){.top,.tiles,.apps{grid-template-columns:minmax(0,1fr)}#drop{height:300px}.big{grid-template-columns:1fr 1fr}.big div:first-child{grid-column:1/-1}.hide{display:none}pre{font-size:13px;padding:16px}#trace{font-size:11.5px}.tabs button{padding:0 12px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}.last svg ellipse{opacity:calc(.9 - var(--i)*.15);transform:scale(calc(.25 + var(--i)*.22))}}
 </style>
 </head>
 <body>
-<header class="hero" id="hero">
-  <canvas id="water" aria-hidden="true"></canvas>
-  <nav aria-label="Main">
-    <a class="logo" href="./"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="#fff" aria-hidden="true"><circle cx="14" cy="14" r="12.4" stroke-width="1.4" opacity=".55"/><circle cx="14" cy="14" r="7.6" stroke-width="2"/><circle cx="14" cy="14" r="3.2" fill="#ff7a4d" stroke="none"/></svg>Ripplet</a>
-    <a href="quick-start.html">Guide</a>
-    <a class="opt" href="#apps">Apps</a>
-    <a class="opt" href="https://docs.rs/ripplet">API</a>
-    <a href="https://github.com/irah02/ripplet">GitHub</a>
-  </nav>
+<div class="w">
+<header>
+  <canvas id="light" aria-hidden="true"></canvas>
+  <nav aria-label="Main"><a href="./"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1530'/%3E%3Cg fill='none' stroke='%235b9bff'%3E%3Ccircle cx='16' cy='16' r='10.5' stroke-width='1.6' opacity='.5'/%3E%3Ccircle cx='16' cy='16' r='6.6' stroke-width='2'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2.8' fill='%23bfe0ff'/%3E%3C/svg%3E" width="28" height="28" alt="">Ripplet</a><a href="quick-start.html">Guide</a><a class="hide" href="#apps">Apps</a><a class="hide" href="https://docs.rs/ripplet">API</a><a href="https://github.com/irah02/ripplet">GitHub</a></nav>
   <div class="top">
     <div>
-      <h1>Change a value. Only what reads it updates.</h1>
-      <p>Ripplet is a reactive framework for desktop apps in Rust. It runs on GPUI, the GPU-accelerated toolkit behind the Zed editor, and brings signals, components, commands, undo and headless tests.</p>
-      <div class="cta"><a class="btn solid" href="quick-start.html">Get started</a><a class="btn ghost" href="https://github.com/irah02/ripplet">View on GitHub</a></div>
+      <h1>Ripplet</h1>
+      <h2>Change a value. Only what reads it updates.</h2>
+      <p>A framework for desktop apps in Rust. You describe the interface once, and Ripplet redraws just the parts that changed. It runs on GPUI, the GPU-accelerated toolkit behind the Zed editor.</p>
+      <div class="go"><a class="btn main" href="quick-start.html">Get started</a><a class="btn" href="https://github.com/irah02/ripplet">Source code</a></div>
     </div>
-    <div class="pond">
-      <svg id="graph" viewBox="0 0 640 330" role="img" aria-label="Signals on the left feed memos in the middle, which feed components on the right"></svg>
-      <div class="drops" role="group" aria-label="Change a signal">
-        <button class="btn" id="drop-quantity">Add one item</button>
-        <button class="btn" id="drop-price">Raise the price</button>
-        <button class="btn" id="drop-note">Edit the note</button>
-      </div>
-      <pre id="trace" aria-live="polite"></pre>
-      <p class="note">A model of Ripplet’s rules, running in this page. A test prints your own app’s trace like this with <code>RIPPLET_TRACE=1</code> (on <code>main</code> now, in the next release).</p>
-    </div>
+    <div id="drop"></div>
   </div>
+  <div class="sys"><div>Linux<small>Wayland and X11</small></div><div>macOS<small>tested on every change</small></div><div>Windows<small>tested on every change</small></div><a href="https://crates.io/crates/ripplet">crates.io<small>version 2.3</small></a><a href="stability.html">Stable<small>follows SemVer</small></a></div>
 </header>
 
-<main>
-<section class="band">
-  <div class="split">
-    <div>
-      <h2>State without the plumbing</h2>
-      <p class="lead">In plain GPUI you reach state through an entity and say when it changed. A signal is <code>Copy</code>: move it into a handler, an async task or a child, and write to it. What read it re-renders.</p>
-      <ul class="facts">
-        <li><b>Still GPUI underneath.</b> Everything renders to plain GPUI elements, with the same styling methods. Mix in your own views either way.</li>
-        <li><b>Setup runs once.</b> Create state in the outer closure; only the inner one runs again.</li>
-        <li><b>Mistakes are named.</b> Debug builds warn about render loops and point at the line.</li>
-      </ul>
+<section>
+  <div class="two">
+    <div><h2>See how far one click travels</h2>
+      <p class="dim" style="margin-top:14px">A small shopping cart, made of the same pieces your app would be. Press a button and follow the change. When a total comes out the same as before, the ripple stops there.</p>
+      <ul class="facts"><li><b>Signals</b> hold what can change.</li><li><b>Memos</b> work something out from them, once.</li><li><b>Components</b> draw it, and only redraw when they must.</li></ul>
+      <p class="dim" style="font-size:14px;margin-top:20px">This is a model of Ripplet’s rules. Your own tests print a trace like this one with <code>RIPPLET_TRACE=1</code>.</p>
     </div>
-    <div>
-      <div class="tabs" role="tablist" aria-label="The same counter" id="code-tabs"></div>
-      <pre id="code" role="tabpanel" tabindex="0"></pre>
+    <div class="panel" id="cart">
+      <svg id="graph" viewBox="0 0 640 330" role="img" aria-label="Signals on the left feed memos in the middle, which feed components on the right"></svg>
+      <div class="drops" role="group" aria-label="Change a signal"><button class="btn main sm" id="drop-quantity">Add one item</button><button class="btn sm" id="drop-price">Raise the price</button><button class="btn sm" id="drop-note">Edit the note</button></div>
+      <pre id="trace"></pre>
     </div>
   </div>
 </section>
 
-<section class="band soft">
-  <h2>Define an action once. It works everywhere.</h2>
-  <p class="lead">Desktop apps repeat every action in a menu, a shortcut, a palette and more. In Ripplet you register one command, and the rest follows from it.</p>
-  <div class="split" style="margin-top:40px">
+<section>
+  <div class="two">
+    <div><h2>Write what it shows, not when to redraw it</h2>
+      <p class="dim" style="margin-top:14px">A signal is <code>Copy</code>. Move it into a click handler, an async task or a child component, and write to it from there. No entity to pass around, no redraw to ask for.</p>
+      <ul class="facts"><li><b>Still GPUI underneath.</b> Same elements, same styling methods. Mix in your own views either way.</li><li><b>Setup runs once.</b> State lives in the outer closure. Only the inner one runs again.</li><li><b>Mistakes come with a line number.</b> Debug builds catch render loops and show you where they start.</li></ul>
+    </div>
+    <div><div class="tabs" role="tablist" aria-label="The same counter" id="code-tabs"></div><pre id="code" role="tabpanel" tabindex="0"></pre></div>
+  </div>
+</section>
+
+<section>
+  <div class="head"><h2>Define an action once, use it everywhere</h2><p class="dim">Desktop apps repeat every action in a menu, a shortcut, a palette and an undo list. With Ripplet you write one command and get all of them.</p></div>
+  <div class="two">
 <pre><span class="k">command</span>::<span class="f">register</span>(
     <span class="k">Command</span>::<span class="f">new</span>(<span class="s">"layer.add"</span>, <span class="s">"Add layer"</span>)
         .<span class="f">category</span>(<span class="s">"Layer"</span>)
@@ -163,34 +138,38 @@ footer span{margin-right:auto;color:#dce7ff}
             doc.<span class="f">update</span>(|d| d.<span class="f">add_layer</span>())
         }),
 );</pre>
-    <div>
-      <div class="tabs" role="tablist" aria-label="Where the command appears" id="place-tabs"></div>
-      <div class="place" id="place" role="tabpanel" tabindex="0"></div>
-    </div>
+    <div id="everywhere"><div class="tabs" role="tablist" aria-label="Where the command appears" id="place-tabs"></div><div class="place" id="place" role="tabpanel" tabindex="0"></div></div>
   </div>
 </section>
 
-<section class="band" id="apps">
-  <h2>Real apps are built with it</h2>
-  <p class="lead">Each one uses only Ripplet’s public API, and its source is open.</p>
+<section id="apps">
+  <div class="head"><h2>Built with it</h2><p class="dim">Whole apps, not demos. Each one uses only what Ripplet offers you too, and you can read all of the source.</p></div>
   <div class="apps">
-    <a class="w" href="https://github.com/irah02/quire"><img src="quire.webp" width="1400" height="949" alt="Quire showing a PDF with thumbnails and a search for the word ripple" loading="lazy"><h3>Quire</h3><p>A PDF reader and workbench: search, comments, forms, signatures, redaction, page organizing and OCR, with more than 200 commands.</p></a>
-    <a href="https://github.com/irah02/prism"><img src="prism.webp" width="1400" height="756" alt="Prism editing a picture, with tool, color and layer panels" loading="lazy"><h3>Prism</h3><p>A layered image editor with blend modes, adjustment layers, live filters and docked panels.</p></a>
-    <a href="https://github.com/irah02/solar-explorer"><img src="earth.webp" style="object-position:center" width="1400" height="1051" alt="Earth, Mars and Jupiter where they really are on 27 December 2026" loading="lazy"><h3>Solar System</h3><p>An interactive 3D orrery with the planets where they really are today, ray-traced on every CPU core.</p></a>
+    <a class="wide" href="https://irah02.github.io/quire/"><span><img src="quire.webp" width="1400" height="900" alt="Quire showing a PDF page with a highlighted passage" loading="lazy"></span><h3>Quire</h3><p>A PDF app: read, search, comment, sign, redact, edit text and organize pages.</p></a>
+    <a href="https://github.com/irah02/prism"><span><img src="prism.webp" width="1400" height="756" alt="Prism editing a picture, with tool, color and layer panels" loading="lazy"></span><h3>Prism</h3><p>An image editor with layers, blend modes, live filters and panels you can move.</p></a>
+    <a href="https://github.com/irah02/solar-explorer"><span><img src="earth.webp" style="object-position:center" width="1400" height="1051" alt="Earth, Mars and Jupiter where they really are on 27 December 2026" loading="lazy"></span><h3>Solar System</h3><p>The planets where they really are today, in 3D.</p></a>
   </div>
 </section>
 
-<section class="band soft">
-  <div class="split">
-    <div>
-      <h2>Test the real app, without a screen</h2>
-      <p class="lead">Tests open real GPUI windows with no display. Click, type and press keys, then check what the app did, and how much work it took.</p>
-      <ul class="facts">
-        <li><b>Work you can pin down.</b> Counts of writes, effects and renders are the same on every machine, so a test can catch an effect that starts to run too often.</li>
-        <li><b>Ask why.</b> <code>trace.why("cart.rs:31")</code> follows a redraw back through memos and effects to the line that set the value, and the click that ran it.</li>
-        <li><b>Quick.</b> Quire opens its whole interface and a PDF headlessly in under a tenth of a second.</li>
-      </ul>
-      <p style="margin-top:20px"><a href="testing.html">Read about testing</a></p>
+<section>
+  <div class="head"><h2>The parts you’d otherwise write yourself</h2><p class="dim">Small working models of what’s included. Click, drag and scroll them.</p></div>
+  <div class="tiles">
+    <div><div class="box"><div class="win" id="undo"><div id="shapes"></div><div class="row" style="height:56px;border-top:1px solid #ffffff12"><button class="mini" id="back">Undo</button><span class="dim" id="step"></span><button class="mini" id="forth">Redo</button></div></div></div><h3>Undo and redo</h3><p>Name the signals that make up a document. Ripplet keeps the history, one step per action. <a href="commands.html">Commands</a></p></div>
+    <div><div class="box"><div class="win" id="long"><div class="row"><b style="font-weight:500">10,000 rows</b><span class="dim" id="built"></span></div><div id="list" tabindex="0" aria-label="A long list"><div></div></div></div></div><h3>Long lists</h3><p>Only the rows in view exist, so ten thousand scroll like ten. <a href="lists.html">Lists</a></p></div>
+    <div><div class="box"><div class="win"><div class="dock" id="dock"><div><b>Layers</b><i></i><i style="width:70%"></i><i style="width:84%"></i></div><button aria-label="Resize the panels"></button><div><b>Canvas</b><i style="width:60%"></i><i></i><i style="width:78%"></i></div></div></div></div><h3>Panels people arrange</h3><p>Splits, tabs and docks that remember where they were put. <a href="panels-and-layout.html">Panels and layout</a></p></div>
+    <div><div class="box"><div class="win" id="fetch"><div class="row" style="height:56px"><b style="font-weight:500">Weather</b><div class="spin"></div><button class="mini" id="again">Refresh</button></div><div class="row"><span class="dim">Lisbon</span><span>18°</span></div><div class="row"><span class="dim">Oslo</span><span>−3°</span></div><div class="row" style="margin-bottom:8px"><span class="dim">Osaka</span><span>9°</span></div></div></div><h3>Async data</h3><p>The old answer stays on screen until the new one arrives. No flicker, no blank panel. <a href="async.html">Async</a></p></div>
+    <div><div class="box"><div class="win" id="saved"><header><i></i><i></i><i></i><span>Settings</span></header><div class="row" style="height:58px"><span>Show the grid</span><button class="sw" role="switch" aria-checked="false" aria-label="Show the grid"></button></div><div class="row" style="height:58px;border-top:1px solid #ffffff12"><span class="dim">Then close the app</span><button class="mini" id="quit">Close</button></div></div></div><h3>State that survives a restart</h3><p>Write <code>persisted</code> in place of <code>signal</code>. That’s the whole change. <a href="persistence.html">Saved state</a></p></div>
+    <div><div class="box"><div id="dev"></div></div><h3>Devtools</h3><p>Watch components light up as they redraw, and click one to learn why it did. <a href="devtools.html">Devtools</a></p></div>
+  </div>
+  <div class="more"><a href="forms.html">Forms</a><a href="routing.html">Routing</a><a href="editors.html">Canvas, timeline and grid</a><a href="drag-and-drop.html">Drag and drop</a><a href="plugins.html">Plugins</a><a href="automation.html">Automation</a><a href="accessibility.html">Accessibility</a><a href="packaging.html">Packaging</a></div>
+</section>
+
+<section>
+  <div class="two">
+    <div><h2>Test the real app without a screen</h2>
+      <p class="dim" style="margin-top:14px">Tests open real windows with no display attached. Click, type and press keys, then check what the app did and how much work it took.</p>
+      <ul class="facts"><li><b>Counts, not stopwatches.</b> The number of writes, effects and redraws is the same on every computer, so a test can fail when an effect starts running too often.</li><li><b>Ask why.</b> <code>trace.why("cart.rs:31")</code> follows a redraw back to the line that set the value, and the click behind it.</li></ul>
+      <p style="margin-top:22px"><a href="testing.html">Read about testing</a></p>
     </div>
 <pre><span class="c">#[gpui::test]</span>
 <span class="k">fn</span> <span class="f">adding_an_item_updates_the_total</span>(cx: &amp;<span class="k">mut</span> TestAppContext) {
@@ -207,35 +186,145 @@ footer span{margin-right:auto;color:#dce7ff}
   </div>
 </section>
 
-<section class="band">
-  <h2>What an app needs is already here</h2>
-  <div class="grid" id="parts"></div>
+<section>
+  <div class="head"><h2>The reactive part costs next to nothing</h2><p class="dim">Release build, version 2.3. Run <code>cargo bench -p ripplet-reactive</code> to get your own numbers. Drawing usually costs far more; <a href="performance.html">here’s what redraws and why</a>.</p></div>
+  <div class="big"><div><strong>0.05 ms</strong><span class="dim">for one write that re-runs 1,000 effects</span></div><div><strong>0.10 ms</strong><span class="dim">to create and drop 1,000 signals</span></div><div><strong>5 µs</strong><span class="dim">for 100 writes in one batch</span></div></div>
 </section>
 
-<section class="band soft">
-  <h2>The reactive core stays out of the way</h2>
-  <div class="nums">
-    <div><strong>94 µs</strong>to create and dispose 1,000 signals</div>
-    <div><strong>4.8 µs</strong>for 100 batched writes and the effect that reads them</div>
-    <div><strong>0.42 ms</strong>for one write that re-runs 1,000 effects</div>
-  </div>
-  <p class="small">Release build on an Intel Core i5-11400H laptop, December 2026. Run <code>cargo bench -p ripplet-reactive</code> for yours. Drawing usually costs more than this; the guide explains <a href="performance.html">what re-renders and why</a>.</p>
-</section>
-</main>
-
-<section class="band end">
-  <h2>Have a window open today</h2>
-  <p class="lead">The template comes with a menu, a saved counter and a headless test. You need Rust 1.100 or newer; Linux also needs a few <a href="quick-start.html#requirements">system libraries</a>.</p>
+<section class="last">
+  <h2>Have a window open today</h2><p class="dim">The starter app has a menu, a saved counter and a test. You need Rust 1.100 or newer, and on Linux a few <a href="quick-start.html#requirements">system libraries</a>.</p>
 <pre>cargo install cargo-generate
 cargo generate --git https://github.com/irah02/ripplet templates/app</pre>
-  <div class="cta"><a class="btn solid" href="quick-start.html">Read the quick start</a><a class="btn ghost" href="coming-from-js.html">Coming from React or Solid</a></div>
-  <p class="lead" style="font-size:16px;margin-top:28px">Ripplet 2 is stable and follows SemVer, on Linux, macOS and Windows. GPUI itself is still before 1.0, so its upgrades arrive in Ripplet’s minor releases. <a href="stability.html">What that means for you</a></p>
-  <footer><span>MIT or Apache-2.0</span><a href="introduction.html">Guide</a><a href="https://docs.rs/ripplet">API</a><a href="https://crates.io/crates/ripplet">crates.io</a><a href="https://github.com/irah02/ripplet/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/irah02/ripplet-examples">Examples</a></footer>
+  <div class="go"><a class="btn main" href="quick-start.html">Get started</a><a class="btn" href="coming-from-js.html">Coming from React or Solid</a></div>
+  <svg viewBox="0 0 1200 330" fill="none" aria-hidden="true"><defs><linearGradient id="g"><stop stop-color="#1f62ea" stop-opacity="0"/><stop offset=".3" stop-color="#2f74ff"/><stop offset=".5" stop-color="#b5dcff"/><stop offset=".7" stop-color="#2f74ff"/><stop offset="1" stop-color="#1f62ea" stop-opacity="0"/></linearGradient><filter id="b" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="9"/></filter></defs><g id="waves" stroke="url(#g)"></g></svg>
+  <footer class="dim"><p>MIT or Apache 2.0</p><a href="introduction.html">Guide</a><a href="https://docs.rs/ripplet">API</a><a href="https://github.com/irah02/ripplet/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/irah02/ripplet-examples">Examples</a></footer>
 </section>
+</div>
 
 <script>
 {
-const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion:reduce)');
+const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+// A drop over dark water. A click on the water makes a ripple there.
+{
+  const c = $('light'), gl = c.getContext('webgl', {antialias: false});
+  const src = `precision highp float;uniform vec2 R,C;uniform vec2 M;uniform float S,T,D;uniform vec3 K[5];
+  // Written out: pow() of a negative number and smoothstep() with its edges
+  // swapped are undefined in GLSL, and Macs do give other results.
+  float sq(float x){return x*x;}
+  float ease(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
+  const vec3 eye=vec3(0.,1.55,-4.);
+  float wave(float r,float age){if(age<=0.)return 0.;float front=age*1.05,x=r-front;return cos(x*11.)*exp(-x*x*3.2)*exp(-age*.42)/(1.+r*.55);}
+  float height(vec2 p){
+    float r=length(p),h=.55*cos(r*9.-T*3.1)*exp(-r*.62)*ease(0.,.25,r+.1);
+    for(int i=0;i<5;i++)h+=1.5*wave(length(p-K[i].xy),T-K[i].z);
+    h+=.05*sin(p.x*2.1+T*.6)*sin(p.y*1.7-T*.5);
+    return h*.05;}
+  vec3 sky(vec3 d){
+    float a=M.x*.5;d.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*d.xz;
+    vec3 s=mix(vec3(.010,.016,.036),vec3(.02,.05,.15),pow(max(1.-abs(d.y),0.),4.));
+    float t=T*.12;
+    vec3 l=normalize(vec3(.45*sin(t)-.35,.62+.1*M.y,.8));
+    s+=vec3(.10,.36,1.)*pow(max(dot(d,l),0.),7.)*1.0;
+    s+=vec3(.75,.90,1.)*pow(max(dot(d,l),0.),70.)*1.5;
+    vec3 l2=normalize(vec3(.95,.42,.35+.3*cos(t)));
+    s+=vec3(.06,.55,.95)*pow(max(dot(d,l2),0.),14.)*.9;
+    vec3 l3=normalize(vec3(-.9,.5,-.45));
+    s+=vec3(.36,.30,1.)*pow(max(dot(d,l3),0.),16.)*.7;
+    return s;}
+  float ball(vec3 o,vec3 d,vec3 c,float r){vec3 q=o-c;float b=dot(q,d),e=b*b-dot(q,q)+r*r;return e<0.?-1.:-b-sqrt(e);}
+  vec3 drop(vec3 p,vec3 d,vec3 c){
+    vec3 n=normalize(p-c),r=reflect(d,n);float f=pow(max(1.-max(dot(n,-d),0.),0.),3.);
+    vec3 g=refract(d,n,.75);
+    vec3 body=mix(vec3(.02,.13,.62),vec3(.16,.52,1.),ease(-.8,.9,n.y));
+    body+=vec3(.25,.70,1.)*pow(max(dot(g,normalize(vec3(.15,-.55,.8))),0.),5.)*.75;
+    float k=pow(max(dot(n,normalize(vec3(-.42,.72,-.62))),0.),46.);
+    return body*.86+sky(r)*(.35+1.1*f)+vec3(1.)*ease(.25,.75,k)*.95+vec3(.35,.65,1.)*f*.55;}
+  void main(){
+    vec2 f=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y),p=(f-C)/S;p.y=-p.y;
+    vec3 w=normalize(vec3(0.,.42,0.)-eye),u=normalize(cross(vec3(0,1,0),w)),v=cross(w,u);
+    vec3 d=normalize(w*2.9+u*p.x*1.12+v*p.y*1.12);
+    float bob=.05*sin(T*1.1);vec3 c=vec3(0.,.80+bob,0.);float rad=.42;
+    vec3 col=vec3(.0196,.0275,.051);
+    col+=vec3(.05,.17,.52)*exp(-dot(p-vec2(0.,.35),p-vec2(0.,.35))*.75)*.42;
+    if(d.y<-.002){
+      float t=-eye.y/d.y;vec2 q=(eye+d*t).xz;float e=.012;
+      float h=height(q);vec3 n=normalize(vec3(-(height(q+vec2(e,0.))-h)/e,1.,-(height(q+vec2(0.,e))-h)/e));
+      vec3 r=reflect(d,n);r.y=abs(r.y);
+      float fr=.10+.90*pow(max(1.-max(dot(n,-d),0.),0.),3.);
+      vec3 pos=vec3(q.x,0.,q.y),s=sky(r);
+      float b=ball(pos,r,c,rad),off=length(cross(c-pos,r))-rad;
+      vec3 hit=pos+r*(b>0.?b:dot(c-pos,r));
+      s=mix(drop(hit,r,c)*1.7+vec3(.10,.34,.95)*.8,s,ease(-.07,.05,off));
+      vec3 water=vec3(.004,.014,.045)+s*fr*1.5;
+      water+=vec3(.10,.34,1.)*exp(-dot(q,q)*1.5)*.30*(.6+.4*n.x*6.);
+      float far=ease(11.,2.,length(q*vec2(.62,1.)-vec2(0.,.5)));
+      col=mix(col,water,far);
+    }
+    float dist=ball(eye,d,c,rad);
+    float edge=length(cross(c-eye,d))-rad,px=2.2/S;
+    col+=vec3(.08,.30,.95)*exp(-max(edge,0.)*4.2)*.30;
+    if(dist>0.||edge<px){vec3 pt=eye+d*(dist>0.?dist:dot(c-eye,d));col=mix(drop(pt,d,c),col,ease(-px,px*.3,edge));}
+    float left=ease(C.x-R.x*.36,C.x-R.x*.9,f.x);
+    if(R.x>R.y*1.1)col=mix(col,vec3(.0196,.0275,.051),left*.78);
+    col=mix(vec3(.0196,.0275,.051),col,ease(0.,170.*D,R.y-f.y));
+    col=1.-exp(-col*1.25);col=max(col,vec3(.0196,.0275,.051));
+    col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.;
+    gl_FragColor=vec4(col,1.);
+  }`;
+  const make = (type, text) => { const x = gl.createShader(type); gl.shaderSource(x, text); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(x)); return x; };
+  if (gl) {
+    const pr = gl.createProgram();
+    gl.attachShader(pr, make(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
+    gl.attachShader(pr, make(gl.FRAGMENT_SHADER, src)); gl.bindAttribLocation(pr, 0, 'a'); gl.linkProgram(pr); gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const U = Object.fromEntries(['R', 'C', 'M', 'S', 'T', 'D', 'K'].map(n => [n, gl.getUniformLocation(pr, n)]));
+    const rings = new Float32Array(15).fill(-99); let next = 0, mx = 0, my = 0, tx = 0, ty = 0, seen = true, frame = 0;
+    const t0 = performance.now(), clock = () => calm ? 3 : (performance.now() - t0) / 1000;
+    const where = () => { const a = c.getBoundingClientRect(), b = $('drop').getBoundingClientRect(); return {a, x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height * .50, s: Math.min(b.height * .60, b.width * .56)}; };
+    const paint = () => {
+      frame = 0;
+      const {a, x, y, s} = where(), d = Math.min(devicePixelRatio || 1, 1.5), w = Math.round(a.width * d), h = Math.round(a.height * d);
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; gl.viewport(0, 0, w, h); }
+      mx += (tx - mx) * .05; my += (ty - my) * .05;
+      gl.uniform2f(U.R, w, h); gl.uniform2f(U.C, x * d, y * d); gl.uniform2f(U.M, mx, my); gl.uniform1f(U.S, s * d);
+      gl.uniform1f(U.T, clock()); gl.uniform1f(U.D, d); gl.uniform3fv(U.K, rings);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (seen && !calm) frame = requestAnimationFrame(paint);
+    };
+    const kick = () => { if (!frame) frame = requestAnimationFrame(paint); };
+    // Where on the water a point of the page is: the shader's camera, backwards.
+    c.onpointerdown = e => {
+      const {a, x, y, s} = where(), px = (e.clientX - a.left - x) / s * 1.12, py = -(e.clientY - a.top - y) / s * 1.12;
+      const l = Math.hypot(1.13, 4), wy = -1.13 / l, wz = 4 / l, dy = wy * 2.9 + wz * py, dz = wz * 2.9 - wy * py;
+      if (dy > -.05) return;
+      const t = -1.55 / dy; rings.set([px * t, dz * t - 4, clock()], next * 3); next = (next + 1) % 5; kick();
+    };
+    addEventListener('pointermove', e => { tx = e.clientX / innerWidth * 2 - 1; ty = 1 - e.clientY / innerHeight * 2; }, {passive: true});
+    const vis = new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) kick(); }); vis.observe(c);
+    const fit = new ResizeObserver(kick); fit.observe(c);
+  }
+}
+$('waves').innerHTML = [0, 1, 2, 3, 4].map(i => `<ellipse style="--i:${i}" cx="600" cy="330" rx="620" ry="270" stroke-width="12" filter="url(#b)"/><ellipse style="--i:${i}" cx="600" cy="330" rx="620" ry="270" stroke-width="2.5"/>`).join('');
+
+// Each tile plays by itself while it is in view. Touching it stops that, until
+// it has been left alone for a while.
+const play = (box, demo) => {
+  if (calm) return;
+  let seen = false, touched = -1e9;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const busy = () => performance.now() - touched < 12000 || box.querySelector('input:focus,[contenteditable]:focus');
+  const wait = async ms => { await sleep(ms); while (!seen && !busy()) await sleep(300); if (busy()) throw 'busy'; };
+  for (const ev of ['pointerdown', 'pointerup', 'keydown', 'focusin']) box.addEventListener(ev, () => touched = performance.now(), {capture: true});
+  const eye = new IntersectionObserver(([e]) => seen = e.isIntersecting, {threshold: .4}); eye.observe(box);
+  (async () => {
+    for (;;) {
+      while (!seen || busy()) await sleep(200);
+      try { await demo(wait); } catch (e) { if (e !== 'busy') throw e; }
+    }
+  })();
+};
 
 /* A small reactive graph with Ripplet's rules: a write marks its readers, memos
    run at most once, and an unchanged memo stops the ripple. */
@@ -290,45 +379,16 @@ function drop(source, what) {
       $('n-' + k).classList.add(same.includes(k) ? 'same' : 'hit');
       if ($('v-' + k)) $('v-' + k).textContent = N[k].v;
       for (const [a, b] of edges) if (b === k && hit.includes(a)) $(`e-${a}-${b}`).classList.add('on');
-      if (!same.includes(k)) ring(k, depth);
     };
-    calm.matches ? show() : setTimeout(show, depth * 230);
+    calm ? show() : setTimeout(show, depth * 230);
   }
 }
 $('drop-quantity').onclick = () => drop('quantity', 'add-one');
 $('drop-price').onclick = () => drop('price', 'raise-price');
 $('drop-note').onclick = () => drop('note', 'edit-note');
 
-/* Rings on the water */
-const water = $('water'), ctx = water.getContext('2d'), rings = [];
-let frame = 0;
-function size() { const r = water.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2); water.width = r.width * d; water.height = r.height * d; ctx.setTransform(d, 0, 0, d, 0, 0); if (!frame) paint(performance.now()); }
-function ring(k, depth) {
-  const a = $('n-' + k).getBoundingClientRect(), b = water.getBoundingClientRect();
-  rings.push({x: a.left + a.width/2 - b.left, y: a.top + a.height/2 - b.top, t: performance.now(), big: depth ? .45 : 1});
-  if (!frame) frame = requestAnimationFrame(paint);
-}
-function paint(now) {
-  frame = 0;
-  const w = water.clientWidth, h = water.clientHeight;
-  ctx.clearRect(0, 0, w, h);
-  ctx.lineWidth = 1.5;
-  const g = $('n-quantity').getBoundingClientRect(), b = water.getBoundingClientRect();
-  for (let i = 1; i < 9; i++) { ctx.strokeStyle = `rgba(255,255,255,${.15 - i * .015})`; ctx.beginPath(); ctx.arc(g.left + g.width/2 - b.left, g.top + g.height/2 - b.top, i * i * 9 + 60, 0, 7); ctx.stroke(); }
-  if (calm.matches) { rings.length = 0; return; }
-  for (let i = rings.length; i--;) {
-    const r = rings[i], p = (now - r.t) / 1900;
-    if (p >= 1) { rings.splice(i, 1); continue; }
-    for (let j = 0; j < 3; j++) {
-      const q = p - j * .09; if (q <= 0) continue;
-      ctx.strokeStyle = `rgba(255,255,255,${(1 - p) * (.6 - j * .15)})`; ctx.lineWidth = 2.5 - j * .5;
-      ctx.beginPath(); ctx.arc(r.x, r.y, 30 + (1 - (1 - q) ** 2) * 420 * r.big, 0, 7); ctx.stroke();
-    }
-  }
-  if (rings.length) frame = requestAnimationFrame(paint);
-}
-const ro = new ResizeObserver(size); ro.observe(water);
 drop('quantity', 'add-one');
+play($('cart'), async wait => { for (const [s, w] of [['quantity', 'add-one'], ['note', 'edit-note'], ['price', 'raise-price']]) { await wait(2600); drop(s, w); } });
 
 /* Tabs */
 function tabs(bar, panel, items) {
@@ -382,17 +442,57 @@ tabs($('place-tabs'), $('place'), [
 
 <span class="c">layer_add</span>  <span class="s">[Layer] Add layer</span></pre></div><p>Start the app with <code>--mcp</code> and each command is a tool an agent can use. Your app opts in.</p>`]]);
 
-$('parts').innerHTML = [
-['async', 'Async data', 'Fetch, cancel and refresh, with the old data on screen until the new arrives.'],
-['lists', 'Long lists', 'Keyed rows keep their state when they move. Virtual lists draw only what shows.'],
-['forms', 'Forms', 'Inputs, selects and switches, with rules that say what is wrong.'],
-['commands', 'Undo and redo', 'Track the signals that make up a document. Drags merge into one step.'],
-['routing', 'Routing', 'Pages with parameters, shared layouts, and back and forward.'],
-['persistence', 'Saved state', 'Swap signal for persisted, and the value is there after a restart.'],
-['panels-and-layout', 'Panels, tabs and trees', 'Resizable splits, document tabs, tree views and a set of icons.'],
-['accessibility', 'Keyboard and screen readers', 'Tab order, focus rings, dialogs that hold focus, and roles for assistive tools.'],
-['devtools', 'Devtools', 'See which components render, how often, and what each frame costs.'],
-].map(([h, t, p]) => `<a href="${h}.html"><h3>${t}</h3><p>${p}</p></a>`).join('');
+
+play($('everywhere'), async wait => { for (const b of $('place-tabs').children) { b.click(); await wait(2600); } });
+
+// Undo
+{
+  const colors = 5; let have = 3, at = 3;
+  $('shapes').innerHTML = Array.from({length: colors}, (_, i) => `<i style="left:${22 + i * 54}px"></i>`).join('');
+  const show = () => { [...$('shapes').children].forEach((e, i) => e.classList.toggle('gone', i >= at)); $('back').disabled = !at; $('forth').disabled = at === colors; $('step').textContent = at ? `Add square ${at}` : 'Empty'; };
+  $('back').onclick = () => { at = Math.max(0, at - 1); show(); }; $('forth').onclick = () => { at = Math.min(colors, at + 1); show(); }; show();
+  play($('undo').parentNode, async wait => { for (const b of ['back', 'back', 'forth', 'forth', 'forth']) { await wait(850); $(b).click(); } await wait(900); $('back').click(); await wait(500); $('back').click(); });
+}
+// A list that really builds only what shows
+{
+  const box = $('list'), inner = box.firstElementChild, H = 38, N_ = 10000; inner.style.height = N_ * H + 'px';
+  const show = () => { const a = Math.floor(box.scrollTop / H), n = Math.ceil(box.clientHeight / H) + 1; let out = ''; for (let i = a; i < Math.min(N_, a + n); i++) out += `<div class="row" style="top:${i * H}px"><span>Row ${(i + 1).toLocaleString('en')}</span><span class="dim">${(i * 7919 % 997)} KB</span></div>`; inner.innerHTML = out; $('built').textContent = inner.children.length + ' built'; };
+  box.addEventListener('scroll', show, {passive: true}); show();
+  box.addEventListener('wheel', () => box.dispatchEvent(new Event('pointerdown', {bubbles: true})), {passive: true});
+  play($('long').parentNode, async wait => { const from = box.scrollTop; for (let i = 1; i <= 90; i++) { box.scrollTop = from + (N_ * H * .11) * (1 - Math.cos(i / 90 * Math.PI)) / 2; await wait(18); } await wait(1300); if (box.scrollTop > N_ * H * .8) box.scrollTop = 0; });
+}
+// Panels
+{
+  const d = $('dock'), b = d.querySelector('button'); let on = false;
+  const set = p => d.style.setProperty('--a', Math.max(20, Math.min(72, p)) + '%');
+  b.onpointerdown = e => { on = true; b.setPointerCapture(e.pointerId); };
+  b.onpointermove = e => { if (on) { const r = d.getBoundingClientRect(); set((e.clientX - r.left) / r.width * 100); } };
+  b.onpointerup = b.onpointercancel = () => on = false;
+  b.onkeydown = e => { const s = {ArrowLeft: -4, ArrowRight: 4}[e.key]; if (s) set(parseFloat(d.style.getPropertyValue('--a') || 38) + s); };
+  play(d.closest('.box'), async wait => { for (const [a, z] of [[38, 62], [62, 27], [27, 38]]) { await wait(900); d.classList.add('move'); for (let i = 0; i <= 40; i++) { set(a + (z - a) * (1 - Math.cos(i / 40 * Math.PI)) / 2); try { await wait(14); } catch (e) { d.classList.remove('move'); throw e; } } d.classList.remove('move'); } });
+}
+// Async
+{
+  const f = $('fetch'), vals = [...f.querySelectorAll('.row span:last-child')]; let job = 0;
+  $('again').onclick = () => { const me = ++job; f.classList.add('busy'); vals.forEach(v => v.classList.add('old')); setTimeout(() => { if (me !== job) return; f.classList.remove('busy'); vals.forEach((v, i) => { v.classList.remove('old'); v.textContent = String([18, -3, 9][i] + Math.floor(Math.random() * 5) - 2).replace('-', '−') + '°'; }); }, 1100); };
+  play(f.parentNode, async wait => { await wait(1500); $('again').click(); await wait(2600); });
+}
+// Saved state
+{
+  const w = $('saved'), s = w.querySelector('.sw');
+  s.onclick = () => s.setAttribute('aria-checked', s.getAttribute('aria-checked') !== 'true');
+  $('quit').onclick = () => { w.classList.add('shut'); setTimeout(() => w.classList.remove('shut'), 900); };
+  play(w.parentNode, async wait => { await wait(1200); s.click(); await wait(1100); $('quit').click(); await wait(2700); });
+}
+// Devtools
+{
+  const parts = [['Toolbar', 1], ['Canvas', 1], ['LayerList', 1], ['StatusBar', 1]], counts = parts.map(p => p[1]);
+  $('dev').innerHTML = parts.map(([n]) => `<button class="mini" style="border:0;font-size:14px">${n}<span></span></button>`).join('');
+  const rows = [...$('dev').children], show = i => rows[i].lastChild.textContent = counts[i] + (counts[i] === 1 ? ' render' : ' renders');
+  const hit = i => { counts[i]++; show(i); rows[i].classList.remove('lit'); void rows[i].offsetWidth; rows[i].classList.add('lit'); };
+  rows.forEach((r, i) => { show(i); r.onclick = () => hit(i); });
+  play($('dev').parentNode, async wait => { for (const g of [[1], [1, 3], [1], [2, 3], [0]]) { await wait(800); g.forEach(hit); } await wait(900); });
+}
 }
 </script>
 </body>
