@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). What 1.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
 
-## [Unreleased]
+## [2.3.0] - 2026-12-29
 
 ### Added
 - `UndoHistory::buttons`: an Undo and a Redo button that stay in place, name the step, and leave the keyboard focus alone.

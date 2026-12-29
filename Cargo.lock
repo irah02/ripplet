@@ -5484,7 +5484,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "futures",
  "gpui",
@@ -5502,7 +5502,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-gpui-component"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -5512,7 +5512,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-macros"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5521,7 +5521,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-reactive"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "criterion 0.5.1",
 ]
