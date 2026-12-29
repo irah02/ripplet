@@ -1,0 +1,20 @@
+name: release
+
+# Push a tag like v2.2.0 to create a GitHub release from CHANGELOG.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: What's new
+        run: python3 .github/scripts/release_notes.py "${GITHUB_REF_NAME#v}" > notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: notes.md
