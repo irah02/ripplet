@@ -163,6 +163,11 @@ pub(crate) struct Runtime {
     /// Made by a computation that had already disposed itself: freed when its
     /// run ends.
     orphans: RefCell<Vec<NodeId>>,
+    /// The memos and effects running now, innermost last. What one of these
+    /// makes after disposing itself is freed; for any other dead scope,
+    /// nothing will.
+    #[cfg(debug_assertions)]
+    running: RefCell<Vec<NodeId>>,
 }
 
 thread_local! {
@@ -178,6 +183,8 @@ thread_local! {
             flushing: Cell::new(false),
             thread: Cell::new(0),
             orphans: RefCell::new(Vec::new()),
+            #[cfg(debug_assertions)]
+            running: RefCell::new(Vec::new()),
         }
     };
 }
@@ -304,9 +311,28 @@ impl Runtime {
             self.with_node(parent, |p| p.owned.push(id));
         }
         if owner.is_some() && parent.is_none() && !detached {
+            #[cfg(debug_assertions)]
+            self.check_owner_gone(owner, debug.location);
             self.orphans.borrow_mut().push(id);
         }
         id
+    }
+
+    /// Debug builds: state made for a scope that is gone is never freed, and
+    /// an effect made for one runs for as long as the app does.
+    #[cfg(debug_assertions)]
+    fn check_owner_gone(&self, owner: Option<NodeId>, at: Option<&'static std::panic::Location<'static>>) {
+        let (Some(owner), Some(at)) = (owner, at) else { return };
+        if !self.running.borrow().contains(&owner) {
+            warn_once(
+                at,
+                format!(
+                    "ripplet: a signal, memo, effect or cleanup was made for a scope that is already gone ({at}). \
+                     Nothing will ever free it. Check `owner_alive` before running code later for a scope, \
+                     or make it in a `Root` of its own."
+                ),
+            );
+        }
     }
 
     fn is_foreign(&self, id: NodeId) -> bool {
@@ -591,6 +617,17 @@ impl Runtime {
             }
         }
         let _orphans = Orphans(self, id, self.orphans.borrow().len());
+        #[cfg(debug_assertions)]
+        let _running = {
+            struct Running<'a>(&'a Runtime);
+            impl Drop for Running<'_> {
+                fn drop(&mut self) {
+                    self.0.running.borrow_mut().pop();
+                }
+            }
+            self.running.borrow_mut().push(id);
+            Running(self)
+        };
         self.attempt(id, || self.scoped(Some(id), Some(id), f))
     }
 
@@ -655,7 +692,8 @@ impl Runtime {
                 self.0.set(false);
             }
         }
-        let _done = Done(&self.flushing);
+        let done = Done(&self.flushing);
+        let mut caught = Caught::default();
         let mut rounds = 0u32;
         // What ran in the last rounds before the limit: that is what repeats.
         // Anything else waiting then has done nothing wrong.
@@ -686,25 +724,14 @@ impl Runtime {
             if rounds > RUNAWAY_ROUNDS - 100 {
                 repeating.extend(batch.iter().copied());
             }
-            // If a node panics (an error boundary may catch it), the ones after
-            // it go back in the queue instead of being lost: they are still
-            // marked dirty, so nothing would ever queue them again.
-            struct Rest<'a> {
-                pending: &'a RefCell<Vec<NodeId>>,
-                ids: std::vec::IntoIter<NodeId>,
-            }
-            impl Drop for Rest<'_> {
-                fn drop(&mut self) {
-                    if self.ids.len() > 0 {
-                        self.pending.borrow_mut().splice(0..0, self.ids.by_ref());
-                    }
-                }
-            }
-            let mut rest = Rest { pending: &self.pending, ids: batch.into_iter() };
-            for id in rest.ids.by_ref() {
-                self.update_if_necessary(id);
+            // If a node panics (an error boundary may catch it), the others
+            // still run: they have nothing to do with it.
+            for id in batch {
+                caught.step(|| self.update_if_necessary(id));
             }
         }
+        drop(done);
+        caught.raise();
     }
 
     /// Reports a node dropped from a runaway update, once per creation site.
@@ -743,12 +770,21 @@ impl Runtime {
         }
         self.batch_depth.set(self.batch_depth.get() + 1);
         let leave = Leave(&self.batch_depth);
-        let result = f();
+        let result = catch_unwind(AssertUnwindSafe(f));
         drop(leave);
+        let mut caught = Caught::default();
         if self.batch_depth.get() == 0 {
-            self.flush();
+            // Also when `f` panicked: what it wrote before that is written,
+            // and shows now instead of with some later update.
+            caught.step(|| self.flush());
         }
-        result
+        match result {
+            Ok(result) => {
+                caught.raise();
+                result
+            }
+            Err(panic) => resume_unwind(panic),
+        }
     }
 
     // ----- observers (render tracking) ------------------------------------
@@ -820,7 +856,7 @@ impl Runtime {
         caught.raise();
     }
 
-    pub(crate) fn on_cleanup(&self, f: Box<dyn FnOnce()>) {
+    pub(crate) fn on_cleanup(&self, f: Box<dyn FnOnce()>, debug: Debug) {
         let Some(owner) = self.owner.get() else {
             // No owner: nothing will ever dispose this, mirror Solid and ignore.
             return;
@@ -829,7 +865,7 @@ impl Runtime {
             owner
         } else {
             // Disposed itself while running: cleaned up when the run ends.
-            self.create(Kind::Root, None, false, Debug::default())
+            self.create(Kind::Root, None, false, debug)
         };
         self.with_node(owner, |n| n.cleanups.push(f));
     }

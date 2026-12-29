@@ -616,8 +616,8 @@ fn a_panicking_effect_does_not_lose_the_effects_queued_after_it() {
         (s, other)
     });
     caught(|| s.set(1));
-    other.set(1); // any later update picks the queue up again
-    assert_eq!(seen.get(), 1, "the second effect still saw the write");
+    assert_eq!(seen.get(), 1, "the second effect saw the write at once");
+    other.set(1);
     s.set(2);
     assert_eq!(seen.get(), 2);
 }
@@ -890,4 +890,83 @@ fn stopping_a_runaway_effect_spares_the_others() {
         });
         assert!(ran.get() >= 1);
     });
+}
+
+#[test]
+fn what_a_crashed_batch_wrote_shows_at_once() {
+    let seen = Rc::new(Cell::new(0));
+    let (_root, s) = Root::new(|| {
+        let s = signal(0);
+        let seen = seen.clone();
+        effect(move || seen.set(s.get()));
+        s
+    });
+    caught(|| {
+        batch(|| {
+            s.set(1);
+            batch(|| {
+                s.set(2);
+                panic!("in batch");
+            })
+        })
+    });
+    assert_eq!(seen.get(), 2);
+    // The batch's own panic is the one that goes on, not a later effect's.
+    let (_root, ()) = Root::new(|| {
+        effect(move || {
+            if s.get() == 3 {
+                panic!("in effect");
+            }
+        });
+    });
+    let panic = panic_of(|| {
+        batch(|| {
+            s.set(3);
+            panic!("in batch");
+        })
+    });
+    assert_eq!((panic.as_str(), seen.get()), ("in batch", 3));
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn state_made_for_a_dead_scope_warns() {
+    take_warnings();
+    let (root, owner) = Root::new(current_owner);
+    with_owner(owner, || signal(1));
+    drop(root);
+    assert!(take_warnings().is_empty(), "alive");
+    for make in [
+        (|| _ = with_owner(None, || signal(1))) as fn(),
+        // An effect that disposes itself: what it makes after that is freed.
+        || {
+            let slot: Rc<RefCell<Option<Root>>> = Rc::default();
+            let inner = slot.clone();
+            let (root, go) = Root::new(move || {
+                let go = signal(false);
+                effect(move || {
+                    if go.get() {
+                        drop(inner.borrow_mut().take());
+                        signal(1);
+                        on_cleanup(|| ());
+                    }
+                });
+                go
+            });
+            *slot.borrow_mut() = Some(root);
+            go.set(true);
+        },
+    ] {
+        make();
+        assert!(take_warnings().is_empty());
+    }
+    for _ in 0..2 {
+        with_owner(owner, || signal(1));
+    }
+    let line = line!() - 2;
+    let warnings = take_warnings();
+    assert_eq!(warnings.len(), 1, "once per line: {warnings:?}");
+    assert!(warnings[0].contains(&format!("tests.rs:{line}:")), "{}", warnings[0]);
+    with_owner(owner, || on_cleanup(|| ()));
+    assert_eq!(take_warnings().len(), 1);
 }
