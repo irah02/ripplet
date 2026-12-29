@@ -106,6 +106,10 @@ impl Slider {
     }
 }
 
+/// Half the width of a slider's knob. The track starts and ends this far
+/// inside, so the knob never covers what is beside the slider.
+const KNOB: f32 = 7.;
+
 impl gpui::RenderOnce for Slider {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let Slider { id, value, range, step, recorder, theme: t } = self;
@@ -122,7 +126,8 @@ impl gpui::RenderOnce for Slider {
                 r1.end();
                 return;
             }
-            let (fx, _) = e.fraction();
+            let track = (f32::from(e.bounds.size.width) - 2. * KNOB).max(1.);
+            let fx = ((f32::from(e.local.x) - KNOB) / track).clamp(0., 1.);
             r1.edit(&key, || value.set(snap(lo + fx * (hi - lo), step, &range1)));
         })
         .debug_selector(move || selector.clone())
@@ -148,6 +153,7 @@ impl gpui::RenderOnce for Slider {
         })
         .h(px(20.))
         .w_full()
+        .px(px(KNOB))
         .flex()
         .items_center()
         .cursor_pointer()
@@ -173,8 +179,8 @@ impl gpui::RenderOnce for Slider {
                         .absolute()
                         .top(px(-5.))
                         .left(gpui::relative(fraction))
-                        .ml(px(-7.))
-                        .size(px(14.))
+                        .ml(px(-KNOB))
+                        .size(px(2. * KNOB))
                         .rounded_full()
                         .bg(t.text)
                         .border_2()

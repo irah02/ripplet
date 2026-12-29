@@ -96,6 +96,29 @@ fn app_signal() -> Signal<u64> {
     revision
 }
 
+/// `items` for the native menu bar; what they run goes to `actions`.
+fn native_items(items: &[MenuItem], actions: &mut Vec<Action>) -> Vec<gpui::MenuItem> {
+    let native = |item: &MenuItem| {
+        if item.is_submenu() {
+            let menu = gpui::Menu::new(item.label.clone())
+                .items(native_items(&item.children, actions))
+                .disabled(item.disabled);
+            return gpui::MenuItem::submenu(menu);
+        }
+        let Some(action) = item.action.clone() else { return gpui::MenuItem::separator() };
+        let id = actions.len();
+        actions.push(action);
+        gpui::MenuItem::Action {
+            name: item.label.clone(),
+            action: Box::new(RunMenuItem { id }),
+            os_action: None,
+            checked: false,
+            disabled: item.disabled,
+        }
+    };
+    items.iter().map(native).collect()
+}
+
 /// Sets the application's menus, replacing any set before. Call it again
 /// whenever items should change (labels, `disabled`): the native menu bar
 /// doesn't track signals by itself.
@@ -104,22 +127,7 @@ pub fn set_app_menus(cx: &mut gpui::App, menus: Vec<AppMenu>) {
         r.actions.clear();
         let native: Vec<gpui::Menu> = menus
             .iter()
-            .map(|m| {
-                gpui::Menu::new(m.name.clone()).items(m.items.iter().map(|item| {
-                    if item.is_separator() {
-                        return gpui::MenuItem::separator();
-                    }
-                    let id = r.actions.len();
-                    r.actions.push(item.action.clone().expect("non-separator items have an action"));
-                    gpui::MenuItem::Action {
-                        name: item.label.clone(),
-                        action: Box::new(RunMenuItem { id }),
-                        os_action: None,
-                        checked: false,
-                        disabled: item.disabled,
-                    }
-                }))
-            })
+            .map(|m| gpui::Menu::new(m.name.clone()).items(native_items(&m.items, &mut r.actions)))
             .collect();
         r.menus = menus;
         (native, r.revision)
@@ -131,7 +139,29 @@ pub fn set_app_menus(cx: &mut gpui::App, menus: Vec<AppMenu>) {
 
 /// What people see of a menu: its name and each item's label, hint,
 /// disabled and danger state.
-type MenuShape = (SharedString, Vec<(SharedString, Option<SharedString>, bool, bool)>);
+type MenuShape = (SharedString, Vec<ItemShape>);
+
+#[derive(PartialEq)]
+struct ItemShape {
+    label: SharedString,
+    hint: Option<SharedString>,
+    disabled: bool,
+    danger: bool,
+    children: Vec<ItemShape>,
+}
+
+fn shapes(items: &[MenuItem]) -> Vec<ItemShape> {
+    items
+        .iter()
+        .map(|i| ItemShape {
+            label: i.label.clone(),
+            hint: i.hint.clone(),
+            disabled: i.disabled,
+            danger: i.danger,
+            children: shapes(&i.children),
+        })
+        .collect()
+}
 
 /// Keeps the application's menus up to date: `build` runs now and again
 /// whenever a signal it read changes, such as a command's
@@ -151,14 +181,7 @@ pub fn app_menus(cx: &mut gpui::App, build: impl Fn() -> Vec<AppMenu> + 'static)
     let mut last: Option<Vec<MenuShape>> = None;
     ripplet_reactive::effect(move || {
         let menus = build();
-        let shape: Vec<_> = menus
-            .iter()
-            .map(|m| {
-                let items =
-                    m.items.iter().map(|i| (i.label.clone(), i.hint.clone(), i.disabled, i.danger)).collect();
-                (m.name.clone(), items)
-            })
-            .collect();
+        let shape: Vec<_> = menus.iter().map(|m| (m.name.clone(), shapes(&m.items))).collect();
         if last.as_ref() == Some(&shape) {
             return;
         }
@@ -214,6 +237,7 @@ pub fn menu_bar() -> Component {
             while opens.len() < menus.len() {
                 opens.push(with_owner(owner, || signal(false)));
             }
+            let all = opens.clone();
             div()
                 .w_full()
                 .h(use_theme().scaled(30.))
@@ -227,6 +251,7 @@ pub fn menu_bar() -> Component {
                 .text_size(use_theme().scaled(14.))
                 .children(menus.into_iter().enumerate().map(|(i, m)| {
                     let open = opens[i];
+                    let others = all.clone();
                     let trigger = div()
                         .id(("ripplet-menubar", i))
                         .debug_selector({
@@ -242,6 +267,13 @@ pub fn menu_bar() -> Component {
                         .text_color(t.text)
                         .when_open(open.get(), |d| d.bg(t.border))
                         .hover(move |s| s.bg(t.border.opacity(0.7)))
+                        // With a menu open, pointing at another name goes to it.
+                        .on_hover(move |on, _, _| {
+                            if *on && !open.get_untracked() && others.iter().any(|o| o.get_untracked()) {
+                                others.iter().filter(|o| o.get_untracked()).for_each(|o| o.set(false));
+                                open.set(true);
+                            }
+                        })
                         .on_click(move |_, _, _| open.update(|o| *o = !*o))
                         .child(m.name.clone());
                     let items = m.items;

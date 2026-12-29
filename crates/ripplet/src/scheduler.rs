@@ -45,6 +45,7 @@ pub fn init(cx: &mut App) {
     crate::shortcut::install(cx);
     crate::focus::install(cx);
     crate::app_menu::install(cx);
+    crate::motion::install(cx);
     crate::notify::install(cx);
     let (wake, mut woken) = unbounded::<()>();
     cx.spawn(async move |cx| {

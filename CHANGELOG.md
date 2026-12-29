@@ -15,6 +15,12 @@ the book's *Stability and versioning* chapter.
 - `in_place` on `text_input` and `text_area`: edits text exactly where it stands on a canvas. With it, `font`, `line_height`, `text_color`, `text_align` and `first_baseline`.
 - `#[derive(Store)]` works on generic structs.
 - `Theme::corners` scales how round every control, menu and dialog is, and `Theme::glossy` draws primary buttons raised. `Theme::corner` and `Theme::accent_fill` give your own elements the same look. Both are off in the built-in themes.
+- **Submenus**: `MenuItem::submenu`, in dropdowns, context menus, `menu_bar` and the native menu bar. They open beside their item, wait for a pointer on its way into them, and the arrow keys go in and out.
+- `measure()`: lay out by the size an element has, not the window's.
+- `share_space`: panes that give way to each other when one is dragged, and take their size back when there is room.
+- `reduced_motion()`: whether the system asks for less motion (Linux desktops, macOS, Windows). GPUI's own animations now follow it too.
+- `MenuItem::label` renames an item, such as one from `command::menu_item`. A menu too long for the window scrolls.
+- With one menu of `menu_bar` open, pointing at another name goes to it.
 - `command::also_called(id, name)` lets the palette find a command by another name.
 - `split(…).quiet()` hides the divider until the pointer is on it.
 
@@ -28,6 +34,9 @@ the book's *Stability and versioning* chapter.
 - ripplet-gpui-component: `input`, `slider` and `select` follow changed options.
 
 ### Fixed
+- Popovers and menus open below their trigger; they covered it when it was in a column. A click on the trigger of an open one closes it, and doesn't open it again.
+- The item the arrow keys are at in a menu is highlighted.
+- A slider's knob stays inside the slider at both ends.
 - Tab did nothing after the focused element was removed, such as by closing a document.
 - Backups could go unoffered at the next start if the app closed while starting another program.
 - Saved state, recordings and recovery files are readable only by you on Linux and macOS.
