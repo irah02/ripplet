@@ -243,7 +243,7 @@ impl<K: Clone + Eq + Hash + 'static> IntoElement for TreeView<K> {
                         .gap_1()
                         .pl(px(4. + 16. * row.depth as f32))
                         .pr_2()
-                        .rounded(px(4.))
+                        .rounded(t.corner(4.))
                         .cursor_pointer()
                         .when(on, |d| d.bg(t.accent.opacity(0.22)))
                         .when(!on, |d| d.hover(move |s| s.bg(t.border.opacity(0.6))))

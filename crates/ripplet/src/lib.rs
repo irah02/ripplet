@@ -64,7 +64,9 @@ mod image;
 mod input;
 pub mod inspector;
 mod list;
+mod measure;
 mod menu;
+mod motion;
 mod notify;
 mod overlay;
 pub mod paint;
@@ -75,11 +77,16 @@ pub mod persist;
 mod picture;
 pub mod plugins;
 pub mod pointer;
+mod private;
 pub mod recorder;
+pub mod recovery;
+#[cfg(feature = "persist")]
+mod remember;
 mod resource;
 mod router;
 mod scheduler;
 mod scrollbar;
+mod share;
 mod shortcut;
 mod split;
 mod store;
@@ -89,6 +96,7 @@ mod timed;
 pub mod timeline;
 mod tree;
 pub mod ui;
+pub mod unsaved;
 pub mod viewport;
 pub mod widgets;
 
@@ -110,9 +118,13 @@ pub use grid::{Column, DataGrid};
 pub use history::UndoHistory;
 pub use icons::{Icon, icon};
 pub use image::{Image, ImageData, image};
-pub use input::{SelectableText, TextArea, TextInput, selectable_text, text_area, text_input};
+pub use input::{
+    SelectableText, TextArea, TextInput, first_baseline, selectable_text, text_area, text_input,
+};
 pub use list::{ForEach, ListHandle, ListSource, for_each, variable_list, virtual_list};
+pub use measure::{Measured, measure};
 pub use menu::{ContextMenu, MenuItem, context_menu, menu, popover, tooltip};
+pub use motion::{reduced_motion, set_reduced_motion};
 pub use notify::{Notification, dismiss_notification, notify};
 pub use palette::command_palette;
 #[cfg(feature = "persist")]
@@ -132,6 +144,7 @@ pub use overlay::{Toast, ToastKind, modal, toast, toaster, wide_modal};
 pub use router::{Navigator, Params, Router, link, use_navigator};
 pub use scheduler::{init, sleep, spawn_background, spawn_local};
 pub use scrollbar::{Scrollable, scrollbar, scrollbar_x};
+pub use share::{SharedPane, SharedSpace, share_space};
 pub use shortcut::{shortcut, shortcut_when};
 pub use split::{Split, split};
 pub use store::{Dispatch, Store, reducer, store};
@@ -185,6 +198,7 @@ pub mod prelude {
     pub use crate::{Icon, Inspect, TabBar, TreeItem, icon, tab_bar, tree_view};
     pub use crate::{NewWindow, Sender, channel, listen, open_window, window_size};
     pub use crate::{SelectableText, selectable_text};
+    pub use crate::{SharedPane, measure, share_space};
     pub use crate::{modal, shortcut, shortcut_when, split, toast, wide_modal};
     #[cfg(feature = "persist")]
     pub use crate::{persisted, persisted_map, persisted_with};

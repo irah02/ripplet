@@ -237,3 +237,144 @@ fn menu_bar_draws_the_app_menus_in_the_window(cx: &mut TestAppContext) {
     click(cx, "menu-item-New");
     assert_eq!(*log.borrow(), vec!["new"]);
 }
+
+/// Points at an element, as moving the mouse there does.
+fn point_at(cx: &mut gpui::VisualTestContext, name: &'static str) {
+    let to = cx.debug_bounds(name).unwrap().center();
+    cx.simulate_mouse_move(to, None, Modifiers::default());
+    settle(cx);
+}
+
+fn wait(cx: &mut gpui::VisualTestContext) {
+    cx.executor().advance_clock(std::time::Duration::from_millis(300));
+    settle(cx);
+}
+
+fn with_submenus(log: Log) -> impl Fn() -> Vec<MenuItem> + 'static {
+    move || {
+        let run = |what: &'static str| {
+            let log = log.clone();
+            MenuItem::new(what, move || log.borrow_mut().push(what))
+        };
+        vec![
+            run("Cut"),
+            MenuItem::submenu(
+                "Copy as",
+                vec![run("Text"), MenuItem::submenu("Picture", vec![run("PNG"), run("JPEG")])],
+            ),
+            MenuItem::submenu("Theme", vec![run("Light"), run("Dark")]),
+            MenuItem::submenu("Nothing here", vec![run("Never").disabled(true)]),
+        ]
+    }
+}
+
+fn mount_submenus(cx: &mut TestAppContext, log: Log) -> &mut gpui::VisualTestContext {
+    let cx = mount(cx, move || {
+        let log = log.clone();
+        component(move || {
+            let open = signal(false);
+            let log = log.clone();
+            move |_, _| {
+                let trigger = div()
+                    .id("more")
+                    .debug_selector(|| "more".into())
+                    .size(px(30.))
+                    .on_click(move |_, _, _| open.update(|o| *o = !*o));
+                div().size_full().child(menu("more-menu", open, trigger, with_submenus(log.clone())))
+            }
+        })
+    });
+    cx.simulate_resize(gpui::size(px(1000.), px(700.)));
+    settle(cx);
+    click(cx, "more");
+    cx
+}
+
+#[gpui::test]
+fn a_submenu_opens_beside_its_item_and_stays_for_the_pointer(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let cx = mount_submenus(cx, log.clone());
+    point_at(cx, "menu-item-Copy as");
+    let (item, sub) = (cx.debug_bounds("menu-item-Copy as").unwrap(), cx.debug_bounds("submenu-1").unwrap());
+    assert!(sub.left() >= item.right() && sub.top() <= item.top(), "{item:?} {sub:?}");
+    // The click that often follows leaves it open.
+    click(cx, "menu-item-Copy as");
+    assert!(exists(cx, "menu-item-Text"));
+    // Crossing another item on the way to it changes nothing.
+    point_at(cx, "menu-item-Theme");
+    assert!(exists(cx, "menu-item-Text"));
+    point_at(cx, "menu-item-Text");
+    wait(cx);
+    assert!(exists(cx, "menu-item-Text"));
+    // Resting on the other item does; one without a submenu closes it.
+    point_at(cx, "menu-item-Theme");
+    wait(cx);
+    assert!(exists(cx, "menu-item-Dark") && !exists(cx, "menu-item-Text"));
+    point_at(cx, "menu-item-Cut");
+    wait(cx);
+    assert!(!exists(cx, "submenu-1"));
+    // Two levels down, and a press there isn't one outside the menu.
+    point_at(cx, "menu-item-Copy as");
+    point_at(cx, "menu-item-Picture");
+    assert!(cx.debug_bounds("submenu-2").unwrap().left() >= sub.right() - px(8.));
+    click(cx, "menu-item-JPEG");
+    assert_eq!(*log.borrow(), vec!["JPEG"]);
+    assert!(!exists(cx, "menu-item-Cut") && !exists(cx, "submenu-1"));
+}
+
+#[gpui::test]
+fn the_arrow_keys_go_into_submenus_and_back(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let cx = mount_submenus(cx, log.clone());
+    press(cx, "down down right");
+    assert!(exists(cx, "menu-item-Text"));
+    press(cx, "down enter");
+    assert!(exists(cx, "menu-item-PNG"), "Enter opens a submenu too");
+    press(cx, "left left");
+    assert!(!exists(cx, "submenu-1") && exists(cx, "menu-item-Cut"));
+    press(cx, "right down right down enter");
+    assert_eq!(*log.borrow(), vec!["JPEG"]);
+    // One in which nothing can be chosen is skipped.
+    click(cx, "more");
+    press(cx, "up right down enter");
+    assert_eq!(*log.borrow(), vec!["JPEG", "Dark"]);
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn pointing_at_another_name_in_the_menu_bar_goes_to_it(cx: &mut TestAppContext) {
+    let cx = mount(cx, || {
+        component_with(|_, cx| {
+            set_app_menus(
+                cx,
+                vec![
+                    AppMenu::new("File", vec![MenuItem::new("Open", || {})]),
+                    AppMenu::new(
+                        "Edit",
+                        vec![MenuItem::submenu("Insert", vec![MenuItem::new("Page", || {})])],
+                    ),
+                ],
+            );
+            |_, _| div().size_full().child(menu_bar())
+        })
+    });
+    point_at(cx, "menubar-Edit");
+    assert!(!exists(cx, "menu-item-Insert"), "not before one is open");
+    click(cx, "menubar-File");
+    assert!(exists(cx, "menu-item-Open"));
+    point_at(cx, "menubar-Edit");
+    assert!(exists(cx, "menu-item-Insert") && !exists(cx, "menu-item-Open"));
+    // A click on the name of the open menu closes it.
+    click(cx, "menubar-Edit");
+    assert!(!exists(cx, "menu-item-Insert"));
+}
+
+#[gpui::test]
+fn a_menu_opens_below_its_trigger(cx: &mut TestAppContext) {
+    let cx = mount_menu(cx, Rc::default());
+    cx.simulate_resize(gpui::size(px(800.), px(600.)));
+    settle(cx);
+    click(cx, "more");
+    let (button, first) = (cx.debug_bounds("more").unwrap(), cx.debug_bounds("menu-item-Rename").unwrap());
+    assert!(first.top() >= button.bottom(), "{button:?} {first:?}");
+}

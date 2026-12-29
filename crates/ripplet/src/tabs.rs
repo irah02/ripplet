@@ -150,7 +150,7 @@ impl<T: Clone + PartialEq + 'static> gpui::RenderOnce for TabBar<T> {
                         .items_center()
                         .justify_center()
                         .size(px(18.))
-                        .rounded_sm()
+                        .rounded(t.corner(4.))
                         .text_color(t.muted)
                         .hover(move |s| s.bg(t.border).text_color(t.text))
                         .on_click(move |_, _, cx| {

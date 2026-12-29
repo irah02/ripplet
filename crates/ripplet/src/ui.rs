@@ -3,8 +3,8 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Div, ElementId, Hsla, InteractiveElement, ParentElement, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, div, hsla, px,
+    BoxShadow, Div, ElementId, Hsla, InteractiveElement, ParentElement, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, div, hsla, linear_color_stop, linear_gradient, point, px,
 };
 use ripplet_reactive::use_context;
 
@@ -47,6 +47,12 @@ pub struct Theme {
     /// How compact controls are: text and control heights are multiplied
     /// by it. 1.0 is the default; below 1 suits tools with many panels.
     pub density: f32,
+    /// How round controls, menus and dialogs are: their corners are
+    /// multiplied by it. 1.0 is the default, 0 is square.
+    pub corners: f32,
+    /// Draws primary buttons raised: a soft gradient of the accent colour,
+    /// a light top edge and a faint glow. Off by default.
+    pub glossy: bool,
 }
 
 impl Theme {
@@ -63,6 +69,8 @@ impl Theme {
             danger: hsla(9. / 360., 0.72, 0.62, 1.),
             focus: hsla(38. / 360., 0.74, 0.56, 1.),
             density: 1.,
+            corners: 1.,
+            glossy: false,
         }
     }
 
@@ -79,6 +87,8 @@ impl Theme {
             danger: hsla(9. / 360., 0.68, 0.45, 1.),
             focus: hsla(212. / 360., 0.85, 0.48, 1.),
             density: 1.,
+            corners: 1.,
+            glossy: false,
         }
     }
 
@@ -96,6 +106,8 @@ impl Theme {
             danger: hsla(4. / 360., 0.8, 0.62, 1.),
             focus: hsla(217. / 360., 0.91, 0.62, 1.),
             density: 0.86,
+            corners: 1.,
+            glossy: false,
         }
     }
 }
@@ -106,6 +118,39 @@ impl Theme {
     pub fn scaled(&self, size: f32) -> gpui::Pixels {
         px((size * self.density).round())
     }
+
+    /// A corner radius of `size` pixels, scaled by [`corners`](Self::corners).
+    pub fn corner(&self, size: f32) -> gpui::Pixels {
+        px(size * self.corners)
+    }
+
+    /// Fills `element` with the accent colour the way a primary button is:
+    /// flat, or raised when the theme is [`glossy`](Self::glossy).
+    pub fn accent_fill<E: Styled>(&self, element: E) -> E {
+        let element = element.text_color(self.accent_text);
+        if !self.glossy {
+            return element.bg(self.accent);
+        }
+        let (top, bottom) = (lighter(self.accent, 0.06), lighter(self.accent, -0.07));
+        let layer = |color, y, blur_radius, spread_radius, inset| BoxShadow {
+            color,
+            offset: point(px(0.), px(y)),
+            blur_radius: px(blur_radius),
+            spread_radius: px(spread_radius),
+            inset,
+        };
+        element.bg(linear_gradient(180., linear_color_stop(top, 0.), linear_color_stop(bottom, 1.))).shadow(
+            vec![
+                layer(gpui::white().opacity(0.32), 1., 1., 0., true),
+                layer(self.accent.opacity(0.32), 3., 14., 0., false),
+            ],
+        )
+    }
+}
+
+/// `color` made lighter (or darker, below zero) by `by`.
+fn lighter(color: Hsla, by: f32) -> Hsla {
+    Hsla { l: (color.l + by).clamp(0., 1.), ..color }
 }
 
 /// The closest provided theme, or [`Theme::dark`].
@@ -122,7 +167,15 @@ pub fn page() -> Div {
 /// A surface with a hairline border.
 pub fn card() -> Div {
     let t = use_theme();
-    div().flex().flex_col().gap_2().p_4().rounded(px(6.)).bg(t.surface).border_1().border_color(t.border)
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_4()
+        .rounded(t.corner(6.))
+        .bg(t.surface)
+        .border_1()
+        .border_color(t.border)
 }
 
 /// A large, bold line of text.
@@ -176,7 +229,7 @@ pub fn icon_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(5.))
+        .rounded(t.corner(5.))
         .cursor_pointer()
         .map(|d| {
             if selected {
@@ -200,6 +253,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         Variant::Ghost => (clear, t.text, clear, t.border.opacity(0.6)),
         Variant::Danger => (clear, t.danger, t.danger.opacity(0.45), t.danger.opacity(0.1)),
     };
+    let primary = t.glossy && matches!(variant, Variant::Primary);
     let label = label.into();
     let id = id.into();
     let selector = id.to_string();
@@ -216,15 +270,16 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(5.))
+        .rounded(t.corner(5.))
         .border_1()
         .border_color(border)
         .bg(bg)
         .text_color(fg)
+        .when(primary, |d| t.accent_fill(d))
         .text_size(t.scaled(14.))
         .font_weight(gpui::FontWeight::MEDIUM)
         .cursor_pointer()
-        .hover(move |s| s.bg(hover))
+        .hover(move |s| if primary { s.opacity(0.92) } else { s.bg(hover) })
         .active(|s| s.opacity(0.8))
         .child(label)
 }
@@ -237,4 +292,20 @@ pub fn row() -> Div {
 /// A vertical flex column with a small gap.
 pub fn column() -> Div {
     div().flex().flex_col().gap_2()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_theme_scales_corners_and_raises_buttons_only_when_asked() {
+        let mut t = Theme::studio();
+        assert_eq!(t.corner(6.), px(6.));
+        assert!(t.accent_fill(div()).style().box_shadow.is_none(), "flat by default");
+        t.corners = 2.;
+        t.glossy = true;
+        assert_eq!(t.corner(6.), px(12.));
+        assert_eq!(t.accent_fill(div()).style().box_shadow.as_ref().map(Vec::len), Some(2));
+    }
 }

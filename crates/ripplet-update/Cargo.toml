@@ -1,0 +1,32 @@
+[package]
+name = "ripplet-update"
+description = "Signed in-app updates for Ripplet apps: check, What's New, download, install, restart"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+## `Updater::pretend_found` and `pretend_installed`, for an app's own tests.
+test-support = ["ripplet/test-support"]
+
+[dependencies]
+ripplet = { path = "../ripplet", version = "2.4.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ed25519-dalek = "3"
+sha2 = "0.11"
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+ripplet = { path = "../ripplet", features = ["test-support"] }
+ripplet-update = { path = ".", features = ["test-support"] }
+
+[package.metadata.docs.rs]
+all-features = true

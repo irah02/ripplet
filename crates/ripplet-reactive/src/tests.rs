@@ -616,8 +616,8 @@ fn a_panicking_effect_does_not_lose_the_effects_queued_after_it() {
         (s, other)
     });
     caught(|| s.set(1));
-    other.set(1); // any later update picks the queue up again
-    assert_eq!(seen.get(), 1, "the second effect still saw the write");
+    assert_eq!(seen.get(), 1, "the second effect saw the write at once");
+    other.set(1);
     s.set(2);
     assert_eq!(seen.get(), 2);
 }
@@ -890,4 +890,152 @@ fn stopping_a_runaway_effect_spares_the_others() {
         });
         assert!(ran.get() >= 1);
     });
+}
+
+#[test]
+fn what_a_crashed_batch_wrote_shows_at_once() {
+    let seen = Rc::new(Cell::new(0));
+    let (_root, s) = Root::new(|| {
+        let s = signal(0);
+        let seen = seen.clone();
+        effect(move || seen.set(s.get()));
+        s
+    });
+    caught(|| {
+        batch(|| {
+            s.set(1);
+            batch(|| {
+                s.set(2);
+                panic!("in batch");
+            })
+        })
+    });
+    assert_eq!(seen.get(), 2);
+    // The batch's own panic is the one that goes on, not a later effect's.
+    let (_root, ()) = Root::new(|| {
+        effect(move || {
+            if s.get() == 3 {
+                panic!("in effect");
+            }
+        });
+    });
+    let panic = panic_of(|| {
+        batch(|| {
+            s.set(3);
+            panic!("in batch");
+        })
+    });
+    assert_eq!((panic.as_str(), seen.get()), ("in batch", 3));
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn state_made_for_a_dead_scope_warns() {
+    take_warnings();
+    let (root, owner) = Root::new(current_owner);
+    with_owner(owner, || signal(1));
+    drop(root);
+    assert!(take_warnings().is_empty(), "alive");
+    for make in [
+        (|| _ = with_owner(None, || signal(1))) as fn(),
+        // An effect that disposes itself: what it makes after that is freed.
+        || {
+            let slot: Rc<RefCell<Option<Root>>> = Rc::default();
+            let inner = slot.clone();
+            let (root, go) = Root::new(move || {
+                let go = signal(false);
+                effect(move || {
+                    if go.get() {
+                        drop(inner.borrow_mut().take());
+                        signal(1);
+                        on_cleanup(|| ());
+                    }
+                });
+                go
+            });
+            *slot.borrow_mut() = Some(root);
+            go.set(true);
+        },
+    ] {
+        make();
+        assert!(take_warnings().is_empty());
+    }
+    for _ in 0..2 {
+        with_owner(owner, || signal(1));
+    }
+    let line = line!() - 2;
+    let warnings = take_warnings();
+    assert_eq!(warnings.len(), 1, "once per line: {warnings:?}");
+    assert!(warnings[0].contains(&format!("tests.rs:{line}:")), "{}", warnings[0]);
+    with_owner(owner, || on_cleanup(|| ()));
+    assert_eq!(take_warnings().len(), 1);
+}
+
+#[test]
+fn a_map_wakes_only_the_readers_of_the_key_that_changed() {
+    let map = signal_map::<u32, u32>();
+    let reads = Rc::new(RefCell::new(Vec::new()));
+    let took = || {
+        let mut took = std::mem::take(&mut *reads.borrow_mut());
+        took.sort();
+        took
+    };
+    let (_root, ()) = Root::new(|| {
+        for key in 1..=2 {
+            let r = reads.clone();
+            effect(move || r.borrow_mut().push(format!("{key}={:?}", map.get(&key))));
+            let r = reads.clone();
+            effect(move || r.borrow_mut().push(format!("{key}?{}", map.contains_key(&key))));
+            let r = reads.clone();
+            effect(move || r.borrow_mut().push(format!("{key}s{}", map.signal(&key).is_some())));
+        }
+        let r = reads.clone();
+        effect(move || r.borrow_mut().push(format!("len{}", map.len())));
+    });
+    took();
+    map.insert(1, 10);
+    assert_eq!(took(), ["1=Some(10)", "1?true", "1strue", "len1"]);
+    map.insert(3, 30);
+    assert_eq!(took(), ["len2"], "nobody asked about 3");
+    map.insert(1, 11);
+    map.update(&1, |v| *v += 1);
+    assert_eq!(took(), ["1=Some(11)", "1=Some(12)"], "a value isn't whether it exists");
+    map.remove(&3);
+    assert_eq!(took(), ["len1"]);
+    map.remove(&1);
+    assert_eq!(took(), ["1=None", "1?false", "1sfalse", "len0"]);
+    batch(|| {
+        map.insert(1, 1);
+        map.remove(&1);
+        map.insert(1, 2);
+    });
+    assert_eq!(took(), ["1=Some(2)", "1?true", "1strue", "len1"]);
+    batch(|| {
+        map.remove(&1);
+        map.insert(1, 3);
+    });
+    assert!(took().contains(&"1=Some(3)".to_string()), "replaced within one batch");
+    map.insert(2, 2);
+    took();
+    map.retain(|k, _| *k == 1);
+    assert!(took().contains(&"2=None".to_string()));
+    assert_eq!(map.keys(), [1]);
+    map.clear();
+    assert_eq!(took(), ["1=None", "1?false", "1sfalse", "len0"]);
+}
+
+#[test]
+fn asking_a_map_for_many_missing_keys_does_not_fill_memory() {
+    let (_root, map) = Root::new(signal_map::<u32, u32>);
+    let before = live_nodes();
+    for key in 0..10_000 {
+        let (_root, ()) = Root::new(|| {
+            effect(move || _ = map.get(&key));
+        });
+    }
+    assert!(live_nodes() < before + 200, "{} nodes left", live_nodes() - before);
+    for key in 0..10_000 {
+        map.get(&key);
+    }
+    assert!(live_nodes() < before + 200, "nothing is kept for a read that tracks nothing");
 }

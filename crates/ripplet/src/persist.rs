@@ -181,7 +181,7 @@ where
 }
 
 /// The stored value for `key`, if there is one and it fits `T`.
-fn load<T: DeserializeOwned>(key: &str) -> Option<T> {
+pub(crate) fn load<T: DeserializeOwned>(key: &str) -> Option<T> {
     STORAGE.with(|s| {
         let mut s = s.borrow_mut();
         ensure_loaded(&mut s);
@@ -216,7 +216,7 @@ fn save_on_change(key: &str, to_json: impl Fn() -> Result<Value, serde_json::Err
     });
 }
 
-fn store(key: &str, json: Value) {
+pub(crate) fn store(key: &str, json: Value) {
     STORAGE.with(|s| {
         let mut s = s.borrow_mut();
         s.values.insert(key.to_string(), json);
@@ -258,10 +258,10 @@ pub fn flush() {
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        crate::private::folder(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes)?;
+    std::io::Write::write_all(&mut crate::private::create(&tmp)?, bytes)?;
     std::fs::rename(tmp, path)
 }
 

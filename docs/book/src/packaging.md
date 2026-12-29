@@ -136,6 +136,11 @@ and keep the versions in `Info.plist` in sync with `Cargo.toml`. If you
 change the app id, update it in `src/main.rs`, the `APP_ID` in the workflow,
 the desktop entry and `Info.plist`, and rename the packaging files to match.
 
+## Updates
+
+The optional `ripplet-update` crate lets the app find and install its own
+updates: see [Updating from inside the app](updates.md).
+
 ## Checklist
 
 * Release profile, app id and title set.

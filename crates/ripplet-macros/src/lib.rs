@@ -5,7 +5,7 @@
 use proc_macro::TokenStream;
 use proc_macro2::Span;
 use quote::{format_ident, quote};
-use syn::{Data, DeriveInput, Error, Fields, parse_macro_input};
+use syn::{Data, DeriveInput, Error, Field, Fields, Generics, parse_macro_input, parse_quote};
 
 /// Generates a field-level store: `#[derive(Store)] struct Doc { .. }` makes
 /// `DocStore`, a `Copy` struct with one signal per field, so readers of one
@@ -13,6 +13,9 @@ use syn::{Data, DeriveInput, Error, Fields, parse_macro_input};
 ///
 /// Mark a field `#[store(nested)]` when its type also derives `Store`: it
 /// becomes that type's store instead of a single signal.
+///
+/// The struct may be generic: a field of type `T` needs what any field needs
+/// (`T: Clone + PartialEq + 'static`), which the generated code asks for.
 #[proc_macro_derive(Store, attributes(store))]
 pub fn derive_store(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -30,6 +33,76 @@ pub fn derive_inspect(input: TokenStream) -> TokenStream {
     expand_inspect(input).unwrap_or_else(Error::into_compile_error).into()
 }
 
+fn is_nested(field: &Field) -> bool {
+    field.attrs.iter().filter(|a| a.path().is_ident("store")).any(|a| {
+        let mut nested = false;
+        let _ = a.parse_nested_meta(|m| {
+            nested |= m.path.is_ident("nested");
+            Ok(())
+        });
+        nested
+    })
+}
+
+/// `generics`, and what the store of a generic struct needs besides: with
+/// only the struct's own bounds, the generated code wouldn't compile, and
+/// the errors would be about code nobody can see.
+fn store_generics<'a>(
+    generics: &Generics,
+    fields: impl IntoIterator<Item = &'a Field>,
+    inspect: bool,
+) -> Generics {
+    fn mentions(tokens: proc_macro2::TokenStream, params: &[syn::Ident]) -> bool {
+        tokens.into_iter().any(|t| match t {
+            proc_macro2::TokenTree::Ident(i) => params.contains(&i),
+            proc_macro2::TokenTree::Group(g) => mentions(g.stream(), params),
+            _ => false,
+        })
+    }
+    let params: Vec<_> = generics.type_params().map(|p| p.ident.clone()).collect();
+    let mut generics = generics.clone();
+    if params.is_empty() {
+        return generics;
+    }
+    let bounds = generics.make_where_clause();
+    for param in &params {
+        bounds.predicates.push(parse_quote! { #param: 'static });
+    }
+    for field in fields {
+        let ty = &field.ty;
+        if !mentions(quote! { #ty }, &params) {
+            continue;
+        }
+        let nested = is_nested(field);
+        bounds.predicates.push(match nested {
+            true => parse_quote! { #ty: ::ripplet::FieldStore },
+            false => parse_quote! { #ty: ::core::clone::Clone + ::core::cmp::PartialEq + 'static },
+        });
+        if inspect && !is_skipped(field) {
+            bounds.predicates.push(match nested {
+                true => parse_quote! { <#ty as ::ripplet::FieldStore>::Store: ::ripplet::inspector::Inspect },
+                false => parse_quote! { #ty: ::ripplet::inspector::Editable },
+            });
+        }
+    }
+    generics
+}
+
+fn is_skipped(field: &Field) -> bool {
+    field.attrs.iter().filter(|a| a.path().is_ident("inspect")).any(|a| {
+        let mut skip = false;
+        // The other options have values: read past them.
+        let _ = a.parse_nested_meta(|m| {
+            skip |= m.path.is_ident("skip");
+            if m.input.peek(syn::Token![=]) {
+                m.value()?.parse::<syn::Expr>()?;
+            }
+            Ok(())
+        });
+        skip
+    })
+}
+
 fn expand_inspect(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let name = &input.ident;
     let store = format_ident!("{}Store", name);
@@ -45,19 +118,13 @@ fn expand_inspect(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         },
         _ => return Err(Error::new(Span::call_site(), "#[derive(Inspect)] only works on structs")),
     };
-    let (impl_g, ty_g, where_c) = input.generics.split_for_impl();
+    let generics = store_generics(&input.generics, fields, true);
+    let (impl_g, ty_g, where_c) = generics.split_for_impl();
     let mut rows = Vec::new();
     for f in fields {
         let fname = f.ident.as_ref().expect("named");
         let fty = &f.ty;
-        let nested = f.attrs.iter().filter(|a| a.path().is_ident("store")).any(|a| {
-            let mut n = false;
-            let _ = a.parse_nested_meta(|m| {
-                n |= m.path.is_ident("nested");
-                Ok(())
-            });
-            n
-        });
+        let nested = is_nested(f);
         let mut label: Option<String> = None;
         let mut section: Option<String> = None;
         let mut skip = false;
@@ -148,7 +215,8 @@ fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         },
         _ => return Err(Error::new(Span::call_site(), "#[derive(Store)] only works on structs")),
     };
-    let (impl_g, ty_g, where_c) = input.generics.split_for_impl();
+    let generics = store_generics(&input.generics, fields, false);
+    let (impl_g, ty_g, where_c) = generics.split_for_impl();
 
     let mut decls = Vec::new();
     let mut news = Vec::new();

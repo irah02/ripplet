@@ -33,6 +33,37 @@ move |_, _| viewport("canvas", view, |map| {
   `view.snap(GuideAxis::X, x, 6.)` moves a position onto a guide within six
   pixels. `view.guides()` is a signal to save or track for undo.
 
+## Text on the canvas
+
+`in_place()` turns a `text_area` or `text_input` into the text and nothing
+else: no frame, no padding, exactly as tall as its lines. Give it the look the
+text has on the canvas, times the zoom, and it edits the text where it stands:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::gpui::{TextAlign, black, font};
+# component(|| {
+# let text = signal(String::new());
+# let view = Viewport::new(1600., 1000.);
+move |_, _| viewport("canvas", view, move |map| {
+    let zoom = map.rect(0., 0., 1., 1.).size.width;
+    let place = map.rect(100., 80., 400., 0.);
+    div().absolute().left(place.left()).top(place.top()).w(place.size.width).child(
+        text_area(text)
+            .in_place()
+            .font(font("Georgia"))
+            .text_size(zoom * 24.)
+            .line_height(zoom * 32.)
+            .text_color(black())
+            .text_align(TextAlign::Center),
+    )
+})
+# });
+```
+
+If you know where the text's baseline is rather than its top, as in a PDF, put
+the field `first_baseline(font, size, line_height, window)` above it.
+
 ## A timeline
 
 ```rust,no_run

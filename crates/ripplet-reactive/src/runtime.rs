@@ -12,7 +12,7 @@
 
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -87,7 +87,8 @@ pub(crate) struct Node {
     parent: Option<NodeId>,
     owned: Vec<NodeId>,
     cleanups: Vec<Box<dyn FnOnce()>>,
-    contexts: HashMap<TypeId, Rc<dyn Any>>,
+    /// Hardly any node has one, and none has many: a list, searched through.
+    contexts: Vec<(TypeId, Rc<dyn Any>)>,
     /// For devtools: where it was created, its value type, and how often
     /// it changed (signals: writes; memos, effects, observers: runs).
     pub(crate) debug: Debug,
@@ -141,7 +142,7 @@ impl Node {
             parent: None,
             owned: Vec::new(),
             cleanups: Vec::new(),
-            contexts: HashMap::new(),
+            contexts: Vec::new(),
             debug: Debug::default(),
             cause: None,
         }
@@ -163,6 +164,11 @@ pub(crate) struct Runtime {
     /// Made by a computation that had already disposed itself: freed when its
     /// run ends.
     orphans: RefCell<Vec<NodeId>>,
+    /// The memos and effects running now, innermost last. What one of these
+    /// makes after disposing itself is freed; for any other dead scope,
+    /// nothing will.
+    #[cfg(debug_assertions)]
+    running: RefCell<Vec<NodeId>>,
 }
 
 thread_local! {
@@ -178,6 +184,8 @@ thread_local! {
             flushing: Cell::new(false),
             thread: Cell::new(0),
             orphans: RefCell::new(Vec::new()),
+            #[cfg(debug_assertions)]
+            running: RefCell::new(Vec::new()),
         }
     };
 }
@@ -285,18 +293,11 @@ impl Runtime {
                     (nodes.len() - 1) as u32
                 }
             };
+            // Vacant ones have every other field empty.
             let node = &mut nodes[idx as usize];
-            let state =
+            node.state =
                 if matches!(kind, Kind::Memo(_) | Kind::Effect(_)) { State::Dirty } else { State::Clean };
-            *node = Node {
-                generation: node.generation,
-                alive: true,
-                kind,
-                value,
-                state,
-                debug,
-                ..Node::vacant(node.generation)
-            };
+            (node.alive, node.kind, node.value, node.debug) = (true, kind, value, debug);
             node.parent = parent;
             NodeId { idx, generation: node.generation, thread: self.thread.get() }
         };
@@ -304,9 +305,28 @@ impl Runtime {
             self.with_node(parent, |p| p.owned.push(id));
         }
         if owner.is_some() && parent.is_none() && !detached {
+            #[cfg(debug_assertions)]
+            self.check_owner_gone(owner, debug.location);
             self.orphans.borrow_mut().push(id);
         }
         id
+    }
+
+    /// Debug builds: state made for a scope that is gone is never freed, and
+    /// an effect made for one runs for as long as the app does.
+    #[cfg(debug_assertions)]
+    fn check_owner_gone(&self, owner: Option<NodeId>, at: Option<&'static std::panic::Location<'static>>) {
+        let (Some(owner), Some(at)) = (owner, at) else { return };
+        if !self.running.borrow().contains(&owner) {
+            warn_once(
+                at,
+                format!(
+                    "ripplet: a signal, memo, effect or cleanup was made for a scope that is already gone ({at}). \
+                     Nothing will ever free it. Check `owner_alive` before running code later for a scope, \
+                     or make it in a `Root` of its own."
+                ),
+            );
+        }
     }
 
     fn is_foreign(&self, id: NodeId) -> bool {
@@ -388,6 +408,15 @@ impl Runtime {
 
     // ----- dependency tracking -------------------------------------------
 
+    /// Whether what is read now subscribes something.
+    pub(crate) fn is_tracking(&self) -> bool {
+        self.observer.get().is_some()
+    }
+
+    pub(crate) fn has_subscribers(&self, id: NodeId) -> bool {
+        self.with_node(id, |n| !n.subscribers.is_empty()).unwrap_or(false)
+    }
+
     /// Records that the running observer (if any) read `source`.
     pub(crate) fn track(&self, source: NodeId) {
         self.check_thread(source);
@@ -395,11 +424,22 @@ impl Runtime {
         if observer == source {
             return;
         }
+        // Whether it is new is mostly told by the source's end, without a
+        // search: nothing subscribes to it yet, or this did just now.
+        let is_new = self.with_node(source, |n| match n.subscribers.back() {
+            None => Some(true),
+            Some(last) if *last == observer => Some(false),
+            Some(_) => None,
+        });
+        let is_new = is_new.flatten();
+        if is_new == Some(false) {
+            return;
+        }
         let added = self
             .with_node(observer, |n| {
                 let new = match &mut n.source_set {
                     Some(set) => set.insert(source),
-                    None => !n.sources.contains(&source),
+                    None => is_new.unwrap_or_else(|| !n.sources.contains(&source)),
                 };
                 if new {
                     n.sources.push(source);
@@ -591,6 +631,17 @@ impl Runtime {
             }
         }
         let _orphans = Orphans(self, id, self.orphans.borrow().len());
+        #[cfg(debug_assertions)]
+        let _running = {
+            struct Running<'a>(&'a Runtime);
+            impl Drop for Running<'_> {
+                fn drop(&mut self) {
+                    self.0.running.borrow_mut().pop();
+                }
+            }
+            self.running.borrow_mut().push(id);
+            Running(self)
+        };
         self.attempt(id, || self.scoped(Some(id), Some(id), f))
     }
 
@@ -655,7 +706,8 @@ impl Runtime {
                 self.0.set(false);
             }
         }
-        let _done = Done(&self.flushing);
+        let done = Done(&self.flushing);
+        let mut caught = Caught::default();
         let mut rounds = 0u32;
         // What ran in the last rounds before the limit: that is what repeats.
         // Anything else waiting then has done nothing wrong.
@@ -686,25 +738,14 @@ impl Runtime {
             if rounds > RUNAWAY_ROUNDS - 100 {
                 repeating.extend(batch.iter().copied());
             }
-            // If a node panics (an error boundary may catch it), the ones after
-            // it go back in the queue instead of being lost: they are still
-            // marked dirty, so nothing would ever queue them again.
-            struct Rest<'a> {
-                pending: &'a RefCell<Vec<NodeId>>,
-                ids: std::vec::IntoIter<NodeId>,
-            }
-            impl Drop for Rest<'_> {
-                fn drop(&mut self) {
-                    if self.ids.len() > 0 {
-                        self.pending.borrow_mut().splice(0..0, self.ids.by_ref());
-                    }
-                }
-            }
-            let mut rest = Rest { pending: &self.pending, ids: batch.into_iter() };
-            for id in rest.ids.by_ref() {
-                self.update_if_necessary(id);
+            // If a node panics (an error boundary may catch it), the others
+            // still run: they have nothing to do with it.
+            for id in batch {
+                caught.step(|| self.update_if_necessary(id));
             }
         }
+        drop(done);
+        caught.raise();
     }
 
     /// Reports a node dropped from a runaway update, once per creation site.
@@ -743,12 +784,21 @@ impl Runtime {
         }
         self.batch_depth.set(self.batch_depth.get() + 1);
         let leave = Leave(&self.batch_depth);
-        let result = f();
+        let result = catch_unwind(AssertUnwindSafe(f));
         drop(leave);
+        let mut caught = Caught::default();
         if self.batch_depth.get() == 0 {
-            self.flush();
+            // Also when `f` panicked: what it wrote before that is written,
+            // and shows now instead of with some later update.
+            caught.step(|| self.flush());
         }
-        result
+        match result {
+            Ok(result) => {
+                caught.raise();
+                result
+            }
+            Err(panic) => resume_unwind(panic),
+        }
     }
 
     // ----- observers (render tracking) ------------------------------------
@@ -796,14 +846,13 @@ impl Runtime {
             );
             return;
         }
-        if !self.is_alive(id) {
-            return;
-        }
-        let mut caught = self.reset(id);
-        let subscribers = self.with_node(id, |n| std::mem::take(&mut n.subscribers)).unwrap_or_default();
-        for sub in subscribers {
-            self.with_node(sub, |n| n.sources.retain(|s| *s != id));
-        }
+        // Most are signals, with nothing of their own to clean up.
+        let bare = |n: &mut Node| n.owned.is_empty() && n.cleanups.is_empty() && n.sources.is_empty();
+        let mut caught = match self.with_node(id, bare) {
+            None => return,
+            Some(true) => Caught::default(),
+            Some(false) => self.reset(id),
+        };
         let vacated = self.with_node(id, |n| {
             let generation = n.generation.wrapping_add(1);
             // Dropping the value may run user `Drop` impls: do it outside the borrow.
@@ -811,16 +860,21 @@ impl Runtime {
         });
         if let Some(old) = vacated {
             self.free.borrow_mut().push(id.idx);
+            for sub in &old.subscribers {
+                self.with_node(*sub, |n| n.sources.retain(|s| *s != id));
+            }
             if let Some(parent) = old.parent {
                 self.with_node(parent, |n| n.owned.retain(|c| *c != id));
             }
-            self.pending.borrow_mut().retain(|p| *p != id);
+            if old.kind.is_reactive_consumer() || matches!(old.kind, Kind::Memo(_)) {
+                self.pending.borrow_mut().retain(|p| *p != id);
+            }
             caught.step(|| drop(old));
         }
         caught.raise();
     }
 
-    pub(crate) fn on_cleanup(&self, f: Box<dyn FnOnce()>) {
+    pub(crate) fn on_cleanup(&self, f: Box<dyn FnOnce()>, debug: Debug) {
         let Some(owner) = self.owner.get() else {
             // No owner: nothing will ever dispose this, mirror Solid and ignore.
             return;
@@ -829,7 +883,7 @@ impl Runtime {
             owner
         } else {
             // Disposed itself while running: cleaned up when the run ends.
-            self.create(Kind::Root, None, false, Debug::default())
+            self.create(Kind::Root, None, false, debug)
         };
         self.with_node(owner, |n| n.cleanups.push(f));
     }
@@ -839,13 +893,22 @@ impl Runtime {
     pub(crate) fn provide_context(&self, key: TypeId, value: Rc<dyn Any>) {
         let owner =
             self.owner.get().expect("ripplet: provide_context must be called inside a component or root");
-        self.with_node(owner, |n| n.contexts.insert(key, value));
+        let _old = self.with_node(owner, |n| match n.contexts.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, old)) => Some(std::mem::replace(old, value)),
+            None => {
+                n.contexts.push((key, value));
+                None
+            }
+        });
     }
 
     pub(crate) fn use_context(&self, key: TypeId) -> Option<Rc<dyn Any>> {
         let mut current = self.owner.get();
         while let Some(id) = current {
-            let (found, parent) = self.with_node(id, |n| (n.contexts.get(&key).cloned(), n.parent))?;
+            let (found, parent) = self.with_node(id, |n| {
+                let found = n.contexts.iter().find(|(k, _)| *k == key).map(|(_, value)| value.clone());
+                (found, n.parent)
+            })?;
             if found.is_some() {
                 return found;
             }

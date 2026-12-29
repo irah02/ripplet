@@ -49,6 +49,7 @@ pub fn split(
         min: 80.,
         max: f32::MAX,
         reset: None,
+        quiet: false,
         theme: use_theme(),
     }
 }
@@ -65,6 +66,7 @@ pub struct Split {
     min: f32,
     max: f32,
     reset: Option<f32>,
+    quiet: bool,
     /// Read when built: `render` runs later, outside the component.
     theme: crate::ui::Theme,
 }
@@ -90,6 +92,12 @@ impl Split {
         self.reset = Some(size);
         self
     }
+    /// Shows no divider until the pointer is on it, for panes that already
+    /// look apart (cards on a shared background).
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
     /// Largest size of the sized pane.
     pub fn max(mut self, max: f32) -> Self {
         self.max = max;
@@ -99,7 +107,8 @@ impl Split {
 
 impl gpui::RenderOnce for Split {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let Split { id, size, first, second, vertical, second_sized, min, max, reset, theme: t } = self;
+        let Split { id, size, first, second, vertical, second_sized, min, max, reset, quiet, theme: t } =
+            self;
         let current = size.get().clamp(min, max.max(min));
         let sized = |el: AnyElement| {
             let pane = div().flex_none().overflow_hidden().child(el);
@@ -123,7 +132,7 @@ impl gpui::RenderOnce for Split {
             }
         })
         .flex_none()
-        .bg(t.border)
+        .bg(if quiet { gpui::transparent_black() } else { t.border })
         .hover(move |s| s.bg(t.accent))
         .cursor(if vertical { CursorStyle::ResizeUpDown } else { CursorStyle::ResizeLeftRight });
         let divider = if vertical { divider.h(px(4.)).w_full() } else { divider.w(px(4.)).h_full() };

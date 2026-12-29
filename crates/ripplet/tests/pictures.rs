@@ -75,6 +75,9 @@ fn a_check_saves_then_passes_then_catches_a_change() {
     check(0x0000ff);
     let changed = std::panic::catch_unwind(|| check(0x00ff00));
     std::fs::remove_file(&saved).unwrap();
+    let target =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| "target".into(), std::path::PathBuf::from);
+    let _ = std::fs::remove_file(target.join("pictures").join(format!("{name}.png")));
     let _ = std::fs::remove_dir("tests/pictures"); // if it's empty
     let message = *changed.unwrap_err().downcast::<String>().unwrap();
     assert!(message.contains("(50.0%) between"), "{message}");

@@ -2,8 +2,45 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
-[Semantic Versioning](https://semver.org/). What 1.x promises, and how GPUI upgrades are versioned, is in
+[Semantic Versioning](https://semver.org/). What 2.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
+
+## [2.4.0] - 2026-12-29
+
+### Added
+- **`ripplet-update`**, a new crate: an app looks for its own updates, says what is new, and installs them when told to. Only files signed with your key are installed. Its `release.py` makes the key and signs a release.
+- **`unsaved::guard`**: asks "Save, Don't save, Cancel" before documents close, the app quits or restarts, or its window closes.
+- **`recovery`**: backs up documents with unsaved changes, and offers them after a crash.
+- `App::remember_window` and `NewWindow::remember`: windows reopen where they were, with their size and state.
+- `in_place` on `text_input` and `text_area`: edits text exactly where it stands on a canvas. With it, `font`, `line_height`, `text_color`, `text_align` and `first_baseline`.
+- `#[derive(Store)]` works on generic structs.
+- `Theme::corners` scales how round every control, menu and dialog is, and `Theme::glossy` draws primary buttons raised. `Theme::corner` and `Theme::accent_fill` give your own elements the same look. Both are off in the built-in themes.
+- **Submenus**: `MenuItem::submenu`, in dropdowns, context menus, `menu_bar` and the native menu bar. They open beside their item, wait for a pointer on its way into them, and the arrow keys go in and out.
+- `measure()`: lay out by the size an element has, not the window's.
+- `share_space`: panes that give way to each other when one is dragged, and take their size back when there is room.
+- `reduced_motion()`: whether the system asks for less motion (Linux desktops, macOS, Windows). GPUI's own animations now follow it too.
+- `MenuItem::label` renames an item, such as one from `command::menu_item`. A menu too long for the window scrolls.
+- With one menu of `menu_bar` open, pointing at another name goes to it.
+- `command::also_called(id, name)` lets the palette find a command by another name.
+- `split(…).quiet()` hides the divider until the pointer is on it.
+
+### Changed
+- `SignalMap`: adding or removing a key wakes the readers of that key only. It woke the readers of every key: adding and removing one of 10,000 rows took 2.4 ms and takes 4 µs.
+- Creating signals is about 26% faster than in 2.2, a batch of writes 28%, and filling a `SignalMap` 32%. A map entry takes one node instead of two.
+- What a crashed `batch` had written before it crashed shows right away, and one effect that panics doesn't keep others from running.
+- Debug builds warn about state made for a scope that is gone, which nothing would ever free.
+- `testing::trace` and the flight recorder keep a limited number of entries.
+- A text field follows changes to its placeholder and text size.
+- ripplet-gpui-component: `input`, `slider` and `select` follow changed options.
+
+### Fixed
+- Popovers and menus open below their trigger; they covered it when it was in a column. A click on the trigger of an open one closes it, and doesn't open it again.
+- The item the arrow keys are at in a menu is highlighted.
+- A slider's knob stays inside the slider at both ends.
+- Tab did nothing after the focused element was removed, such as by closing a document.
+- Backups could go unoffered at the next start if the app closed while starting another program.
+- Saved state, recordings and recovery files are readable only by you on Linux and macOS.
+- ripplet-gpui-component: the arrow keys choose in a `select`, and a late change to a field that is gone doesn't panic.
 
 ## [2.3.0] - 2026-12-29
 

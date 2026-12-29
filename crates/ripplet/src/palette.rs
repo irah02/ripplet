@@ -146,7 +146,7 @@ pub fn command_palette() -> Component {
                             .debug_selector(move || selector.clone())
                             .px_3()
                             .py_1p5()
-                            .rounded_md()
+                            .rounded(t.corner(6.))
                             .flex()
                             .items_center()
                             .gap_2()
@@ -184,7 +184,7 @@ pub fn command_palette() -> Component {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .rounded_xl()
+                .rounded(t.corner(12.))
                 .bg(t.surface)
                 .border_1()
                 .border_color(t.border)
@@ -248,7 +248,10 @@ fn ranked(all: &[CommandInfo], query: &str) -> Vec<CommandInfo> {
                 Some(cat) => format!("{cat}: {}", c.label),
                 None => c.label.to_string(),
             };
-            let score = fuzzy_score(query, &text)?;
+            // By another name too, a little after a label that fits as well.
+            let others = crate::command::other_names(&c.id);
+            let other = others.iter().filter_map(|name| fuzzy_score(query, name)).max().map(|s| s - 4);
+            let score = fuzzy_score(query, &text).max(other)?;
             // Enabled commands first; recent ones get a small boost.
             Some((score + recency(&c.id) * 2 + if c.enabled { 1000 } else { 0 }, c))
         })
@@ -295,6 +298,27 @@ pub(crate) fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::fuzzy_score;
+
+    #[test]
+    fn commands_are_found_by_their_other_names() {
+        let info = |id: &'static str, label: &'static str| crate::command::CommandInfo {
+            id: id.into(),
+            label: label.into(),
+            category: Some("Document".into()),
+            description: None,
+            keys: None,
+            params: Vec::new(),
+            enabled: true,
+            in_palette: true,
+            automatable: true,
+        };
+        crate::command::also_called("test.optimize", "Compress");
+        let all = [info("test.close", "Close"), info("test.optimize", "Reduce Size")];
+        let found = |q: &str| super::ranked(&all, q).iter().map(|c| c.id.to_string()).collect::<Vec<_>>();
+        assert_eq!(found("compress"), ["test.optimize"]);
+        assert_eq!(found("reduce"), ["test.optimize"]);
+        assert!(found("zzz").is_empty());
+    }
 
     #[test]
     fn fuzzy_matching_prefers_word_starts_and_runs() {

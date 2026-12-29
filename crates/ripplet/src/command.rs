@@ -454,6 +454,34 @@ fn find(id: &str) -> Option<Command> {
     REGISTRY.with(|r| r.borrow().iter().rev().find(|e| e.command.id == id).map(|e| e.command.clone()))
 }
 
+thread_local! {
+    /// Other names commands are found by, by id.
+    static OTHER_NAMES: RefCell<std::collections::HashMap<SharedString, Vec<SharedString>>> = RefCell::default();
+}
+
+/// Lets the palette also find the command `id` by `name`: what people may
+/// call it, or what a button that runs it says. The palette still shows the
+/// command's label.
+///
+/// ```
+/// ripplet::command::also_called("document.optimize", "Compress");
+/// ```
+pub fn also_called(id: impl Into<SharedString>, name: impl Into<SharedString>) {
+    let name = name.into();
+    OTHER_NAMES.with(|n| {
+        let mut n = n.borrow_mut();
+        let names = n.entry(id.into()).or_default();
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    });
+}
+
+/// The names given to `id` with [`also_called`].
+pub(crate) fn other_names(id: &SharedString) -> Vec<SharedString> {
+    OTHER_NAMES.with(|n| n.borrow().get(id).cloned().unwrap_or_default())
+}
+
 /// Whether a command with this id is registered.
 pub fn is_registered(id: &str) -> bool {
     revision().get();

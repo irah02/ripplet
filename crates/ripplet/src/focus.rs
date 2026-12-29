@@ -32,6 +32,18 @@ actions!(
 
 pub(crate) fn install(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("tab", FocusNext, None), KeyBinding::new("shift-tab", FocusPrev, None)]);
+    // Once the focused element is gone (a closed document, a removed row),
+    // keys no longer pass through the window's root and `tab_navigation`.
+    cx.on_action(|_: &FocusNext, cx| in_active_window(cx, |window, cx| window.focus_next(cx)));
+    cx.on_action(|_: &FocusPrev, cx| in_active_window(cx, |window, cx| window.focus_prev(cx)));
+}
+
+fn in_active_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) {
+    cx.defer(move |cx| {
+        if let Some(window) = cx.active_window() {
+            let _ = window.update(cx, |_, window, cx| f(window, cx));
+        }
+    });
 }
 
 /// Handles Tab and Shift-Tab on `element`, moving focus through the window's

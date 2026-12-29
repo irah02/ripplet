@@ -443,11 +443,14 @@ pub fn watch<D: Clone + PartialEq + 'static>(
 }
 
 /// Registers `f` to run when the current scope re-runs or is disposed.
+#[track_caller]
 pub fn on_cleanup(f: impl FnOnce() + 'static) {
-    with_runtime(|rt| rt.on_cleanup(Box::new(f)));
+    let debug = runtime::Debug::here("");
+    with_runtime(|rt| rt.on_cleanup(Box::new(f), debug));
 }
 
-/// Groups writes so dependents run once, after `f` returns.
+/// Groups writes so dependents run once, after `f` returns. If `f` panics,
+/// they run for what it had written, and then the panic goes on.
 pub fn batch<R>(f: impl FnOnce() -> R) -> R {
     with_runtime(|rt| rt.batch(f))
 }

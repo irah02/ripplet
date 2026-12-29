@@ -11,11 +11,16 @@
 //! Updating `messages["chat-42"]` re-renders the views showing chat 42, not
 //! the chat list and not other chats.
 
+use std::any::Any;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::Hash;
+use std::marker::PhantomData;
+use std::rc::Rc;
 
-use crate::{Root, Signal, batch, current_owner, signal, untrack};
+use crate::runtime::{Debug, Kind, with_runtime};
+use crate::{NodeId, Root, Signal, batch, current_owner, signal, untrack};
 
 /// See the [module docs](self). A `Copy` handle, like [`Signal`].
 pub struct SignalMap<K: 'static, V: 'static> {
@@ -40,13 +45,36 @@ struct Entries<K: 'static, V: 'static> {
     order: Vec<K>,
     index: HashMap<K, Entry<V>>,
     /// The scope new entries' signals are created under (for context).
-    owner: Option<crate::NodeId>,
+    owner: Option<NodeId>,
+    asked: RefCell<Asked<K>>,
 }
+
+/// Which keys somebody asked for the existence of, and the signal that
+/// tells them. Made when first asked, so a map read by value has none.
+struct Asked<K: 'static> {
+    keys: HashMap<K, Entry<()>>,
+    /// How many there may be before those nobody waits for are dropped.
+    limit: usize,
+}
+
+const FEW_ASKED: usize = 64;
 
 struct Entry<V: 'static> {
     value: Signal<V>,
-    // Dropping the root disposes the value signal.
+    /// Disposes the signal when dropped: a scope that is the signal itself,
+    /// as a large map would feel a second node for each entry.
     _root: Root,
+}
+
+impl<V: 'static> Entry<V> {
+    /// Finds contexts where `owner` does, but lives until it is dropped.
+    fn new(owner: Option<NodeId>, value: V) -> Self {
+        let debug = Debug::of::<V>();
+        let value: Box<dyn Any> = Box::new(value);
+        let value = Some(Rc::new(RefCell::new(value)));
+        let id = with_runtime(|rt| rt.scoped(None, owner, || rt.create(Kind::Signal, value, true, debug)));
+        Entry { value: Signal { id, _ty: PhantomData }, _root: Root { id } }
+    }
 }
 
 /// Creates an empty [`SignalMap`].
@@ -66,7 +94,12 @@ where
     /// An empty map, owned by the current scope (entries are freed with it).
     pub fn new() -> Self {
         SignalMap {
-            entries: signal(Entries { order: Vec::new(), index: HashMap::new(), owner: current_owner() }),
+            entries: signal(Entries {
+                order: Vec::new(),
+                index: HashMap::new(),
+                owner: current_owner(),
+                asked: RefCell::new(Asked { keys: HashMap::new(), limit: FEW_ASKED }),
+            }),
         }
     }
 
@@ -81,17 +114,56 @@ where
         map
     }
 
+    fn find(&self, key: &K) -> Option<Signal<V>> {
+        self.entries.with_untracked(|e| e.index.get(key).map(|e| e.value))
+    }
+
+    /// Subscribes whatever is running to `key` being added or removed.
+    fn track_existence(&self, key: &K) {
+        if !with_runtime(|rt| rt.is_tracking()) {
+            return;
+        }
+        let mut unused = Vec::new();
+        let exists = self.entries.with_untracked(|e| {
+            let mut asked = e.asked.borrow_mut();
+            if let Some(exists) = asked.keys.get(key) {
+                return exists.value;
+            }
+            if asked.keys.len() >= asked.limit {
+                let waited_for = |e: &mut Entry<()>| with_runtime(|rt| rt.has_subscribers(e.value.node_id()));
+                unused.extend(asked.keys.extract_if(|_, e| !waited_for(e)));
+                asked.limit = (2 * asked.keys.len()).max(FEW_ASKED);
+            }
+            let entry = Entry::new(e.owner, ());
+            let value = entry.value;
+            asked.keys.insert(key.clone(), entry);
+            value
+        });
+        drop(unused);
+        exists.track();
+    }
+
+    /// The signal that tells whether `key` exists, if somebody asked.
+    fn existence(&self, key: &K) -> Option<Signal<()>> {
+        self.entries.with_untracked(|e| e.asked.borrow().keys.get(key).map(|e| e.value))
+    }
+
     /// The signal holding `key`'s value: hand it to a row component so the
     /// row reads and writes its own entry. Tracks whether the key exists.
     pub fn signal(&self, key: &K) -> Option<Signal<V>> {
-        self.entries.with(|e| e.index.get(key).map(|e| e.value))
+        self.track_existence(key);
+        self.find(key)
     }
 
     /// Reads `key`'s value. Tracks that key only (its value and existence).
     pub fn with<R>(&self, key: &K, f: impl FnOnce(Option<&V>) -> R) -> R {
-        match self.signal(key) {
+        match self.find(key) {
+            // Removing the key notifies its value's readers too.
             Some(value) => value.with(|v| f(Some(v))),
-            None => f(None),
+            None => {
+                self.track_existence(key);
+                f(None)
+            }
         }
     }
 
@@ -118,22 +190,30 @@ where
     /// Sets `key` to `value`. Returns true if the key is new. Replacing an
     /// existing value notifies that key's readers only.
     pub fn insert(&self, key: K, value: V) -> bool {
-        if let Some(existing) = self.entries.with_untracked(|e| e.index.get(&key).map(|e| e.value)) {
+        let (existing, owner, exists) = self.entries.with_untracked(|e| {
+            let exists = e.asked.borrow().keys.get(&key).map(|e| e.value);
+            (e.index.get(&key).map(|e| e.value), e.owner, exists)
+        });
+        if let Some(existing) = existing {
             existing.set_always(value);
             return false;
         }
-        let owner = self.entries.with_untracked(|e| e.owner);
-        let (root, value) = Root::with_parent(owner, move || signal(value));
-        self.entries.update(|e| {
-            e.order.push(key.clone());
-            e.index.insert(key, Entry { value, _root: root });
+        let entry = Entry::new(owner, value);
+        batch(|| {
+            self.entries.update(|e| {
+                e.order.push(key.clone());
+                e.index.insert(key, entry);
+            });
+            if let Some(exists) = exists {
+                exists.set_always(());
+            }
         });
         true
     }
 
     /// Updates `key`'s value in place. Returns false if the key is absent.
     pub fn update(&self, key: &K, f: impl FnOnce(&mut V)) -> bool {
-        match self.entries.with_untracked(|e| e.index.get(key).map(|e| e.value)) {
+        match self.find(key) {
             Some(value) => {
                 value.update(f);
                 true
@@ -144,7 +224,7 @@ where
 
     /// Updates `key`'s value, inserting `default()` first if it's absent.
     pub fn upsert(&self, key: K, default: impl FnOnce() -> V, f: impl FnOnce(&mut V)) {
-        match self.entries.with_untracked(|e| e.index.get(&key).map(|e| e.value)) {
+        match self.find(&key) {
             Some(value) => value.update(f),
             None => {
                 let mut value = default();
@@ -156,34 +236,12 @@ where
 
     /// Removes `key`. Returns true if it was present.
     pub fn remove(&self, key: &K) -> bool {
-        let Some(value) = self.entries.with_untracked(|e| e.index.get(key).map(|e| e.value)) else {
-            return false;
-        };
-        let mut removed = None;
-        batch(|| {
-            // Readers of this key re-run and find it gone.
-            value.update(|_| {});
-            self.entries.update(|e| {
-                e.order.retain(|k| k != key);
-                removed = e.index.remove(key);
-            });
-        });
-        // Dispose the entry's signal after its readers were notified.
-        drop(removed);
-        true
+        self.remove_all(std::slice::from_ref(key))
     }
 
     /// Removes every entry.
     pub fn clear(&self) {
-        let mut removed = Vec::new();
-        batch(|| {
-            self.entries.with_untracked(|e| e.index.values().for_each(|entry| entry.value.update(|_| {})));
-            self.entries.update(|e| {
-                e.order.clear();
-                removed.extend(e.index.drain().map(|(_, v)| v));
-            });
-        });
-        drop(removed);
+        self.remove_all(&self.entries.with_untracked(|e| e.order.clone()));
     }
 
     /// Keeps only the entries for which `keep` returns true.
@@ -191,11 +249,36 @@ where
         let doomed: Vec<K> = self.entries.with_untracked(|e| {
             e.order.iter().filter(|k| !e.index[*k].value.with_untracked(|v| keep(k, v))).cloned().collect()
         });
+        self.remove_all(&doomed);
+    }
+
+    /// Removes those of `keys` that exist, in one pass over the map. Returns
+    /// whether there were any.
+    fn remove_all(&self, keys: &[K]) -> bool {
+        if !self.entries.with_untracked(|e| keys.iter().any(|k| e.index.contains_key(k))) {
+            return false;
+        }
+        let mut removed = Vec::new();
         batch(|| {
-            for k in &doomed {
-                self.remove(k);
+            self.entries.update(|e| {
+                removed.extend(keys.iter().filter_map(|k| e.index.remove(k)));
+                let Entries { order, index, .. } = e;
+                match keys {
+                    [key] => order.retain(|k| k != key),
+                    _ => order.retain(|k| index.contains_key(k)),
+                }
+            });
+            // Readers of these keys re-run and find them gone.
+            for entry in &removed {
+                entry.value.update(|_| {});
+            }
+            for exists in keys.iter().filter_map(|k| self.existence(k)) {
+                exists.set_always(());
             }
         });
+        // Dispose the entries' signals after their readers were notified.
+        drop(removed);
+        true
     }
 }
 

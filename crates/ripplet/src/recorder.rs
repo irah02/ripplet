@@ -125,9 +125,10 @@ impl Recording {
     pub fn save(&self, path: impl AsRef<Path>) -> std::io::Result<()> {
         let path = path.as_ref();
         if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
+            crate::private::folder(folder)?;
         }
-        std::fs::write(path, serde_json::to_vec_pretty(self)?)
+        // It can hold what the user typed.
+        std::io::Write::write_all(&mut crate::private::create(path)?, &serde_json::to_vec_pretty(self)?)
     }
 }
 

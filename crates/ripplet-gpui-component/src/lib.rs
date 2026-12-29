@@ -35,7 +35,7 @@
 //!
 //! Anything else from gpui-component works too: use it directly in a
 //! render (`gpui_component::button::Button::new("ok")`), and create
-//! stateful widgets' entities in [`component_with`]'s setup, which gets the
+//! stateful widgets' entities in [`ripplet::component_with`]'s setup, which gets the
 //! window and app context. Re-exported as [`gpui_component`].
 
 #![warn(missing_docs)]
@@ -46,9 +46,9 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::select::{SelectEvent, SelectState};
 use gpui_component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_component::{IndexPath, Root, ThemeMode};
-use ripplet::reactive::{Signal, untrack};
+use ripplet::reactive::Signal;
 use ripplet::ui::Theme;
-use ripplet::{App, Component, component_with};
+use ripplet::{App, Component, component_props};
 
 pub use gpui_component;
 
@@ -148,12 +148,22 @@ fn apply_colors(theme: &Theme, dark: bool, c: &mut gpui_component::ThemeColor) {
 // Bound widgets
 // ---------------------------------------------------------------------------
 
+/// The signal a widget writes. None once either is gone: an event can still
+/// come from a widget that was just taken away.
+fn bound<P: 'static, T: 'static>(props: Signal<P>, value: impl Fn(&P) -> Signal<T>) -> Option<Signal<T>> {
+    if !props.is_alive() {
+        return None;
+    }
+    Some(props.with_untracked(value)).filter(Signal::is_alive)
+}
+
 /// A gpui-component text input bound to `value`. See [`Input`].
 pub fn input(value: Signal<String>) -> Input {
     Input { value, placeholder: None, masked: false, cleanable: false }
 }
 
 /// Builder returned by [`input`].
+#[derive(Clone, PartialEq)]
 pub struct Input {
     value: Signal<String>,
     placeholder: Option<SharedString>,
@@ -184,34 +194,41 @@ impl IntoElement for Input {
 
     #[track_caller]
     fn into_element(self) -> Self::Element {
-        let Input { value, placeholder, masked, cleanable } = self;
-        component_with(move |window, cx| {
-            let initial = value.get_untracked();
-            let state = cx.new(|cx| {
-                let mut s = InputState::new(window, cx).masked(masked);
-                if let Some(p) = placeholder {
-                    s = s.placeholder(p);
-                }
-                s.set_value(initial, window, cx);
-                s
-            });
-            // Edits write the signal.
-            let sub = cx.subscribe(&state, move |state, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let text = state.read(cx).value();
-                    if value.with_untracked(|v| v.as_str() != text.as_ref()) {
-                        value.set(text.to_string());
-                    }
-                }
-            });
+        component_props(self, |props| {
+            // Made in the first render, which has the window.
+            let mut made = None;
+            let mut shown = None;
             move |window: &mut Window, cx: &mut gpui::App| {
-                let _ = &sub;
-                // The signal's changes show in the field.
+                let Input { value, placeholder, masked, cleanable } = props.get();
                 let current = value.get();
+                let (state, _) = made.get_or_insert_with(|| {
+                    let state = cx.new(|cx| InputState::new(window, cx));
+                    // Edits write the signal.
+                    let sub = cx.subscribe(&state, move |state, event: &InputEvent, cx| {
+                        let Some(value) = bound(props, |p| p.value) else { return };
+                        if matches!(event, InputEvent::Change) {
+                            let text = state.read(cx).value();
+                            if value.with_untracked(|v| v.as_str() != text.as_ref()) {
+                                value.set(text.to_string());
+                            }
+                        }
+                    });
+                    (state, sub)
+                });
+                // The signal's changes show in the field, and so do new options.
+                let options = Some((placeholder.unwrap_or_default(), masked));
+                if shown != options {
+                    let (placeholder, masked) = options.clone().unwrap_or_default();
+                    state.update(cx, |s, cx| {
+                        s.set_placeholder(placeholder, window, cx);
+                        s.set_masked(masked, window, cx);
+                    });
+                    shown = options;
+                }
                 if state.read(cx).value().as_ref() != current {
                     state.update(cx, |s, cx| s.set_value(current, window, cx));
                 }
-                gpui_component::input::Input::new(&state).cleanable(cleanable)
+                gpui_component::input::Input::new(state).cleanable(cleanable)
             }
         })
         .into_element()
@@ -224,6 +241,7 @@ pub fn slider(value: Signal<f32>, range: RangeInclusive<f32>) -> Slider {
 }
 
 /// Builder returned by [`slider`].
+#[derive(Clone, PartialEq)]
 pub struct Slider {
     value: Signal<f32>,
     range: RangeInclusive<f32>,
@@ -249,32 +267,38 @@ impl IntoElement for Slider {
 
     #[track_caller]
     fn into_element(self) -> Self::Element {
-        let Slider { value, range, step, vertical } = self;
-        component_with(move |_, cx| {
-            let state = cx.new(|_| {
-                let mut s = SliderState::new()
-                    .min(*range.start())
-                    .max(*range.end())
-                    .default_value(value.get_untracked());
-                if let Some(step) = step {
-                    s = s.step(step);
-                }
-                s
-            });
-            let sub = cx.subscribe(&state, move |_, event: &SliderEvent, _| {
-                let (SliderEvent::Change(v) | SliderEvent::Release(v)) = event;
-                let v = v.start();
-                if untrack(|| value.get()) != v {
-                    value.set(v);
-                }
-            });
+        component_props(self, |props| {
+            let mut made = None;
+            let mut shown = None;
             move |window: &mut Window, cx: &mut gpui::App| {
-                let _ = &sub;
+                let Slider { value, range, step, vertical } = props.get();
                 let current = value.get();
-                if state.read(cx).value() != SliderValue::Single(current) {
+                let (state, _) = made.get_or_insert_with(|| {
+                    let state = cx.new(|_| SliderState::new().default_value(*range.start()));
+                    let sub = cx.subscribe(&state, move |_, event: &SliderEvent, _| {
+                        let Some(value) = bound(props, |p| p.value) else { return };
+                        let (SliderEvent::Change(v) | SliderEvent::Release(v)) = event;
+                        value.set(v.start());
+                    });
+                    (state, sub)
+                });
+                // gpui-component's own default step is 1.
+                let options = Some((range, step.unwrap_or(1.)));
+                if shown != options {
+                    if let Some((range, step)) = options.clone() {
+                        state.update(cx, |s, cx| {
+                            s.set_min(*range.start(), window, cx);
+                            s.set_max(*range.end(), window, cx);
+                            s.set_step(step, window, cx);
+                        });
+                    }
+                    shown = options;
+                }
+                // NaN has no place on the slider, and never equals what it shows.
+                if current.is_finite() && state.read(cx).value() != SliderValue::Single(current) {
                     state.update(cx, |s, cx| s.set_value(current, window, cx));
                 }
-                let slider = gpui_component::slider::Slider::new(&state);
+                let slider = gpui_component::slider::Slider::new(state);
                 if vertical { slider.vertical() } else { slider.horizontal() }
             }
         })
@@ -292,6 +316,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
 }
 
 /// Builder returned by [`select`].
+#[derive(Clone, PartialEq)]
 pub struct Select<T: 'static> {
     value: Signal<T>,
     options: Vec<(T, SharedString)>,
@@ -317,38 +342,51 @@ impl<T: Clone + PartialEq + 'static> IntoElement for Select<T> {
 
     #[track_caller]
     fn into_element(self) -> Self::Element {
-        let Select { value, options, searchable, placeholder } = self;
-        component_with(move |window, cx| {
-            let labels: Vec<SharedString> = options.iter().map(|(_, l)| l.clone()).collect();
-            let index_of = {
-                let options = options.clone();
-                move |v: &T| options.iter().position(|(o, _)| o == v)
-            };
-            let selected = value.with_untracked(|v| index_of(v)).map(IndexPath::new);
-            let state = cx.new(|cx| SelectState::new(labels, selected, window, cx).searchable(searchable));
-            let sub = {
-                let options = options.clone();
-                cx.subscribe(&state, move |_, event: &SelectEvent<Vec<SharedString>>, _| {
-                    let SelectEvent::Confirm(Some(label)) = event else { return };
-                    if let Some((v, _)) = options.iter().find(|(_, l)| l == label)
-                        && value.with_untracked(|cur| cur != v)
-                    {
-                        value.set(v.clone());
-                    }
-                })
-            };
+        component_props(self, |props| {
+            let mut made = None;
+            let mut shown = Vec::new();
             move |window: &mut Window, cx: &mut gpui::App| {
-                let _ = &sub;
-                let want = value.with(|v| index_of(v));
-                let have = state.read(cx).selected_index(cx).map(|i| i.row);
-                if want != have {
+                let Select { value, options, searchable, placeholder } = props.get();
+                let want = value.with(|v| options.iter().position(|(o, _)| o == v));
+                let labels: Vec<SharedString> = options.into_iter().map(|(_, l)| l).collect();
+                // The search field can't be added or taken away later.
+                if made.as_ref().is_some_and(|(_, _, had)| *had != searchable) {
+                    made = None;
+                }
+                let (state, _, _) = made.get_or_insert_with(|| {
+                    let selected = want.map(IndexPath::new);
+                    let state = cx.new(|cx| {
+                        SelectState::new(labels.clone(), selected, window, cx).searchable(searchable)
+                    });
+                    let sub = cx.subscribe(&state, move |_, event: &SelectEvent<Vec<SharedString>>, _| {
+                        let SelectEvent::Confirm(Some(label)) = event else { return };
+                        let Some(value) = bound(props, |p| p.value) else { return };
+                        let chosen = props.with_untracked(|p| {
+                            p.options.iter().find(|(_, l)| l == label).map(|(v, _)| v.clone())
+                        });
+                        if let Some(chosen) = chosen {
+                            value.set(chosen);
+                        }
+                    });
+                    shown.clone_from(&labels);
+                    (state, sub, searchable)
+                });
+                let relabelled = shown != labels;
+                if relabelled {
+                    shown.clone_from(&labels);
+                    state.update(cx, |s, cx| s.set_items(labels, window, cx));
+                }
+                // What was chosen, not `selected_index`: that is the open menu's
+                // highlight, which the arrow keys move.
+                let chosen = state.read(cx).selected_value();
+                if relabelled || chosen != want.and_then(|i| shown.get(i)) {
                     state.update(cx, |s, cx| s.set_selected_index(want.map(IndexPath::new), window, cx));
                 }
-                let mut select = gpui_component::select::Select::new(&state);
-                if let Some(p) = &placeholder {
-                    select = select.placeholder(p.clone());
+                let select = gpui_component::select::Select::new(state);
+                match placeholder {
+                    Some(text) => select.placeholder(text),
+                    None => select,
                 }
-                select
             }
         })
         .into_element()

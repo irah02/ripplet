@@ -35,4 +35,5 @@ chapters! {
     shortcuts_and_overlays "shortcuts-and-overlays"
     stores "stores"
     testing "testing"
+    unsaved_work "unsaved-work"
 }

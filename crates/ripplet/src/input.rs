@@ -211,7 +211,8 @@ impl SelectableText {
         let component = Component::with_props(location, text.to_string(), move |value, window, cx| {
             let mut options = Options::new(value, location, Mode::ReadOnly);
             options.submit_on_enter = false;
-            editor(options)(window, cx)
+            let look = signal(options.look.clone());
+            editor(options, look)(window, cx)
         });
         match key {
             Some(key) => component.key(key),
@@ -264,7 +265,7 @@ struct Options {
     value: Signal<String>,
     location: &'static Location<'static>,
     key: Option<ElementId>,
-    placeholder: SharedString,
+    look: Look,
     masked: bool,
     autofocus: bool,
     submit_on_enter: bool,
@@ -272,8 +273,27 @@ struct Options {
     on_cancel: Option<crate::focus::OnCancel>,
     on_blur: Option<Rc<dyn Fn(String)>>,
     mode: Mode,
+}
+
+/// How a field looks: what may change while it exists.
+#[derive(Clone, PartialEq)]
+struct Look {
+    placeholder: SharedString,
     text_size: Option<gpui::AbsoluteLength>,
-    bare: bool,
+    line_height: Option<gpui::DefiniteLength>,
+    font: Option<gpui::Font>,
+    color: Option<Hsla>,
+    align: gpui::TextAlign,
+    frame: Frame,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Frame {
+    Full,
+    /// No border, background or horizontal padding.
+    Bare,
+    /// Nothing but the text.
+    InPlace,
 }
 
 impl Options {
@@ -282,7 +302,15 @@ impl Options {
             value,
             location,
             key: None,
-            placeholder: SharedString::default(),
+            look: Look {
+                placeholder: SharedString::default(),
+                text_size: None,
+                line_height: None,
+                font: None,
+                color: None,
+                align: gpui::TextAlign::Left,
+                frame: Frame::Full,
+            },
             masked: false,
             autofocus: false,
             submit_on_enter: !mode.multiline(),
@@ -290,8 +318,6 @@ impl Options {
             on_cancel: None,
             on_blur: None,
             mode,
-            text_size: None,
-            bare: false,
         }
     }
 }
@@ -302,7 +328,7 @@ macro_rules! shared_builder_methods {
     () => {
         /// Grey hint text shown while the field is empty.
         pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
-            self.options.placeholder = text.into();
+            self.options.look.placeholder = text.into();
             self
         }
 
@@ -331,14 +357,54 @@ macro_rules! shared_builder_methods {
         /// Font size of the text, e.g. `px(20.)` or `rems(1.5)`. Defaults to
         /// GPUI's `text_sm`. The field grows to fit larger text.
         pub fn text_size(mut self, size: impl Into<gpui::AbsoluteLength>) -> Self {
-            self.options.text_size = Some(size.into());
+            self.options.look.text_size = Some(size.into());
             self
         }
 
         /// No border, background or horizontal padding: for a field inside
         /// another control that draws its own frame.
         pub fn bare(mut self) -> Self {
-            self.options.bare = true;
+            self.options.look.frame = Frame::Bare;
+            self
+        }
+
+        /// For editing text exactly where it stands, on a canvas or a page:
+        /// no frame, no padding and no least height. The field is as wide as
+        /// its parent and as tall as its lines, and its first line starts at
+        /// its very top. Give it the text's own look with `font`,
+        /// `text_size`, `line_height`, `text_color` and `text_align`, all of
+        /// which may change with the zoom, and see
+        /// [`first_baseline`](crate::first_baseline) for where to put it.
+        pub fn in_place(mut self) -> Self {
+            self.options.look.frame = Frame::InPlace;
+            if let Mode::MultiLine { min_rows, max_rows } = &mut self.options.mode {
+                (*min_rows, *max_rows) = (1, usize::MAX);
+            }
+            self
+        }
+
+        /// The font of the text. Defaults to the font around the field.
+        pub fn font(mut self, font: gpui::Font) -> Self {
+            self.options.look.font = Some(font);
+            self
+        }
+
+        /// How far apart lines are, e.g. `px(20.)` or `relative(1.4)`.
+        pub fn line_height(mut self, height: impl Into<gpui::DefiniteLength>) -> Self {
+            self.options.look.line_height = Some(height.into());
+            self
+        }
+
+        /// The colour of the text; transparent shows only the cursor and the
+        /// selection. Defaults to the theme's.
+        pub fn text_color(mut self, color: impl Into<Hsla>) -> Self {
+            self.options.look.color = Some(color.into());
+            self
+        }
+
+        /// Which side of the field lines keep to. Defaults to the left.
+        pub fn text_align(mut self, align: gpui::TextAlign) -> Self {
+            self.options.look.align = align;
             self
         }
 
@@ -420,7 +486,9 @@ impl IntoElement for TextArea {
 
 fn build(options: Options) -> Component {
     let (location, key) = (options.location, options.key.clone());
-    let component = Component::build(location, editor(options));
+    let look = options.look.clone();
+    let component =
+        Component::with_props(location, look, move |look, window, cx| editor(options, look)(window, cx));
     match key {
         Some(key) => component.key(key),
         None => component,
@@ -430,21 +498,9 @@ fn build(options: Options) -> Component {
 type RenderEditor = Box<dyn FnMut(&mut Window, &mut App) -> gpui::AnyElement>;
 
 /// The editor component's setup: creates its state and returns its render.
-fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEditor {
-    let Options {
-        value,
-        placeholder,
-        masked,
-        autofocus,
-        submit_on_enter,
-        on_submit,
-        on_cancel,
-        on_blur,
-        mode,
-        text_size,
-        bare,
-        ..
-    } = options;
+fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut App) -> RenderEditor {
+    let Options { value, masked, autofocus, submit_on_enter, on_submit, on_cancel, on_blur, mode, .. } =
+        options;
     move |window: &mut Window, cx: &mut App| -> RenderEditor {
         let revision = signal(0u64);
         let state = cx.new(|cx| {
@@ -492,6 +548,7 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
             state.update(cx, |s, _| s.adopt(external));
 
             let theme = use_theme();
+            let Look { placeholder, text_size, line_height, font, color, align, frame } = look.get();
             let focused = focus_handle.is_focused(window);
             let submit = {
                 let state = state.clone();
@@ -596,6 +653,7 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
                 placeholder_color: theme.muted,
                 cursor_color: theme.accent,
                 selection_color: theme.accent.opacity(0.3),
+                in_place: frame == Frame::InPlace,
             };
             if mode.read_only() {
                 // A block, not a flex row: a flex item can't shrink below its
@@ -604,21 +662,27 @@ fn editor(options: Options) -> impl FnOnce(&mut Window, &mut App) -> RenderEdito
                 return field.child(text).into_any_element();
             }
             let field = field.flex().w_full();
-            let field = if bare {
-                field
-            } else {
+            let field = if frame == Frame::Full {
                 field
                     .px_3()
-                    .rounded_md()
+                    .rounded(theme.corner(6.))
                     .border_1()
                     .border_color(if focused { theme.accent } else { theme.border })
                     .bg(theme.surface)
+            } else {
+                field
             };
             let field = field
-                .text_color(theme.text)
+                .text_color(color.unwrap_or(theme.text))
                 .text_size(theme.scaled(14.))
+                .text_align(align)
                 .when_some(text_size, |f, size| f.text_size(size))
+                .when_some(line_height, |f, height| f.line_height(height))
+                .when_some(font, |f, font| f.font(font))
                 .child(text);
+            if frame == Frame::InPlace {
+                return field.into_any_element();
+            }
             if mode.multiline() {
                 field.py_2().into_any_element()
             } else {
@@ -702,6 +766,9 @@ struct TextLayout {
     line_height: Pixels,
     /// Total wrapped rows.
     rows: usize,
+    align: gpui::TextAlign,
+    /// The width `align` is about.
+    width: Pixels,
 }
 
 struct LineInfo {
@@ -711,6 +778,33 @@ struct LineInfo {
     /// Top of the line, relative to the text origin.
     y: Pixels,
     rows: usize,
+    /// Where each row starts, unless all do at the left.
+    lefts: Vec<Pixels>,
+}
+
+impl LineInfo {
+    /// As GPUI places the rows when it paints them.
+    fn place(&mut self, align: gpui::TextAlign, width: Pixels) {
+        let part = match align {
+            gpui::TextAlign::Left => return self.lefts.clear(),
+            gpui::TextAlign::Center => 0.5,
+            gpui::TextAlign::Right => 1.,
+        };
+        let runs = self.line.runs();
+        let breaks = self.line.wrap_boundaries().iter().map(|b| runs[b.run_ix].glyphs[b.glyph_ix].position.x);
+        let mut from = px(0.);
+        self.lefts = breaks
+            .chain([self.line.unwrapped_layout.width])
+            .map(|to| {
+                let row = to - std::mem::replace(&mut from, to);
+                (width - row) * part
+            })
+            .collect();
+    }
+
+    fn left(&self, row: usize) -> Pixels {
+        self.lefts.get(row).copied().unwrap_or(px(0.))
+    }
 }
 
 impl TextLayout {
@@ -734,12 +828,31 @@ impl TextLayout {
         for line in shaped {
             let n = line.wrap_boundaries().len() + 1;
             let len = line.len();
-            lines.push(LineInfo { start, line, y, rows: n });
+            lines.push(LineInfo { start, line, y, rows: n, lefts: Vec::new() });
             start += len + 1;
             y += line_height * n as f32;
             rows += n;
         }
-        TextLayout { lines, line_height, rows: rows.max(1) }
+        let align = gpui::TextAlign::Left;
+        TextLayout { lines, line_height, rows: rows.max(1), align, width: px(0.) }
+    }
+
+    /// Sets the rows to one side of `width`, or its middle.
+    fn align(mut self, align: gpui::TextAlign, width: Pixels) -> Self {
+        (self.align, self.width) = (align, width);
+        self.lines.iter_mut().for_each(|l| l.place(align, width));
+        self
+    }
+
+    /// The row of `l` at `y`, relative to its top.
+    fn row(&self, l: &LineInfo, y: Pixels) -> usize {
+        ((y / self.line_height + 0.01).max(0.) as usize).min(l.rows - 1)
+    }
+
+    /// Where the row at the top `y` starts, relative to the text origin.
+    fn row_left(&self, y: Pixels) -> Pixels {
+        let line = self.lines.iter().rev().find(|l| l.y <= y + px(0.5));
+        line.map_or(px(0.), |l| l.left(self.row(l, y - l.y)))
     }
 
     fn line_for_index(&self, ix: usize) -> Option<&LineInfo> {
@@ -751,7 +864,7 @@ impl TextLayout {
         let Some(l) = self.line_for_index(ix) else { return point(px(0.), px(0.)) };
         let local = (ix - l.start).min(l.line.len());
         let p = l.line.position_for_index(local, self.line_height).unwrap_or(point(l.line.width(), px(0.)));
-        point(p.x, p.y + l.y)
+        point(p.x + l.left(self.row(l, p.y)), p.y + l.y)
     }
 
     /// The display index closest to `p` (relative to the text origin).
@@ -763,7 +876,8 @@ impl TextLayout {
             .find(|l| p.y < l.y + self.line_height * l.rows as f32)
             .unwrap_or_else(|| self.lines.last().unwrap_or(first));
         let max_y = self.line_height * l.rows as f32 - px(1.);
-        let local = point(p.x.max(px(0.)), (p.y - l.y).clamp(px(0.), max_y));
+        let y = (p.y - l.y).clamp(px(0.), max_y);
+        let local = point((p.x - l.left(self.row(l, y))).max(px(0.)), y);
         let ix = match l.line.closest_index_for_position(local, self.line_height) {
             Ok(i) | Err(i) => i,
         };
@@ -1489,12 +1603,34 @@ impl EntityInputHandler for InputState {
 // Text element: shapes the text, paints selection, text and cursor
 // ===========================================================================
 
+const CURSOR_WIDTH: Pixels = px(2.);
+
+/// How far below its top a field shows the baseline of its first line, for
+/// text of this font, size and line height. To edit text in place, put an
+/// [`in_place`](TextArea::in_place) field this far above the text's own
+/// baseline.
+pub fn first_baseline(font: &gpui::Font, size: Pixels, line_height: Pixels, window: &Window) -> Pixels {
+    // From a shaped line, as it is painted: the font's own numbers differ in
+    // sign between systems.
+    let run = TextRun {
+        len: 1,
+        font: font.clone(),
+        color: gpui::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window.text_system().shape_line("x".into(), size, &[run], None);
+    (line_height - line.ascent - line.descent) / 2. + line.ascent
+}
+
 struct TextElement {
     input: Entity<InputState>,
     placeholder: SharedString,
     placeholder_color: Hsla,
     cursor_color: Hsla,
     selection_color: Hsla,
+    in_place: bool,
 }
 
 struct PrepaintState {
@@ -1615,11 +1751,22 @@ impl Element for TextElement {
             let (text, runs) = self.text_and_runs(input, &style);
             let wrap = input.mode.multiline().then_some(bounds.size.width);
             let layout = TextLayout::shape(&text, &runs, &style, wrap, window);
+            // A single line leaves room for the cursor after it.
+            let beside = if wrap.is_some() { px(0.) } else { CURSOR_WIDTH };
+            let width =
+                (bounds.size.width - beside).max(if wrap.is_some() { px(0.) } else { layout.width() });
+            let layout = layout.align(style.text_align, width);
 
             let selected =
                 input.to_display(input.selected_range.start)..input.to_display(input.selected_range.end);
             let cursor_pos = if input.content.is_empty() {
-                point(px(0.), px(0.))
+                // Where the text will start, not the placeholder.
+                let part = match style.text_align {
+                    gpui::TextAlign::Left => 0.,
+                    gpui::TextAlign::Center => 0.5,
+                    gpui::TextAlign::Right => 1.,
+                };
+                point(width * part, px(0.))
             } else {
                 layout.position(input.to_display(input.cursor_offset()))
             };
@@ -1663,7 +1810,13 @@ impl Element for TextElement {
 
         let origin = bounds.origin - scroll;
         let lh = layout.line_height;
-        let cursor = fill(Bounds::new(origin + cursor_pos, size(px(2.), lh)), self.cursor_color);
+        // At the end of a full line, inside the field rather than cut off.
+        let last = bounds.right() - CURSOR_WIDTH;
+        let mut at = origin + cursor_pos;
+        if !self.in_place && at.x > last {
+            at.x = last.max(bounds.left());
+        }
+        let cursor = fill(Bounds::new(at, size(CURSOR_WIDTH, lh)), self.cursor_color);
         let selections = selections
             .into_iter()
             .map(|r| fill(Bounds::new(origin + r.origin, r.size), self.selection_color))
@@ -1691,12 +1844,22 @@ impl Element for TextElement {
         }
         let layout = prepaint.layout.take().expect("prepaint shaped the text");
         let origin = prepaint.origin;
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        let mut seen = bounds;
+        if self.in_place {
+            // What sticks out of the text's box, as slanted letters do, and
+            // the cursor after a full line. Unless there is more to scroll to.
+            let over = window.text_style().font_size.to_pixels(window.rem_size()) * 0.3 + CURSOR_WIDTH;
+            let fits = layout.height() <= bounds.size.height + px(0.5);
+            let over = point(over, if fits { over } else { px(0.) });
+            seen = Bounds::from_corners(bounds.origin - over, bounds.bottom_right() + over);
+        }
+        window.with_content_mask(Some(ContentMask { bounds: seen }), |window| {
             for selection in prepaint.selections.drain(..) {
                 window.paint_quad(selection)
             }
             for l in &layout.lines {
                 let line_origin = origin + point(px(0.), l.y);
+                let aligned_in = Bounds::new(line_origin, size(layout.width, layout.height()));
                 // Skip lines entirely outside the field.
                 if line_origin.y > bounds.bottom()
                     || line_origin.y + layout.line_height * (l.rows as f32) < bounds.top()
@@ -1704,7 +1867,7 @@ impl Element for TextElement {
                     continue;
                 }
                 l.line
-                    .paint(line_origin, layout.line_height, gpui::TextAlign::Left, None, window, cx)
+                    .paint(line_origin, layout.line_height, layout.align, Some(aligned_in), window, cx)
                     .expect("text paint failed");
             }
             if focus_handle.is_focused(window)
@@ -1736,7 +1899,7 @@ fn selection_rects(layout: &TextLayout, selected: Range<usize>, full_width: Pixe
         rects.push(Bounds::new(point(px(0.), y), size(full_width, lh)));
         y += lh;
     }
-    rects.push(Bounds::from_corners(point(px(0.), end.y), point(end.x, end.y + lh)));
+    rects.push(Bounds::from_corners(point(layout.row_left(end.y), end.y), point(end.x, end.y + lh)));
     rects
 }
 

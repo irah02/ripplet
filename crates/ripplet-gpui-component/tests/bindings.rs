@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use gpui::TestAppContext;
 use ripplet::prelude::*;
+use ripplet::reactive::Root;
 use ripplet::testing::{click, drag, mount, settle, type_text};
 use ripplet_gpui_component as gc;
 
@@ -118,4 +119,88 @@ fn sync_theme_reaches_the_component_tokens(cx: &mut TestAppContext) {
         assert_eq!(theme.colors.primary, accent);
         assert_eq!(theme.tokens.primary.color, accent, "the tokens components read follow the colours");
     });
+}
+
+/// Mounts `view` after the usual start.
+fn show<E: IntoElement + 'static>(
+    cx: &mut TestAppContext,
+    view: impl Fn() -> E + 'static,
+) -> &mut gpui::VisualTestContext {
+    cx.update(|cx| {
+        ripplet::init(cx);
+        gc::gpui_component::init(cx);
+    });
+    mount(cx, move || {
+        component(move || {
+            move |_, _| div().debug_selector(|| "it".into()).w(px(400.)).h(px(40.)).child(view())
+        })
+    })
+}
+
+#[gpui::test]
+fn a_slider_follows_a_new_range(cx: &mut TestAppContext) {
+    let (_root, (value, max)) = Root::new(|| (signal(5f32), signal(10f32)));
+    let cx = show(cx, move || gc::slider(value, 0.0..=max.get()));
+    drag(cx, "it", (0.1, 0.5), (0.99, 0.5), 6);
+    assert_eq!(value.get_untracked(), 10.);
+    max.set(200.);
+    settle(cx);
+    drag(cx, "it", (0.1, 0.5), (0.99, 0.5), 6);
+    assert!(value.get_untracked() > 150., "{}", value.get_untracked());
+}
+
+#[gpui::test]
+fn a_slider_whose_value_is_no_number_still_drags(cx: &mut TestAppContext) {
+    let (_root, value) = Root::new(|| signal(f32::NAN));
+    let cx = show(cx, move || gc::slider(value, 0.0..=10.0));
+    drag(cx, "it", (0.1, 0.5), (0.99, 0.5), 6);
+    assert_eq!(value.get_untracked(), 10.);
+}
+
+#[gpui::test]
+fn a_select_chooses_among_its_new_options(cx: &mut TestAppContext) {
+    let (_root, (value, more)) = Root::new(|| (signal(1u32), signal(false)));
+    let cx = show(cx, move || {
+        let few = vec![(1, "One".into()), (2, "Two".into())];
+        let many = vec![(7, "Seven".into()), (8, "Eight".into()), (9, "Nine".into())];
+        gc::select(value, if more.get() { many } else { few })
+    });
+    let choose = |cx: &mut gpui::VisualTestContext| {
+        click(cx, "it");
+        settle(cx);
+        for key in ["down", "enter"] {
+            cx.simulate_keystrokes(key);
+            settle(cx);
+        }
+        value.get_untracked()
+    };
+    assert_eq!(choose(cx), 2);
+    more.set(true);
+    settle(cx);
+    assert_eq!(value.get_untracked(), 2, "not an option any more, but not ours to change");
+    assert_eq!(choose(cx), 7);
+    assert_eq!(choose(cx), 8);
+    value.set(7);
+    settle(cx);
+    assert_eq!(choose(cx), 8, "from the value set elsewhere");
+}
+
+#[gpui::test]
+fn an_edit_to_a_field_that_is_going_away_is_ignored(cx: &mut TestAppContext) {
+    let (root, value) = Root::new(|| signal("a".to_string()));
+    let (_keep, shown) = Root::new(|| signal(true));
+    let cx =
+        show(
+            cx,
+            move || if shown.get() { gc::input(value).into_any_element() } else { div().into_any_element() },
+        );
+    click(cx, "it");
+    type_text(cx, "b");
+    assert!(value.get_untracked().contains('b'));
+    cx.update(|window, cx| {
+        shown.set(false);
+        drop(root);
+        window.dispatch_keystroke(gpui::Keystroke::parse("c").unwrap(), cx);
+    });
+    settle(cx);
 }
