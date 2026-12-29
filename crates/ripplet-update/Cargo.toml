@@ -14,7 +14,7 @@ categories.workspace = true
 test-support = ["ripplet/test-support"]
 
 [dependencies]
-ripplet = { path = "../ripplet", version = "2.4.0" }
+ripplet = { path = "../ripplet", version = "2.4.1" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }

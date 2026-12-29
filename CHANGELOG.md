@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). What 2.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
 
+## [2.4.1] - 2026-12-29
+
+### Fixed
+- 2.4.0 didn't compile on macOS. Its tests passed there, because they leave out the code that asks the system about motion. CI now also builds the crates the way an app does.
+
 ## [2.4.0] - 2026-12-29
 
 ### Added
