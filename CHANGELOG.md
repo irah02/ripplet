@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). What 2.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
 
-## [Unreleased]
+## [2.3.0] - 2026-12-29
 
 ### Added
 - **`ripplet-update`**, a new crate: an app looks for its own updates, says what is new, and installs them when told to. Only files signed with your key are installed. Its `release.py` makes the key and signs a release.
