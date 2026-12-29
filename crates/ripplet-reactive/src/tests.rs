@@ -657,3 +657,237 @@ fn the_tracer_sees_every_run_end_even_by_panic_or_disposal() {
     n.set(2);
     assert!(log.borrow().is_empty(), "off");
 }
+
+/// What a panicking `f` said.
+fn panic_of(f: impl FnOnce()) -> String {
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).expect_err("it should panic");
+    let text = panic.downcast_ref::<String>().cloned();
+    text.or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string())).unwrap()
+}
+
+#[test]
+fn a_handle_from_another_thread_is_refused() {
+    let (_root, (s, m)) = Root::new(|| {
+        let s = signal("mine".to_string());
+        (s, derived(move || s.get()))
+    });
+    std::thread::spawn(move || {
+        let (_root, other) = Root::new(|| signal("theirs".to_string()));
+        assert!(!s.is_alive() && s != other);
+        for panic in [
+            panic_of(|| _ = s.get()),
+            panic_of(|| _ = s.get_untracked()),
+            panic_of(|| s.set("wrong".into())),
+            panic_of(|| s.update(|v| v.clear())),
+            panic_of(|| s.track()),
+            panic_of(|| _ = m.get_untracked()),
+        ] {
+            assert!(panic.contains("on a thread other than"), "{panic}");
+        }
+        assert_eq!(other.get(), "theirs");
+    })
+    .join()
+    .unwrap();
+    assert_eq!(s.get(), "mine");
+    // A scope dropped there doesn't take one of that thread's with it.
+    let (root, _) = Root::new(|| ());
+    std::thread::spawn(move || {
+        let (_root, theirs) = Root::new(|| signal(1));
+        drop(root);
+        assert!(theirs.is_alive());
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn a_memo_that_panicked_runs_again() {
+    let (_root, _) = Root::new(|| {
+        let (a, fail) = (signal(1), signal(false));
+        let m = derived(move || {
+            let v = a.get();
+            assert!(!fail.get_untracked(), "boom");
+            v * 10
+        });
+        let after = derived(move || m.get() + 1);
+        let (runs, bump) = counter();
+        effect(move || {
+            after.get();
+            bump();
+        });
+        assert_eq!(after.get_untracked(), 11);
+        fail.set(true);
+        assert_eq!(panic_of(|| a.set(2)), "boom");
+        for _ in 0..2 {
+            assert_eq!(panic_of(|| _ = m.get_untracked()), "boom");
+            assert_eq!(panic_of(|| _ = after.get_untracked()), "boom");
+        }
+        fail.set(false);
+        assert_eq!(after.get_untracked(), 21);
+        // The effect wasn't lost with the panic, not even if the value is
+        // what it last saw.
+        let before = runs.get();
+        a.set(1);
+        assert_eq!(runs.get(), before + 1);
+        a.set(5);
+        assert_eq!(runs.get(), before + 2);
+    });
+}
+
+#[test]
+fn a_panicking_cleanup_does_not_stop_the_others() {
+    let before = live_nodes();
+    let (cleaned, clean) = counter();
+    let (root, _) = Root::new(|| {
+        for i in 0..3 {
+            let clean = clean.clone();
+            on_cleanup(move || {
+                clean();
+                assert!(i != 1, "cleanup");
+            });
+            signal(i);
+        }
+        let clean = clean.clone();
+        effect(move || on_cleanup(clean.clone()));
+    });
+    assert_eq!(panic_of(|| drop(root)), "cleanup");
+    assert_eq!((cleaned.get(), live_nodes()), (4, before));
+
+    // An effect goes on after the panic of its own cleanup.
+    let (runs, bump) = counter();
+    let (_root, s) = Root::new(|| {
+        let s = signal(0);
+        effect(move || {
+            bump();
+            let v = s.get();
+            on_cleanup(move || assert!(v != 1, "cleanup"));
+        });
+        s
+    });
+    s.set(1);
+    assert_eq!(panic_of(|| s.set(2)), "cleanup");
+    s.set(3);
+    assert_eq!(runs.get(), 4);
+}
+
+#[test]
+fn what_an_effect_makes_after_disposing_itself_is_freed() {
+    let (cleaned, clean) = counter();
+    let (_root, (go, before)) = Root::new(|| {
+        let go = signal(false);
+        let me: Rc<Cell<Option<Effect>>> = Rc::default();
+        let itself = me.clone();
+        let before = live_nodes();
+        me.set(Some(effect(move || {
+            if go.get() {
+                itself.get().unwrap().dispose();
+                let s = signal(1);
+                s.set(2);
+                assert_eq!(s.get_untracked(), 2, "it works until the run ends");
+                on_cleanup(clean.clone());
+            }
+        })));
+        (go, before)
+    });
+    go.set(true);
+    assert_eq!((cleaned.get(), live_nodes()), (1, before));
+}
+
+#[test]
+fn a_long_chain_does_not_need_a_deep_stack() {
+    let chain = || {
+        let (_root, _) = Root::new(|| {
+            let s = signal(0u32);
+            let mut last = derived(move || s.get());
+            for _ in 0..100_000 {
+                let before = last;
+                last = derived(move || before.get() + 1);
+                last.get_untracked();
+            }
+            let (runs, bump) = counter();
+            effect(move || {
+                last.get();
+                bump();
+            });
+            s.set(1);
+            assert_eq!((last.get_untracked(), runs.get()), (100_001, 2));
+        });
+    };
+    std::thread::Builder::new().stack_size(512 * 1024).spawn(chain).unwrap().join().unwrap();
+}
+
+#[test]
+fn many_sources_are_each_tracked_once_and_let_go() {
+    let (runs, bump) = counter();
+    let (_root, (signals, few)) = Root::new(|| {
+        let signals: Rc<Vec<_>> = Rc::new((0..1000).map(signal).collect());
+        let few = signal(false);
+        let read = signals.clone();
+        effect(move || {
+            bump();
+            let n = if few.get() { 1 } else { read.len() };
+            for s in read[..n].iter().chain(&read[..n]) {
+                s.get();
+            }
+        });
+        (signals, few)
+    });
+    signals[900].set(0);
+    assert_eq!(runs.get(), 2);
+    few.set(true);
+    signals[900].set(1);
+    assert_eq!(runs.get(), 3);
+    signals[0].set(9);
+    assert_eq!(runs.get(), 4);
+}
+
+#[test]
+fn the_old_value_and_its_comparison_may_read_the_signal() {
+    struct Reads(Rc<Cell<Option<Signal<Option<Reads>>>>>);
+    impl Reads {
+        fn read(&self) {
+            self.0.get().unwrap().with_untracked(|_| ());
+        }
+    }
+    impl PartialEq for Reads {
+        fn eq(&self, _: &Self) -> bool {
+            self.read();
+            false
+        }
+    }
+    impl Drop for Reads {
+        fn drop(&mut self) {
+            self.read();
+        }
+    }
+    let (_root, _) = Root::new(|| {
+        let me = Rc::new(Cell::new(None));
+        let s = signal(Some(Reads(me.clone())));
+        me.set(Some(s));
+        s.set(Some(Reads(me.clone())));
+        s.set_always(None);
+        assert!(s.with(Option::is_none));
+    });
+}
+
+#[test]
+fn writing_a_signal_while_reading_it_says_which() {
+    let (_root, s) = Root::new(|| signal(1));
+    let said = panic_of(|| s.with(|_| s.set(2)));
+    assert!(said.contains("inside its own `with`") && said.contains("tests.rs"), "{said}");
+    s.set(3);
+    assert_eq!(s.get(), 3);
+}
+
+#[test]
+fn stopping_a_runaway_effect_spares_the_others() {
+    let (ran, bump) = counter();
+    let (_root, _) = Root::new(|| {
+        let s = signal(0u64);
+        effect(move || {
+            s.set(s.get() + 1);
+            effect(bump.clone());
+        });
+        assert!(ran.get() >= 1);
+    });
+}

@@ -13,7 +13,9 @@
 //! | context API          | [`provide_context`] / [`use_context`] |
 //!
 //! Everything is single-threaded (one runtime per thread), which matches
-//! GPUI, where all UI state lives on the main thread.
+//! GPUI, where all UI state lives on the main thread. A handle used on another
+//! thread than the one that made it panics: send the value there instead, and
+//! write the signal back on the UI thread.
 //!
 //! ```
 //! use std::cell::RefCell;
@@ -119,7 +121,7 @@ impl<T: 'static> Signal<T> {
     /// an unchanged value, re-runs itself forever with `set_always`.
     #[track_caller]
     pub fn set_always(&self, value: T) {
-        self.update(|v| *v = value);
+        self.replace(value, |_, _| true, std::panic::Location::caller());
     }
 
     /// Mutates the value in place and notifies subscribers.
@@ -137,17 +139,49 @@ impl<T: 'static> Signal<T> {
     pub fn update_if(&self, f: impl FnOnce(&mut T) -> bool) {
         let caller = std::panic::Location::caller();
         let Some(value) = with_runtime(|rt| rt.try_value(self.id)) else { return };
-        let changed = {
-            let mut value = value.borrow_mut();
-            f(value.downcast_mut::<T>().expect("ripplet: signal type mismatch"))
-        };
+        let changed = f(self.write(&value).downcast_mut::<T>().expect("ripplet: signal type mismatch"));
         if changed {
-            with_runtime(|rt| {
-                #[cfg(debug_assertions)]
-                rt.check_write_during_render(self.id, caller);
-                rt.notify(self.id, caller)
-            });
+            self.changed(caller);
         }
+    }
+
+    fn write<'a>(&self, value: &'a RefCell<Box<dyn Any>>) -> std::cell::RefMut<'a, Box<dyn Any>> {
+        value.try_borrow_mut().unwrap_or_else(|_| {
+            let made = with_runtime(|rt| rt.trace_node(self.id)).and_then(|n| n.location);
+            let made = made.map_or_else(String::new, |at| format!(" (made at {at})"));
+            panic!(
+                "ripplet: wrote a signal{made} inside its own `with` or `update` closure. Write it after \
+                 the closure has returned"
+            )
+        })
+    }
+
+    /// Stores `new` and notifies if `changed(old, new)`. Nothing is borrowed
+    /// mutably while the caller's `==` runs, nor while the old value is
+    /// dropped: either may read this signal.
+    fn replace(
+        &self,
+        new: T,
+        changed: impl FnOnce(&T, &T) -> bool,
+        caller: &'static std::panic::Location<'static>,
+    ) {
+        let Some(value) = with_runtime(|rt| rt.try_value(self.id)) else { return };
+        let mismatch = "ripplet: signal type mismatch";
+        let changed =
+            value.try_borrow().map_or(true, |old| changed(old.downcast_ref::<T>().expect(mismatch), &new));
+        let old = std::mem::replace(self.write(&value).downcast_mut::<T>().expect(mismatch), new);
+        drop(old);
+        if changed {
+            self.changed(caller);
+        }
+    }
+
+    fn changed(&self, caller: &'static std::panic::Location<'static>) {
+        with_runtime(|rt| {
+            #[cfg(debug_assertions)]
+            rt.check_write_during_render(self.id, caller);
+            rt.notify(self.id, caller)
+        });
     }
 
     /// Subscribes without reading (useful to re-run on any change).
@@ -204,11 +238,7 @@ impl<T: PartialEq + 'static> Signal<T> {
     pub fn set(&self, value: T) {
         // Stored either way, so a hand-written `==` that ignores some fields
         // never leaves stale data behind.
-        self.update_if(|v| {
-            let changed = *v != value;
-            *v = value;
-            changed
-        });
+        self.replace(value, |old, new| old != new, std::panic::Location::caller());
     }
 
     /// The same as [`Signal::set`], which now skips equal values itself.
@@ -302,15 +332,16 @@ impl<T> Copy for Memo<T> {}
 #[track_caller]
 pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Memo<T> {
     let recompute: runtime::Recompute = Rc::new(move |cell: &RefCell<Box<dyn Any>>| {
-        let next = {
+        let mismatch = "ripplet: memo type mismatch";
+        let (next, changed) = {
             let slot = cell.borrow();
-            let previous = slot.downcast_ref::<Option<T>>().expect("ripplet: memo type mismatch");
-            f(previous.as_ref())
+            let previous = slot.downcast_ref::<Option<T>>().expect(mismatch).as_ref();
+            let next = f(previous);
+            let changed = previous != Some(&next);
+            (next, changed)
         };
-        let mut slot = cell.borrow_mut();
-        let slot = slot.downcast_mut::<Option<T>>().expect("ripplet: memo type mismatch");
-        let changed = slot.as_ref() != Some(&next);
-        *slot = Some(next);
+        let old = cell.borrow_mut().downcast_mut::<Option<T>>().expect(mismatch).replace(next);
+        drop(old);
         changed
     });
     let initial: Box<dyn Any> = Box::new(None::<T>);

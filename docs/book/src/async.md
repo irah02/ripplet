@@ -122,7 +122,7 @@ the same `progress()`, `status()`, `result()` and `cancel()` methods as
 
 ## Data from other threads: `channel` and `listen`
 
-Signals live on the UI thread. When data comes from somewhere else (a
+Signals live on the UI thread, and panic if another thread uses them. When data comes from somewhere else (a
 worker thread, a tokio-based library, a socket), give that code a
 `Sender` and handle what it sends on the UI thread:
 

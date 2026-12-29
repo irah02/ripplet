@@ -87,8 +87,11 @@ history.transact("Add layer", || doc.update(|d| d.add_layer()));
   panel can stay live during a drag.
 * `push(label, undo, redo)` (or `push_step`) records your own inverse
   operations for state that isn't in tracked signals. It takes no snapshots.
-* `can_undo`, `undo_label`, `steps` and friends are reactive, for toolbar
-  buttons and a history panel.
+* `history.buttons("edit")` is an Undo and a Redo button for a toolbar. Both
+  stay in place, faded while there is nothing to do, and a click leaves the
+  keyboard focus where it was.
+* `can_undo`, `undo_label`, `steps` and friends are reactive, for buttons of
+  your own and a history panel.
 
 Tracked values are cloned once when a step starts, not on every change.
 During a merged run the history keeps only the first before snapshot and

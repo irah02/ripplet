@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui::TestAppContext;
 use ripplet::prelude::*;
-use ripplet::testing::{exists, mount_app, press};
+use ripplet::testing::{click, exists, mount_app, press, settle};
 
 type Slot<T> = Rc<Cell<Option<T>>>;
 
@@ -220,4 +220,152 @@ fn a_dialog_that_opens_as_another_closes_gets_the_keyboard(cx: &mut TestAppConte
         ripplet::testing::type_text(cx, "sesame");
         assert_eq!(text.get_untracked(), "sesame", "closing first: {closing_first}");
     }
+}
+
+#[gpui::test]
+fn a_field_that_disappears_gives_the_keyboard_back(cx: &mut TestAppContext) {
+    let (state, out) = slot::<(Signal<bool>, Signal<u32>, Signal<u32>)>();
+    let cx = mount_app(cx, move || {
+        component_with(move |_, cx| {
+            let (writing, keys, others) = (signal(false), signal(0u32), signal(0u32));
+            out.set(Some((writing, keys, others)));
+            let (canvas, other) = (cx.focus_handle(), cx.focus_handle());
+            let draft = signal(String::new());
+            move |_, _| {
+                div()
+                    .size_full()
+                    .child(
+                        div()
+                            .debug_selector(|| "canvas".into())
+                            .size(px(100.))
+                            .track_focus(&canvas)
+                            .on_key_down(move |_, _, _| keys.update(|n| *n += 1)),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "other".into())
+                            .size(px(100.))
+                            .track_focus(&other)
+                            .on_key_down(move |_, _, _| others.update(|n| *n += 1)),
+                    )
+                    .when(writing.get(), |d| {
+                        d.child(text_input(draft).autofocus().on_submit(move |_| writing.set(false)))
+                    })
+            }
+        })
+    });
+    let (writing, keys, others) = state.get().unwrap();
+    click(cx, "canvas");
+    press(cx, "x");
+    assert_eq!(keys.get_untracked(), 1);
+    writing.set(true);
+    settle(cx);
+    press(cx, "x");
+    assert_eq!(keys.get_untracked(), 1, "the field has the keyboard");
+    press(cx, "enter");
+    settle(cx);
+    assert!(!writing.get_untracked());
+    press(cx, "x");
+    assert_eq!(keys.get_untracked(), 2, "the canvas has it again");
+
+    // Not if something else was given it meanwhile.
+    writing.set(true);
+    settle(cx);
+    click(cx, "other");
+    writing.set(false);
+    settle(cx);
+    press(cx, "x");
+    assert_eq!((keys.get_untracked(), others.get_untracked()), (2, 1));
+}
+
+#[gpui::test]
+fn escape_in_a_field_gives_up_the_edit_and_not_the_dialog(cx: &mut TestAppContext) {
+    let (state, out) = slot::<(Signal<bool>, Signal<bool>)>();
+    let cx = mount_app(cx, move || {
+        component(move || {
+            let (open, naming) = (signal(true), signal(true));
+            out.set(Some((open, naming)));
+            let name = signal(String::new());
+            move |_, _| {
+                div().size_full().child(modal(open, "Rename", move || {
+                    div().when(naming.get(), |d| {
+                        d.child(text_input(name).autofocus().on_cancel(move |_, _| naming.set(false)))
+                    })
+                }))
+            }
+        })
+    });
+    let (open, naming) = state.get().unwrap();
+    settle(cx);
+    press(cx, "escape");
+    assert_eq!((naming.get_untracked(), open.get_untracked()), (false, true));
+    settle(cx);
+    press(cx, "escape");
+    assert!(!open.get_untracked(), "without the field, the key is the dialog's");
+}
+
+#[gpui::test]
+fn submitting_can_move_the_focus(cx: &mut TestAppContext) {
+    let (state, out) = slot::<Signal<String>>();
+    let cx = mount_app(cx, move || {
+        component_with(move |_, cx| {
+            let (first, sent, seen) = (signal(String::new()), signal(String::new()), signal(String::new()));
+            out.set(Some(seen));
+            let next = cx.focus_handle();
+            move |_, _| {
+                let to = next.clone();
+                div()
+                    .child(text_area(first).autofocus().on_submit_in(move |text, window, cx| {
+                        sent.set(text);
+                        window.focus(&to, cx);
+                    }))
+                    .child(div().track_focus(&next).on_key_down(move |e, _, _| {
+                        seen.set(format!("{} {}", sent.get_untracked(), e.keystroke.key));
+                    }))
+            }
+        })
+    });
+    ripplet::testing::type_text(cx, "hello");
+    press(cx, if cfg!(target_os = "macos") { "cmd-enter" } else { "ctrl-enter" });
+    press(cx, "x");
+    assert_eq!(state.get().unwrap().get_untracked(), "hello x");
+}
+
+#[gpui::test]
+fn undo_buttons_stay_in_place_and_leave_the_keyboard_alone(cx: &mut TestAppContext) {
+    let (state, out) = slot::<(Signal<i32>, UndoHistory, Signal<u32>)>();
+    let cx = mount_app(cx, move || {
+        component_with(move |_, cx| {
+            let history = UndoHistory::new();
+            let (value, keys) = (history.track(signal(0)), signal(0u32));
+            out.set(Some((value, history, keys)));
+            let canvas = cx.focus_handle();
+            move |_, _| {
+                div().size_full().flex().flex_col().child(history.buttons("bar")).child(
+                    div()
+                        .debug_selector(|| "canvas".into())
+                        .size(px(100.))
+                        .track_focus(&canvas)
+                        .on_key_down(move |_, _, _| keys.update(|n| *n += 1)),
+                )
+            }
+        })
+    });
+    let (value, history, keys) = state.get().unwrap();
+    click(cx, "canvas");
+    let undo = cx.debug_bounds("bar-undo").unwrap();
+    for i in 1..=2 {
+        history.transact("Count", || value.set(i));
+    }
+    settle(cx);
+    for left in [1, 0, 0] {
+        assert_eq!(cx.debug_bounds("bar-undo").unwrap(), undo);
+        cx.simulate_click(undo.center(), gpui::Modifiers::default());
+        settle(cx);
+        assert_eq!(value.get_untracked(), left);
+    }
+    click(cx, "bar-redo");
+    assert_eq!(value.get_untracked(), 1);
+    press(cx, "x");
+    assert_eq!(keys.get_untracked(), 1);
 }
