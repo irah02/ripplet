@@ -46,6 +46,9 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev
       - uses: Swatinem/rust-cache@v2
+      # Without the tests' features, as an app gets them: `test-support` leaves
+      # out code that talks to the system, so the tests can't show it builds.
+      - run: cargo check -p ripplet -p ripplet-gpui-component -p ripplet-update
       # Every test file runs even if one fails: macOS machines are slow to get.
       - run: cargo test --workspace --no-fail-fast
 
