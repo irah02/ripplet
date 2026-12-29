@@ -2,9 +2,9 @@
 
 ## Supported versions
 
-Security fixes go into the latest minor release of Ripplet 1.x. Upgrading
-within 1.x is never breaking (see the book's *Stability and versioning*
-chapter), so the fix for an older 1.x is to upgrade.
+Security fixes go into the latest minor release of Ripplet 2.x. Upgrading
+within 2.x is never breaking (see the book's *Stability and versioning*
+chapter), so the fix for an older 2.x is to upgrade.
 
 ## Reporting a vulnerability
 

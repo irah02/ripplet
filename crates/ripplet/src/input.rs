@@ -1206,7 +1206,7 @@ impl InputState {
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.masked && !self.selected_range.is_empty() {
+        if !self.masked && !self.mode.read_only() && !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
@@ -1444,6 +1444,10 @@ impl EntityInputHandler for InputState {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
+        // Input methods and dictation read the text here: not a password.
+        if self.masked {
+            return None;
+        }
         let range = self.range_from_utf16(&range_utf16);
         actual_range.replace(self.range_to_utf16(&range));
         Some(self.content[range].to_string())
@@ -2031,6 +2035,9 @@ mod fuzz {
                 })
             });
             state.read_with(cx, |s, _| check(s, step, &name));
+            let read = cx
+                .update(|window, cx| state.update(cx, |s, cx| s.text_for_range(0..1, &mut None, window, cx)));
+            assert_eq!(read.is_none(), masked, "input methods can't read a password");
         }
         // Undoing everything and redoing everything returns to the end state.
         cx.update(|window, cx| state.update(cx, |s, cx| s.unmark_text(window, cx)));

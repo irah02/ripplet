@@ -118,7 +118,7 @@ pub fn popover<T: IntoElement, C: IntoElement>(
 /// it. The press closes the popover; the trigger, which toggles it when it is
 /// clicked, must not open it again.
 #[derive(Clone, Default)]
-struct Press {
+pub(crate) struct Press {
     /// Where the trigger is.
     trigger: Rc<Cell<Bounds<Pixels>>>,
     /// The press under way closed the popover from there.
@@ -126,7 +126,7 @@ struct Press {
 }
 
 impl Press {
-    fn watch(open: Signal<bool>) -> Press {
+    pub(crate) fn watch(open: Signal<bool>) -> Press {
         let press = Press::default();
         let closed = press.closed.clone();
         ripplet_reactive::watch(
@@ -142,7 +142,7 @@ impl Press {
     }
 
     /// `trigger`, watched for its place and for new presses.
-    fn over(&self, trigger: gpui::Div, open: Signal<bool>) -> gpui::Div {
+    pub(crate) fn over(&self, trigger: gpui::Div, open: Signal<bool>) -> gpui::Div {
         let (place, closed) = (self.trigger.clone(), self.closed.clone());
         trigger
             .relative()
@@ -156,7 +156,7 @@ impl Press {
 
     /// Closes the popover on a press outside it, unless `inside` accepts the
     /// place.
-    fn outside(
+    pub(crate) fn outside(
         &self,
         open: Signal<bool>,
         inside: impl Fn(Point<Pixels>) -> bool + 'static,
@@ -480,6 +480,7 @@ impl ContextMenu {
             let open = signal(false);
             let highlight = MenuHighlight::new();
             highlight.install_keys(open, items.clone());
+            shortcut_when("escape", move || open.get(), move |_, _| open.set(false));
             // Keep `open` and `at` in step: closing from the list clears the position.
             ripplet_reactive::watch(
                 move || open.get(),

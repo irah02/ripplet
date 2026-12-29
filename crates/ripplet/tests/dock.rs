@@ -113,3 +113,18 @@ fn dock_dividers_resize(cx: &mut TestAppContext) {
     drag(cx, "dock-divider-0", (0.5, 0.5), (1000., 0.5), 3);
     assert!(cx.debug_bounds("dock-group-b").unwrap().size.width > px(50.), "room for a tab stays");
 }
+
+#[gpui::test]
+fn arrows_in_a_dock_without_panels_do_nothing(cx: &mut TestAppContext) {
+    let cx = mount(cx, || {
+        component(|| {
+            let state = Dock::new(signal(DockLayout::tabs(Vec::<String>::new())));
+            move |_, _| sized(dock("empty", state, |_: &str| div()))
+        })
+    });
+    settle(cx);
+    cx.update(|window, cx| window.focus_next(cx));
+    for key in ["left", "right"] {
+        ripplet::testing::press(cx, key);
+    }
+}

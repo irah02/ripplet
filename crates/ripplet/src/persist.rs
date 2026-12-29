@@ -15,11 +15,15 @@
 //! `~/Library/Application Support/<app>/state.json` on macOS and
 //! `%APPDATA%\<app>\state.json` on Windows. [`crate::App`] picks `<app>` from
 //! its app id or title; call [`set_location`] to choose the file yourself.
-//! Writes are batched (250 ms) and atomic (write + rename).
+//! Writes are batched (250 ms), atomic (write + rename) and done on a thread of
+//! their own. Several running copies of an app can share the file: each writes
+//! only the values it changed, and for one that two of them changed, the later
+//! write counts.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
 use std::hash::Hash;
@@ -33,12 +37,12 @@ struct Storage {
     path: Option<PathBuf>,
     values: BTreeMap<String, Value>,
     loaded: bool,
-    /// Whether `values` has changes the file doesn't.
-    dirty: bool,
+    /// The keys whose value the file doesn't have yet.
+    changed: BTreeSet<String>,
 }
 
 thread_local! {
-    static STORAGE: RefCell<Storage> = const { RefCell::new(Storage { path: None, values: BTreeMap::new(), loaded: false, dirty: false }) };
+    static STORAGE: RefCell<Storage> = const { RefCell::new(Storage { path: None, values: BTreeMap::new(), loaded: false, changed: BTreeSet::new() }) };
     static SAVE_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -51,7 +55,7 @@ pub fn set_location(path: impl Into<PathBuf>) {
         s.path = Some(path.into());
         s.values.clear();
         s.loaded = false;
-        s.dirty = false;
+        s.changed.clear();
     });
 }
 
@@ -74,37 +78,36 @@ fn ensure_loaded(s: &mut Storage) {
     }
     s.loaded = true;
     let Some(path) = &s.path else { return };
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-        Err(e) => {
-            eprintln!("ripplet: can't read state file {} ({e}); not saving to it", path.display());
-            s.path = None;
-            return;
-        }
-    };
-    match serde_json::from_slice(&bytes) {
+    match read_state(path) {
         Ok(values) => s.values = values,
         Err(e) => {
-            // Start empty, but never overwrite what we couldn't read.
+            eprintln!("ripplet: can't use state file {} ({e}); not saving to it", path.display());
+            s.path = None;
+        }
+    }
+}
+
+/// What the state file holds; nothing if there is none. One that makes no
+/// sense is moved aside first: never overwrite what we couldn't read.
+fn read_state(path: &Path) -> std::io::Result<BTreeMap<String, Value>> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(e),
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(values) => Ok(values),
+        Err(e) => {
             let stamp =
                 std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
             let backup = path.with_extension(format!("json.unreadable-{stamp}"));
-            match std::fs::rename(path, &backup) {
-                Ok(()) => eprintln!(
-                    "ripplet: state file {} is unreadable ({e}); moved it to {}",
-                    path.display(),
-                    backup.display()
-                ),
-                Err(io) => {
-                    eprintln!(
-                        "ripplet: state file {} is unreadable ({e}) and can't be moved aside ({io}); \
-                         not saving to it",
-                        path.display()
-                    );
-                    s.path = None;
-                }
-            }
+            std::fs::rename(path, &backup)?;
+            eprintln!(
+                "ripplet: state file {} is unreadable ({e}); moved it to {}",
+                path.display(),
+                backup.display()
+            );
+            Ok(BTreeMap::new())
         }
     }
 }
@@ -192,7 +195,9 @@ pub(crate) fn load<T: DeserializeOwned>(key: &str) -> Option<T> {
                 // The type changed since it was saved: keep the old value
                 // in the file under another key instead of overwriting it.
                 eprintln!("ripplet: stored `{key}` doesn't fit its type ({e}); kept as `{key}~unreadable`");
-                s.values.insert(format!("{key}~unreadable"), stored);
+                let kept = format!("{key}~unreadable");
+                s.values.insert(kept.clone(), stored);
+                s.changed.insert(kept);
                 None
             }
         }
@@ -220,14 +225,19 @@ pub(crate) fn store(key: &str, json: Value) {
     STORAGE.with(|s| {
         let mut s = s.borrow_mut();
         s.values.insert(key.to_string(), json);
-        s.dirty = true;
+        s.changed.insert(key.to_string());
     });
     if crate::scheduler::is_installed() {
         if !SAVE_PENDING.with(|p| p.replace(true)) {
             crate::scheduler::spawn_local(async {
                 crate::scheduler::sleep(Duration::from_millis(250)).await;
                 SAVE_PENDING.with(|p| p.set(false));
-                flush();
+                // An app's tests may look at the file right after.
+                if cfg!(any(test, feature = "test-support")) {
+                    flush();
+                } else {
+                    send(None);
+                }
             })
             .detach();
         }
@@ -236,33 +246,107 @@ pub(crate) fn store(key: &str, json: Value) {
     }
 }
 
-/// Writes pending changes now (also happens automatically). Does nothing when
-/// there are none.
+/// Writes pending changes now (also happens automatically), and returns once
+/// that is done. Does nothing when there are none.
 pub fn flush() {
-    STORAGE.with(|s| {
-        let mut s = s.borrow_mut();
-        if !s.dirty {
-            return;
-        }
-        let Some(path) = &s.path else { return };
-        let saved = serde_json::to_string_pretty(&s.values)
-            .map_err(std::io::Error::other)
-            .and_then(|text| write_atomic(path, text.as_bytes()));
-        match saved {
-            Ok(()) => s.dirty = false,
-            // Still dirty: the next change, or quitting, tries again.
-            Err(e) => eprintln!("ripplet: can't save state to {}: {e}", path.display()),
-        }
-    });
+    let (done, wait) = mpsc::channel();
+    if send(Some(done)) {
+        let _ = wait.recv();
+    }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Values to write to a state file.
+struct Write {
+    path: PathBuf,
+    values: BTreeMap<String, Value>,
+    /// Told (by being dropped) when it is written, or can't be.
+    done: Option<mpsc::Sender<()>>,
+}
+
+/// Hands this thread's changes to the writer. False if there is no file.
+fn send(done: Option<mpsc::Sender<()>>) -> bool {
+    let write = STORAGE.with(|s| {
+        let mut s = s.borrow_mut();
+        let path = s.path.clone()?;
+        let values = std::mem::take(&mut s.changed)
+            .into_iter()
+            .filter_map(|key| s.values.get(&key).cloned().map(|value| (key, value)))
+            .collect();
+        Some(Write { path, values, done })
+    });
+    write.is_some_and(|write| writer().send(write).is_ok())
+}
+
+/// The thread that writes state files, one change after the other: waiting for
+/// the disk, or for another copy of the app, would make the window stutter.
+fn writer() -> &'static mpsc::Sender<Write> {
+    static WRITER: OnceLock<mpsc::Sender<Write>> = OnceLock::new();
+    WRITER.get_or_init(|| {
+        let (sender, writes) = mpsc::channel::<Write>();
+        let run = move || {
+            // What couldn't be written: the next change, or quitting, tries again.
+            let mut waiting: HashMap<PathBuf, BTreeMap<String, Value>> = HashMap::new();
+            for Write { path, values, done } in writes {
+                let mut all = waiting.remove(&path).unwrap_or_default();
+                all.extend(values);
+                if !all.is_empty()
+                    && let Err(e) = merge(&path, &all)
+                {
+                    eprintln!("ripplet: can't save state to {}: {e}", path.display());
+                    waiting.insert(path, all);
+                }
+                drop(done);
+            }
+        };
+        std::thread::Builder::new().name("ripplet-state".into()).spawn(run).expect("spawn state writer");
+        sender
+    })
+}
+
+/// Puts `changes` into the state file, keeping everything else in it: another
+/// copy of the app may have written that.
+fn merge(path: &Path, changes: &BTreeMap<String, Value>) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         crate::private::folder(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
-    std::io::Write::write_all(&mut crate::private::create(&tmp)?, bytes)?;
-    std::fs::rename(tmp, path)
+    let lock = lock(path)?;
+    let mut values = read_state(path)?;
+    values.extend(changes.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let text = serde_json::to_string_pretty(&values).map_err(std::io::Error::other)?;
+    // Without the lock, another copy may be writing its own.
+    let tmp = path.with_extension(match &lock {
+        Some(_) => "json.tmp".to_string(),
+        None => format!("json.tmp-{}", std::process::id()),
+    });
+    let written = crate::private::create(&tmp).and_then(|mut file| {
+        std::io::Write::write_all(&mut file, text.as_bytes())?;
+        // On the disk before it takes the old one's place: a power cut
+        // must not leave an empty file.
+        file.sync_all()
+    });
+    let written = written.and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// Held while the state file is read and replaced. `None` if the file system
+/// has no locks; an error if another copy keeps it for long.
+fn lock(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let mut options = std::fs::File::options();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let Ok(file) = options.open(path.with_extension("json.lock")) else { return Ok(None) };
+    for _ in 0..200 {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+            Err(std::fs::TryLockError::Error(_)) => return Ok(None),
+        }
+    }
+    Err(std::io::Error::other("another copy of the app is writing to it"))
 }
 
 #[cfg(test)]
@@ -344,6 +428,66 @@ mod tests {
         let (_root, again) = Root::new(|| persisted_map::<u32, Vec<String>>("unread"));
         assert_eq!(again.keys(), vec![7]);
         assert_eq!(again.get(&7), Some(vec!["hi".to_string(), "there".to_string()]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Each thread has a store of its own, as each running copy of an app does.
+    #[test]
+    fn copies_of_an_app_keep_each_others_changes() {
+        let dir = std::env::temp_dir().join(format!("ripplet-persist-two-{}", std::process::id()));
+        let file = dir.join("state.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|threads| {
+            for copy in 0..4 {
+                let (file, start) = (&file, &start);
+                threads.spawn(move || {
+                    set_location(file);
+                    let (_root, n) = Root::new(|| persisted(&format!("copy-{copy}"), 0));
+                    // All have read the file, still empty, before any writes.
+                    start.wait();
+                    (1..=5).for_each(|i| n.set(i));
+                });
+            }
+        });
+        let saved = read_state(&file).unwrap();
+        assert_eq!(saved.len(), 4, "{saved:?}");
+        assert!(saved.values().all(|v| *v == 5), "{saved:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_another_copy_keeps_locked_is_not_written() {
+        let dir = std::env::temp_dir().join(format!("ripplet-persist-locked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("state.json");
+        let held = lock(&file).unwrap();
+        assert!(held.is_some());
+        let change = BTreeMap::from([("a".to_string(), Value::from(1))]);
+        assert!(merge(&file, &change).is_err() && !file.exists());
+        drop(held);
+        merge(&file, &change).unwrap();
+        assert_eq!(read_state(&file).unwrap(), change);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_could_not_be_saved_is_saved_later() {
+        let dir = std::env::temp_dir().join(format!("ripplet-persist-later-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // A file where the folder should be.
+        std::fs::write(&dir, "").unwrap();
+        let file = dir.join("state.json");
+        STORAGE.with(|s| {
+            let mut s = s.borrow_mut();
+            (s.path, s.loaded) = (Some(file.clone()), true);
+        });
+        store("a", 1.into());
+        assert!(!file.exists());
+        std::fs::remove_file(&dir).unwrap();
+        flush();
+        assert_eq!(read_state(&file).unwrap()["a"], 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

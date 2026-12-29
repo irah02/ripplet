@@ -230,8 +230,10 @@ pub fn select<T: Clone + PartialEq + 'static>(
             open.set(false);
         };
         shortcut_when("escape", move || open.get(), move |_, _| open.set(false));
+        let press = crate::menu::Press::watch(open);
+        let scroll = gpui::ScrollHandle::new();
 
-        move |_: &mut Window, _: &mut App| {
+        move |window: &mut Window, _: &mut App| {
             let t = use_theme();
             let options = options.get();
             let current = value.get();
@@ -240,7 +242,17 @@ pub fn select<T: Clone + PartialEq + 'static>(
             let label =
                 options.iter().find(|(v, _)| *v == current).map(|(_, l)| l.clone()).unwrap_or_default();
             let len = options.len();
-            let mut root = div().relative().child(
+            let show = {
+                let scroll = scroll.clone();
+                move || {
+                    let at = current_index().unwrap_or(0);
+                    highlight.set(at);
+                    open.set(true);
+                    scroll.scroll_to_item(at);
+                }
+            };
+            let (show_too, reach) = (show.clone(), scroll.clone());
+            let mut root = press.over(div(), open).child(
                 div()
                     .id(id.clone())
                     .debug_selector({
@@ -268,8 +280,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
                     .cursor_pointer()
                     .on_click(move |event: &ClickEvent, _, _| {
                         if !open.get_untracked() {
-                            highlight.set(current_index().unwrap_or(0));
-                            open.set(true);
+                            show();
                         } else if event.is_keyboard() {
                             pick(highlight.get_untracked());
                         } else {
@@ -282,13 +293,13 @@ pub fn select<T: Clone + PartialEq + 'static>(
                             match arrow_target(key, Some(highlight.get_untracked()), len, true) {
                                 Some(i) => {
                                     highlight.set(i);
+                                    reach.scroll_to_item(i);
                                     true
                                 }
                                 None => false,
                             }
                         } else if event.keystroke.modifiers.alt && key == "down" {
-                            highlight.set(current_index().unwrap_or(0));
-                            open.set(true);
+                            show_too();
                             true
                         } else {
                             match arrow_target(key, current_index(), len, false) {
@@ -319,6 +330,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
                         .aria_selected(selected)
                         .aria_position_in_set(i + 1)
                         .aria_size_of_set(len)
+                        .flex_none()
                         .px_3()
                         .py_1p5()
                         .rounded(t.corner(4.))
@@ -335,14 +347,18 @@ pub fn select<T: Clone + PartialEq + 'static>(
                         .child(label.clone())
                         .into_any_element()
                 });
-                root = root.child(deferred(
-                    anchored().child(
+                // Above a dialog it may be in; one too long for the window scrolls.
+                let popup = deferred(
+                    anchored().snap_to_window_with_margin(px(8.)).child(
                         div()
                             .id(ElementId::NamedChild(id.clone().into(), "popup".into()))
                             .role(Role::ListBox)
                             .occlude()
                             .mt_1()
                             .min_w(px(160.))
+                            .max_h((window.viewport_size().height - px(24.)).min(px(360.)))
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
                             .p_1()
                             .flex()
                             .flex_col()
@@ -351,10 +367,11 @@ pub fn select<T: Clone + PartialEq + 'static>(
                             .border_color(t.border)
                             .bg(t.surface)
                             .shadow_lg()
-                            .on_mouse_down_out(move |_, _, _| open.set(false))
+                            .on_mouse_down_out(press.outside(open, |_| false))
                             .children(items.collect::<Vec<AnyElement>>()),
                     ),
-                ));
+                );
+                root = root.child(popup.with_priority(1));
             }
             root
         }

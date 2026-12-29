@@ -53,7 +53,9 @@ impl Install {
             _ => return Err(elsewhere()),
         };
         // Whether it may write there, before downloading.
-        let probe = install.beside("probe");
+        static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let probe = install.beside(&format!("probe-{}-{count}", std::process::id()));
         std::fs::create_dir(&probe)
             .and_then(|()| std::fs::remove_dir(&probe))
             .map_err(|_| format!("The app may not change files in {}", install.folder().display()))?;
@@ -84,10 +86,12 @@ impl Install {
             remove(&self.beside(what));
         }
         // Downloads that a crash left; a young one may be under way.
-        let start = self.beside("download").file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let ours = |what| self.beside(what).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let starts = [ours("download"), ours("probe")];
         for entry in std::fs::read_dir(self.folder()).into_iter().flatten().flatten() {
             let age = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-            if entry.file_name().to_string_lossy().starts_with(&start)
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if starts.iter().any(|start| name.starts_with(start))
                 && age.is_some_and(|a| a.as_secs() > 24 * 60 * 60)
             {
                 remove(&entry.path());
@@ -176,7 +180,11 @@ fn unpack_exe(download: &Path, this: &Path, to: &Path) -> Result<(), String> {
     };
     let mut exe = archive.by_name(name).map_err(|e| failed(e.to_string()))?;
     let mut out = std::fs::File::create(to).map_err(|e| failed(e.to_string()))?;
-    std::io::copy(&mut exe, &mut out).map_err(|e| failed(e.to_string()))?;
+    let most = crate::release::LARGEST_FILE;
+    let mut exe = std::io::Read::take(&mut exe, most + 1);
+    if std::io::copy(&mut exe, &mut out).map_err(|e| failed(e.to_string()))? > most {
+        return Err(failed("it is too large".to_string()));
+    }
     out.sync_all().map_err(|e| failed(e.to_string()))
 }
 

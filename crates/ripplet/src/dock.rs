@@ -515,6 +515,7 @@ impl RenderOnce for DockView {
                 .focus_visible(move |s| focus_ring(s, &t))
                 .on_key_down(move |e: &KeyDownEvent, window, cx| {
                     let step = match e.keystroke.key.as_str() {
+                        _ if keys.is_empty() => return,
                         "right" => 1,
                         "left" => keys.len() - 1,
                         _ => return,

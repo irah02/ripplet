@@ -185,3 +185,20 @@ fn progress_reported_in_a_tight_loop_reaches_the_ui_coalesced(cx: &mut TestAppCo
     let sets = SETS.load(Ordering::Relaxed);
     assert!(sets < 2_000, "200k progress reports set the signal {sets} times");
 }
+
+#[gpui::test]
+fn the_first_run_is_debounced_too(cx: &mut TestAppContext) {
+    let cx = mount(cx, || component(|| move |_, _| div().size(px(10.))));
+    let (runs, source) = (Arc::new(Mutex::new(0)), signal(1u32));
+    let count = runs.clone();
+    let handle = restartable(source, move |value, _| {
+        *count.lock().unwrap() += 1;
+        Some(value)
+    })
+    .debounce(Duration::from_millis(100));
+    settle(cx);
+    assert_eq!(*runs.lock().unwrap(), 0);
+    cx.executor().advance_clock(Duration::from_millis(110));
+    settle(cx);
+    assert_eq!((*runs.lock().unwrap(), handle.result()), (1, Some(1)));
+}

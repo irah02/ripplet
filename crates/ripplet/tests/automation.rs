@@ -29,6 +29,7 @@ fn app(size: Signal<i64>) -> Component {
         );
         command::register(Command::new("shape.name", "Name").run_with(|_| Ok(json!("circle"))));
         command::register(Command::new("shape.touch", "Touch").run(|| {}));
+        command::register(Command::new("shape.ask", "Ask").no_automation().run(|| panic!("for people only")));
         command::register(Command::new("shape.undo", "Undo").enabled_when(|| false).run(|| {}));
         move |_, _| div()
     })
@@ -45,6 +46,10 @@ fn an_mcp_client_can_list_and_call_commands(cx: &mut TestAppContext) {
 
     let hello = mcp("initialize", json!({ "protocolVersion": "2025-06-18" }));
     assert_eq!((&hello["id"], &hello["result"]["protocolVersion"]), (&json!(7), &json!("2025-06-18")));
+    for (asked, answer) in [("2024-11-05", "2024-11-05"), ("1999-01-01", "2025-06-18")] {
+        let hello = mcp("initialize", json!({ "protocolVersion": asked }));
+        assert_eq!(hello["result"]["protocolVersion"], answer);
+    }
     assert_eq!(mcp("ping", json!({}))["result"], json!({}));
     assert!(handle_mcp(&json!({ "method": "notifications/initialized" })).is_none(), "no reply to these");
 
@@ -132,4 +137,13 @@ fn file_dialogs_return_the_choice_or_nothing(cx: &mut TestAppContext) {
         settle(cx);
         assert_eq!(saved.get_untracked(), Some(choice));
     }
+}
+
+#[gpui::test]
+fn commands_for_people_only_do_not_run(cx: &mut TestAppContext) {
+    let size = signal(1);
+    mount(cx, move || app(size));
+    assert_eq!(handle_json(&json!({ "command": "shape.ask" }))["error"], "no command `shape.ask`");
+    let list = handle_json(&json!({ "list": true }));
+    assert!(!list.to_string().contains("shape.ask") && list.to_string().contains("shape.name"));
 }

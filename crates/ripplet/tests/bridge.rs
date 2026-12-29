@@ -125,3 +125,21 @@ async fn tokio_sleep() {
     });
     let _ = rx.await;
 }
+
+#[test]
+fn tokio_work_stops_when_nobody_waits_for_it() {
+    struct Tell(std::sync::mpsc::Sender<()>);
+    impl Drop for Tell {
+        fn drop(&mut self) {
+            let _ = self.0.send(());
+        }
+    }
+    let (told, stopped) = std::sync::mpsc::channel();
+    let tell = Tell(told);
+    let work = spawn_tokio(async move {
+        let _tell = tell;
+        std::future::pending::<()>().await
+    });
+    drop(work);
+    stopped.recv_timeout(Duration::from_secs(5)).expect("aborted");
+}

@@ -218,6 +218,7 @@ impl Updates {
             news_open: signal(false),
             auto: persisted("update_auto", true),
             looked: persisted("update_looked", 0u64),
+            seen: persisted("update_seen", String::new()),
             skipped: persisted("update_skipped", String::new()),
             stop: signal(Arc::default()),
             restart: signal(None),
@@ -253,8 +254,10 @@ impl Updates {
                 // Not while the first file is still opening.
                 sleep(Duration::from_secs(4)).await;
                 loop {
-                    let due = now().abs_diff(updater.looked.get_untracked()) >= EVERY;
-                    if due && updater.auto.get_untracked() && updater.phase.get_untracked() == Phase::Idle {
+                    if updater.is_due(now())
+                        && updater.auto.get_untracked()
+                        && updater.phase.get_untracked() == Phase::Idle
+                    {
                         updater.look(false);
                     }
                     sleep(Duration::from_secs(60 * 60)).await;
@@ -330,6 +333,8 @@ pub struct Updater {
     auto: Signal<bool>,
     /// When it last looked, in Unix seconds.
     looked: Signal<u64>,
+    /// The newest release at that time, to offer again after a restart.
+    seen: Signal<String>,
     /// The version the user doesn't want to hear about.
     skipped: Signal<String>,
     /// Stops the download under way.
@@ -540,6 +545,14 @@ impl Updater {
         }
     }
 
+    /// Whether to look by itself: once a day, or when an update found before
+    /// this start is still to be had.
+    fn is_due(&self, now: u64) -> bool {
+        let seen = self.seen.get_untracked();
+        now.abs_diff(self.looked.get_untracked()) >= EVERY
+            || (newer(&seen, &self.updates().version) && seen != self.skipped.get_untracked())
+    }
+
     fn look(&self, asked: bool) {
         if !matches!(self.phase.get_untracked(), Phase::Idle | Phase::Found(_)) {
             return;
@@ -561,8 +574,9 @@ impl Updater {
         self.phase.set(Phase::Idle);
         // Offline in the morning shouldn't mean waiting a day: only an answer
         // counts.
-        if result.is_ok() {
+        if let Ok(release) = &result {
             self.looked.set(now());
+            self.seen.set(release.as_ref().map(|r| r.version.clone()).unwrap_or_default());
         }
         match result {
             Ok(Some(release)) => {
@@ -635,6 +649,10 @@ impl Updater {
                     !stop.load(Ordering::Relaxed)
                 })?;
                 let _alone = alone(&folder)?;
+                // Cancelled at the very end of the download.
+                if stop.load(Ordering::Relaxed) {
+                    return Err("Cancelled".to_string());
+                }
                 install.replace_with(&download)
             });
             if result.is_err() {
@@ -767,4 +785,37 @@ impl Updater {
 fn agent(name: &str, version: &str) -> String {
     let odd = |c: char| !(c.is_ascii_alphanumeric() || "-_.".contains(c));
     format!("{}/{}", name.replace(odd, "-"), version.replace(odd, "-"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_update_seen_before_a_restart_is_looked_up_again() {
+        let (_root, updater) = ripplet::reactive::Root::new(|| Updater {
+            phase: signal(Phase::Idle),
+            open: signal(false),
+            news_open: signal(false),
+            auto: signal(true),
+            looked: signal(0),
+            seen: signal(String::new()),
+            skipped: signal(String::new()),
+            stop: signal(Arc::default()),
+            restart: signal(None),
+            updates: signal(Rc::new(Updates::new("Notes", "1.0.0", "https://example.com", [0; 32]))),
+        });
+        let soon = now() + 60;
+        assert!(updater.is_due(soon), "never looked");
+        updater.found(Ok(None), false);
+        assert!(!updater.is_due(soon) && updater.is_due(soon + EVERY));
+        let release = Release { version: "1.1.0".into(), notes: String::new(), files: Vec::new() };
+        updater.found(Ok(Some(release)), false);
+        assert!(updater.is_due(soon), "the app may have been closed before the user saw it");
+        updater.skipped.set("1.1.0".into());
+        assert!(!updater.is_due(soon), "not one the user skipped");
+        updater.skipped.set(String::new());
+        updater.seen.set("1.0.0".into());
+        assert!(!updater.is_due(soon), "it is this one now");
+    }
 }
