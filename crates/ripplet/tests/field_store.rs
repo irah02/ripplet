@@ -4,8 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::TestAppContext;
-use ripplet::prelude::*;
 use ripplet::inspector::Inspect as _;
+use ripplet::prelude::*;
 use ripplet::testing::{mount, settle};
 
 #[derive(Store, Clone, Debug, PartialEq)]
