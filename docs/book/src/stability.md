@@ -2,11 +2,11 @@
 
 Ripplet 1.0 froze its API, and 2.0 made the one breaking change since (see
 *Upgrading to 2.0* below). This chapter says exactly what the promise covers,
-and how GPUI upgrades fit into it. The same rules apply to 2.x as to 1.x.
+and how GPUI upgrades fit into it. The same rules applied to 1.x.
 
 ## What SemVer covers
 
-Within 1.x, a release never breaks code that compiles against an earlier 1.x
+Within 2.x, a release never breaks code that compiles against an earlier 2.x
 release **through Ripplet's own API**:
 
 * everything exported from `ripplet` and `ripplet-reactive` (functions, types,
@@ -14,8 +14,8 @@ release **through Ripplet's own API**:
 * the default and documented Cargo features (`persist`, `tokio`,
   `test-support`).
 
-Patch releases (1.0.x) fix bugs. Minor releases (1.x.0) add things and may
-deprecate things; a deprecated item keeps working until 2.0.
+Patch releases (such as 2.2.1) fix bugs. Minor releases (such as 2.3.0) add
+things and may deprecate things; a deprecated item keeps working until 3.0.
 
 Every release is checked with
 [`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks)
@@ -35,7 +35,7 @@ variants:
 | `Toast`, `devtools::Snapshot`, `devtools::PerfSnapshot`, `devtools::ComponentStats`, `reactive::NodeStats` | produced by Ripplet; read their fields |
 
 `AsyncState` (`Loading` / `Ready` / `Failed`) and `Prop` are exhaustive: you
-can `match` them without a wildcard, and that will stay true for all of 1.x.
+can `match` them without a wildcard, and that will stay true for all of 2.x.
 
 ### Not covered
 
@@ -56,7 +56,7 @@ The policy:
 
 * **Each Ripplet release supports exactly one GPUI version**, shown in the
   table below and in the README.
-* **Moving to a new GPUI version is a minor release** (1.x.0), never a patch
+* **Moving to a new GPUI version is a minor release**, never a patch
   release. Ripplet's own API stays compatible across it; the only breakage is
   GPUI's, and the changelog lists what changed in GPUI and how to migrate.
 * **Use the re-export.** Depend on `ripplet` only and write `ripplet::gpui`
@@ -64,19 +64,19 @@ The policy:
   never pick a GPUI that doesn't match Ripplet's. If you also depend on `gpui`
   directly, pin it to the same version as the table below.
 * To stay on a GPUI version, pin Ripplet's minor version:
-  `ripplet = "~1.0"`.
+  `ripplet = "~2.4"`.
 * The nightly CI job builds Ripplet against GPUI's `main` branch, so upcoming
   GPUI changes are usually known before they are released.
 
 | Ripplet | GPUI |
 |---------|------|
-| 1.0     | 0.3  |
+| 1.0 to 2.x | 0.3 |
 
 ## Minimum supported Rust version
 
 Ripplet's MSRV is declared as `rust-version` in its `Cargo.toml`, so Cargo
 tells you when your toolchain is too old. It follows GPUI's, which tracks
-recent stable Rust (GPUI 0.3 needs 1.100), so Ripplet 1.0 needs **Rust 1.100**.
+recent stable Rust (GPUI 0.3 needs 1.100), so Ripplet needs **Rust 1.100**.
 Raising it is allowed in a minor release, and is listed in the changelog.
 
 ## Upgrading to 2.0

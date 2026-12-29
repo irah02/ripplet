@@ -36,7 +36,7 @@ fn main() {
 
 ## Status
 
-Ripplet is **2.0 and stable**: its API follows SemVer. It is built against
+Ripplet is **stable (2.x)**: its API follows SemVer. It is built against
 `gpui 0.3`, which is itself still before 1.0; GPUI upgrades arrive in Ripplet's
 minor releases (see [Stability and versioning](stability.md)). CI also builds
 against GPUI's `main` branch every night, so breakage shows up early.

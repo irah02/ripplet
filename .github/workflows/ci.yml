@@ -60,7 +60,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-features
 
-  # Ripplet 1.x promises SemVer for its own API: compare against the last
+  # Ripplet promises SemVer for its own API: compare against the last
   # release on crates.io. See docs/book/src/stability.md.
   semver:
     runs-on: ubuntu-latest
@@ -72,7 +72,7 @@ jobs:
         with:
           feature-group: all-features
           # Published crates only: a crate's first release has no baseline.
-          package: ripplet, ripplet-reactive
+          package: ripplet, ripplet-reactive, ripplet-gpui-component
 
   # Early warning for upcoming GPUI breakage. Allowed to fail; check the logs.
   gpui-main:
@@ -84,15 +84,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install GPUI system dependencies
         run: sudo apt-get update && sudo apt-get install -y libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev
-      - name: Patch GPUI to zed main
-        run: |
-          mkdir -p .cargo
-          cat >> .cargo/config.toml <<'TOML'
-          [patch.crates-io]
-          gpui = { git = "https://github.com/zed-industries/gpui", branch = "main" }
-          gpui_platform = { git = "https://github.com/zed-industries/gpui", branch = "main" }
-          TOML
-          cargo update -p gpui -p gpui_platform || true
       # gpui-component pins a GPUI release, so its adapter crate can only
-      # follow GPUI main once gpui-component does.
-      - run: cargo test --workspace --exclude ripplet-gpui-component
+      # follow GPUI main once gpui-component does: leave it out.
+      - name: Use GPUI's main branch
+        run: |
+          sed -i -e 's/, "crates\/ripplet-gpui-component"\]/]/' \
+            -e '/^gpui = /s/"[0-9.]*"/{ git = "https:\/\/github.com\/zed-industries\/gpui", branch = "main" }/' \
+            -e '/^gpui_platform = /s/version = "[0-9.]*"/git = "https:\/\/github.com\/zed-industries\/gpui", branch = "main"/' \
+            Cargo.toml
+          cargo tree --workspace --prefix none --format '{p}' | sed 's, (\*)$,,' | grep -E '^gpui(_platform)? ' | sort -u | tee gpui.txt
+          # Fail rather than test the released GPUI again without saying so.
+          [ "$(grep -c 'github.com/zed-industries/gpui' gpui.txt)" = 2 ] && [ "$(wc -l < gpui.txt)" = 2 ]
+      - run: cargo test --workspace
