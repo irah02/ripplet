@@ -258,10 +258,10 @@ pub fn flush() {
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        crate::private::folder(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes)?;
+    std::io::Write::write_all(&mut crate::private::create(&tmp)?, bytes)?;
     std::fs::rename(tmp, path)
 }
 

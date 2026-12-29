@@ -129,7 +129,7 @@ impl Install {
     pub(crate) fn start(&self, args: &[OsString]) -> std::io::Result<()> {
         let mut command = match self {
             Install::Bundle(app) => {
-                let mut command = std::process::Command::new("open");
+                let mut command = std::process::Command::new("/usr/bin/open");
                 command.arg("-n").arg(app).arg("--args");
                 command
             }
@@ -189,7 +189,7 @@ fn unpack_bundle(download: &Path, to: &Path) -> Result<(), String> {
     };
     let folder = to.with_extension("unpacked");
     remove(&folder);
-    let result = run("ditto", &["-x".as_ref(), "-k".as_ref(), download.as_ref(), folder.as_ref()])
+    let result = run("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), download.as_ref(), folder.as_ref()])
         .and_then(|()| {
             let files = std::fs::read_dir(&folder).map_err(|e| e.to_string())?;
             let mut apps =
@@ -197,7 +197,7 @@ fn unpack_bundle(download: &Path, to: &Path) -> Result<(), String> {
             apps.next().filter(|_| apps.next().is_none()).ok_or_else(|| "it doesn't hold one app".to_string())
         })
         .and_then(|app| {
-            run("codesign", &["--verify".as_ref(), "--deep".as_ref(), app.as_ref()])?;
+            run("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), app.as_ref()])?;
             std::fs::rename(&app, to).map_err(|e| e.to_string())
         });
     remove(&folder);

@@ -75,6 +75,7 @@ pub mod persist;
 mod picture;
 pub mod plugins;
 pub mod pointer;
+mod private;
 pub mod recorder;
 pub mod recovery;
 #[cfg(feature = "persist")]

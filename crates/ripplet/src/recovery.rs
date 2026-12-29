@@ -564,19 +564,10 @@ fn remove(folder: &Path, file: u64) {
     let _ = std::fs::remove_file(data(folder, file));
 }
 
-/// Makes a folder that only this user can look into.
-fn private_folder(path: &Path) -> io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(path)
-}
-
 /// Replaces `path` in one step, and only once `bytes` are on the disk.
 fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let new = path.with_extension("new");
-    let written = File::create(&new).and_then(|mut file| {
+    let written = crate::private::create(&new).and_then(|mut file| {
         file.write_all(bytes)?;
         file.sync_all()
     });
@@ -597,7 +588,7 @@ struct Session {
 
 impl Session {
     fn new(root: &Path) -> io::Result<Session> {
-        private_folder(root)?;
+        crate::private::folder(root)?;
         loop {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
             let name = format!("{}-{now}", std::process::id());
@@ -614,7 +605,7 @@ impl Session {
                 Ok(()) | Err(TryLockError::Error(_)) => {}
             }
             let folder = root.join(&name);
-            private_folder(&folder)?;
+            crate::private::folder(&folder)?;
             return Ok(Session { folder, lock_path, _lock: Some(lock) });
         }
     }
@@ -747,7 +738,7 @@ impl Store {
             return Ok((old, hash));
         }
         // Something may have cleaned it up.
-        private_folder(&folder)?;
+        crate::private::folder(&folder)?;
         replace(&data(&folder, file), bytes)?;
         new.at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let json = serde_json::to_vec(&new)?;
