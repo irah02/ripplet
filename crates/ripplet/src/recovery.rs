@@ -114,7 +114,7 @@ pub struct Backup {
 pub trait Recoverable: Documents {
     /// What to back up of a document with unsaved changes. `Task::ready` if
     /// that is quick; encode a large one with
-    /// [`spawn_background`](crate::spawn_background), as the user is working.
+    /// [`spawn_background`], as the user is working.
     /// `None` if it can't be done just now.
     fn snapshot(&self, id: &Self::Id) -> Task<Option<Snapshot>>;
 

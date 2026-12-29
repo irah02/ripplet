@@ -74,6 +74,32 @@ jobs:
           # Published crates only: a crate's first release has no baseline.
           package: ripplet, ripplet-reactive, ripplet-gpui-component
 
+  # How fast the reactive core is, against the last release. Shared machines
+  # are noisy: it only reports, in the run's summary.
+  speed:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      RUSTFLAGS: "" # a newer Rust may warn about the old release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Compare with the last release
+        run: |
+          last=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -1)
+          git worktree add ../last "$last"
+          build() {
+            (cd "$1" && CARGO_TARGET_DIR="$RUNNER_TEMP/$2" cargo bench -p ripplet-reactive --bench reactive --no-run --message-format json) |
+              jq -r 'select(.executable != null and .target.name == "reactive") | .executable'
+          }
+          old=$(build ../last old)
+          new=$(build . new)
+          { echo "### Speed against $last"; python3 .github/scripts/bench_compare.py 7 "$old" "$new"; } | tee -a "$GITHUB_STEP_SUMMARY"
+
   # Early warning for upcoming GPUI breakage. Allowed to fail; check the logs.
   gpui-main:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

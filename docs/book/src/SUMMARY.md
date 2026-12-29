@@ -27,6 +27,7 @@
 - [Automation and AI agents](automation.md)
 - [Keyboard and accessibility](accessibility.md)
 - [Persisted state](persistence.md)
+- [Unsaved work and crashes](unsaved-work.md)
 - [Fonts, theming and the app shell](app-shell.md)
 - [Panels, tabs, trees and icons](panels-and-layout.md)
 - [Canvases, timelines and data grids](editors.md)
@@ -42,4 +43,5 @@
 - [Embedding in an existing GPUI app](embedding.md)
 - [Using gpui-component](gpui-component.md)
 - [Packaging and shipping](packaging.md)
+- [Updating from inside the app](updates.md)
 - [Stability and versioning](stability.md)

@@ -87,6 +87,22 @@ disposes everything it created; a component inside can close its own
 window with `window.remove_window()`. With `quit_on_close` (the default),
 the app quits when the last window closes.
 
+### Reopening where they were
+
+`NewWindow::remember("settings")` opens a window where it was last time, with
+the size it had, maximized or full screen if it was. For the app's first
+window, it is `App::remember_window()`:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# fn root() -> Component { component(|| |_, _| div()) }
+App::new("Notes").size(900., 600.).remember_window().run(root);
+```
+
+The size you give is for the first time. If the display is gone, or smaller
+now, the window opens where it can be reached. On Wayland, only the size and
+state come back: there, the desktop alone decides where windows go.
+
 ## Application menus
 
 `set_app_menus(cx, menus)` sets the app's menus from `AppMenu`s of the

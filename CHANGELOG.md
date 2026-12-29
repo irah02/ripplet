@@ -8,6 +8,28 @@ the book's *Stability and versioning* chapter.
 ## [Unreleased]
 
 ### Added
+- **`ripplet-update`**, a new crate: an app looks for its own updates, says what is new, and installs them when told to. Only files signed with your key are installed. Its `release.py` makes the key and signs a release.
+- **`unsaved::guard`**: asks "Save, Don't save, Cancel" before documents close, the app quits or restarts, or its window closes.
+- **`recovery`**: backs up documents with unsaved changes, and offers them after a crash.
+- `App::remember_window` and `NewWindow::remember`: windows reopen where they were, with their size and state.
+- `in_place` on `text_input` and `text_area`: edits text exactly where it stands on a canvas. With it, `font`, `line_height`, `text_color`, `text_align` and `first_baseline`.
+- `#[derive(Store)]` works on generic structs.
+
+### Changed
+- `SignalMap`: adding or removing a key wakes the readers of that key only. It woke the readers of every key: adding and removing one of 10,000 rows took 2.4 ms and takes 4 µs.
+- Creating signals is about 26% faster than in 2.2, a batch of writes 28%, and filling a `SignalMap` 32%. A map entry takes one node instead of two.
+- What a crashed `batch` had written before it crashed shows right away, and one effect that panics doesn't keep others from running.
+- Debug builds warn about state made for a scope that is gone, which nothing would ever free.
+- `testing::trace` and the flight recorder keep a limited number of entries.
+- A text field follows changes to its placeholder and text size.
+- ripplet-gpui-component: `input`, `slider` and `select` follow changed options.
+
+### Fixed
+- ripplet-gpui-component: the arrow keys choose in a `select`, and a late change to a field that is gone doesn't panic.
+
+## [2.3.0] - not released yet
+
+### Added
 - `UndoHistory::buttons`: an Undo and a Redo button that stay in place, name the step, and leave the keyboard focus alone.
 - `on_cancel` on `text_input` and `text_area`: called for Escape in the field, before a dialog around it sees the key.
 - `on_submit_in`: like `on_submit`, with the window at hand.

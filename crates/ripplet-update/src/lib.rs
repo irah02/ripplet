@@ -83,6 +83,9 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/book/src/updates.md")]
+mod book {}
 mod install;
 mod notes;
 mod release;
