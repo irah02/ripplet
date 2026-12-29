@@ -15,6 +15,7 @@ the book's *Stability and versioning* chapter.
 - `in_place` on `text_input` and `text_area`: edits text exactly where it stands on a canvas. With it, `font`, `line_height`, `text_color`, `text_align` and `first_baseline`.
 - `#[derive(Store)]` works on generic structs.
 - `Theme::corners` scales how round every control, menu and dialog is, and `Theme::glossy` draws primary buttons raised. `Theme::corner` and `Theme::accent_fill` give your own elements the same look. Both are off in the built-in themes.
+- `split(…).quiet()` hides the divider until the pointer is on it.
 
 ### Changed
 - `SignalMap`: adding or removing a key wakes the readers of that key only. It woke the readers of every key: adding and removing one of 10,000 rows took 2.4 ms and takes 4 µs.
