@@ -32,7 +32,7 @@
 use std::cell::RefCell;
 
 use gpui::{
-    InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div, px,
+    InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div,
 };
 use ripplet_reactive::{Root, Signal, current_owner, signal, with_owner};
 
@@ -237,7 +237,7 @@ pub fn menu_bar() -> Component {
                         .h(use_theme().scaled(24.))
                         .flex()
                         .items_center()
-                        .rounded(px(4.))
+                        .rounded(t.corner(4.))
                         .cursor_pointer()
                         .text_color(t.text)
                         .when_open(open.get(), |d| d.bg(t.border))

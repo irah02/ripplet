@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). What 2.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
 
-## [2.3.0] - 2026-12-29
+## [Unreleased]
 
 ### Added
 - **`ripplet-update`**, a new crate: an app looks for its own updates, says what is new, and installs them when told to. Only files signed with your key are installed. Its `release.py` makes the key and signs a release.
@@ -14,6 +14,7 @@ the book's *Stability and versioning* chapter.
 - `App::remember_window` and `NewWindow::remember`: windows reopen where they were, with their size and state.
 - `in_place` on `text_input` and `text_area`: edits text exactly where it stands on a canvas. With it, `font`, `line_height`, `text_color`, `text_align` and `first_baseline`.
 - `#[derive(Store)]` works on generic structs.
+- `Theme::corners` scales how round every control, menu and dialog is, and `Theme::glossy` draws primary buttons raised. `Theme::corner` and `Theme::accent_fill` give your own elements the same look. Both are off in the built-in themes.
 
 ### Changed
 - `SignalMap`: adding or removing a key wakes the readers of that key only. It woke the readers of every key: adding and removing one of 10,000 rows took 2.4 ms and takes 4 µs.
@@ -25,9 +26,10 @@ the book's *Stability and versioning* chapter.
 - ripplet-gpui-component: `input`, `slider` and `select` follow changed options.
 
 ### Fixed
+- Saved state, recordings and recovery files are readable only by you on Linux and macOS.
 - ripplet-gpui-component: the arrow keys choose in a `select`, and a late change to a field that is gone doesn't panic.
 
-## [2.3.0] - not released yet
+## [2.3.0] - 2026-12-29
 
 ### Added
 - `UndoHistory::buttons`: an Undo and a Redo button that stay in place, name the step, and leave the keyboard focus alone.

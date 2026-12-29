@@ -452,7 +452,7 @@ impl<D: Recoverable> Recovery<D> {
                     .gap_3()
                     .px_2()
                     .py_1()
-                    .rounded_md()
+                    .rounded(t.corner(6.))
                     .bg(t.background)
                     .child(
                         div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(offer.name.clone()),

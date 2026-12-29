@@ -472,7 +472,7 @@ impl RenderOnce for DockView {
                             div()
                                 .px_3()
                                 .py_1()
-                                .rounded_md()
+                                .rounded(t.corner(6.))
                                 .bg(t.surface)
                                 .border_1()
                                 .border_color(t.accent)
@@ -495,7 +495,7 @@ impl RenderOnce for DockView {
                                 .items_center()
                                 .justify_center()
                                 .size(px(18.))
-                                .rounded_sm()
+                                .rounded(t.corner(4.))
                                 .hover(move |s| s.bg(t.border))
                                 .on_click(move |_, _, cx| {
                                     cx.stop_propagation();

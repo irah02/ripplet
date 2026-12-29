@@ -665,7 +665,7 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
             let field = if frame == Frame::Full {
                 field
                     .px_3()
-                    .rounded_md()
+                    .rounded(theme.corner(6.))
                     .border_1()
                     .border_color(if focused { theme.accent } else { theme.border })
                     .bg(theme.surface)
