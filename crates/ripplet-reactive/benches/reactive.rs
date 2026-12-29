@@ -88,5 +88,26 @@ fn maps(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, create, propagate, maps);
+/// A list of 10,000 rows, each reading its own key.
+fn map_rows(c: &mut Criterion) {
+    const ROWS: u32 = 10_000;
+    let (_root, map) = Root::new(|| {
+        let map = signal_map::<u32, u32>();
+        for i in 0..ROWS {
+            map.insert(i, i);
+            effect(move || {
+                black_box(map.get(&i));
+            });
+        }
+        map
+    });
+    c.bench_function("signal_map: add and remove a row among 10k", |b| {
+        b.iter(|| {
+            map.insert(ROWS, 0);
+            map.remove(&ROWS);
+        })
+    });
+}
+
+criterion_group!(benches, create, propagate, maps, map_rows);
 criterion_main!(benches);

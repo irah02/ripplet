@@ -970,3 +970,72 @@ fn state_made_for_a_dead_scope_warns() {
     with_owner(owner, || on_cleanup(|| ()));
     assert_eq!(take_warnings().len(), 1);
 }
+
+#[test]
+fn a_map_wakes_only_the_readers_of_the_key_that_changed() {
+    let map = signal_map::<u32, u32>();
+    let reads = Rc::new(RefCell::new(Vec::new()));
+    let took = || {
+        let mut took = std::mem::take(&mut *reads.borrow_mut());
+        took.sort();
+        took
+    };
+    let (_root, ()) = Root::new(|| {
+        for key in 1..=2 {
+            let r = reads.clone();
+            effect(move || r.borrow_mut().push(format!("{key}={:?}", map.get(&key))));
+            let r = reads.clone();
+            effect(move || r.borrow_mut().push(format!("{key}?{}", map.contains_key(&key))));
+            let r = reads.clone();
+            effect(move || r.borrow_mut().push(format!("{key}s{}", map.signal(&key).is_some())));
+        }
+        let r = reads.clone();
+        effect(move || r.borrow_mut().push(format!("len{}", map.len())));
+    });
+    took();
+    map.insert(1, 10);
+    assert_eq!(took(), ["1=Some(10)", "1?true", "1strue", "len1"]);
+    map.insert(3, 30);
+    assert_eq!(took(), ["len2"], "nobody asked about 3");
+    map.insert(1, 11);
+    map.update(&1, |v| *v += 1);
+    assert_eq!(took(), ["1=Some(11)", "1=Some(12)"], "a value isn't whether it exists");
+    map.remove(&3);
+    assert_eq!(took(), ["len1"]);
+    map.remove(&1);
+    assert_eq!(took(), ["1=None", "1?false", "1sfalse", "len0"]);
+    batch(|| {
+        map.insert(1, 1);
+        map.remove(&1);
+        map.insert(1, 2);
+    });
+    assert_eq!(took(), ["1=Some(2)", "1?true", "1strue", "len1"]);
+    batch(|| {
+        map.remove(&1);
+        map.insert(1, 3);
+    });
+    assert!(took().contains(&"1=Some(3)".to_string()), "replaced within one batch");
+    map.insert(2, 2);
+    took();
+    map.retain(|k, _| *k == 1);
+    assert!(took().contains(&"2=None".to_string()));
+    assert_eq!(map.keys(), [1]);
+    map.clear();
+    assert_eq!(took(), ["1=None", "1?false", "1sfalse", "len0"]);
+}
+
+#[test]
+fn asking_a_map_for_many_missing_keys_does_not_fill_memory() {
+    let (_root, map) = Root::new(signal_map::<u32, u32>);
+    let before = live_nodes();
+    for key in 0..10_000 {
+        let (_root, ()) = Root::new(|| {
+            effect(move || _ = map.get(&key));
+        });
+    }
+    assert!(live_nodes() < before + 200, "{} nodes left", live_nodes() - before);
+    for key in 0..10_000 {
+        map.get(&key);
+    }
+    assert!(live_nodes() < before + 200, "nothing is kept for a read that tracks nothing");
+}

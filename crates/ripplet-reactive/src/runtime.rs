@@ -414,6 +414,15 @@ impl Runtime {
 
     // ----- dependency tracking -------------------------------------------
 
+    /// Whether what is read now subscribes something.
+    pub(crate) fn is_tracking(&self) -> bool {
+        self.observer.get().is_some()
+    }
+
+    pub(crate) fn has_subscribers(&self, id: NodeId) -> bool {
+        self.with_node(id, |n| !n.subscribers.is_empty()).unwrap_or(false)
+    }
+
     /// Records that the running observer (if any) read `source`.
     pub(crate) fn track(&self, source: NodeId) {
         self.check_thread(source);
