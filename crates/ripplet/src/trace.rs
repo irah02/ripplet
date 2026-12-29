@@ -151,6 +151,20 @@ pub struct TraceStep {
     /// How long it took; zero outside a step.
     pub time: Duration,
     entries: Vec<Entry>,
+    /// How many entries were dropped to save memory.
+    forgotten: usize,
+}
+
+impl TraceStep {
+    fn new(name: String) -> Self {
+        TraceStep {
+            name,
+            work: WorkCounts::default(),
+            time: Duration::ZERO,
+            entries: Vec::new(),
+            forgotten: 0,
+        }
+    }
 }
 
 impl fmt::Display for TraceStep {
@@ -160,6 +174,9 @@ impl fmt::Display for TraceStep {
             write!(f, " · {:.0?}", self.time)?;
         }
         writeln!(f)?;
+        if self.forgotten > 0 {
+            writeln!(f, "   ({} earlier lines were dropped to save memory)", self.forgotten)?;
+        }
         let mut rest = self.entries.as_slice();
         while let Some(first) = rest.first() {
             // A long list's rows would otherwise print the same line each.
@@ -191,6 +208,8 @@ impl fmt::Display for TraceStep {
 struct Recorder {
     steps: Vec<TraceStep>,
     total: WorkCounts,
+    /// How many entries the steps hold together.
+    held: usize,
     /// When the open step began; `None` between steps.
     started: Option<Instant>,
     /// Runs in progress: their step and entry.
@@ -210,6 +229,8 @@ type Site = &'static Location<'static>;
 
 /// How many entries a running app's recording holds before it starts again.
 const LIVE_ENTRIES: usize = 20_000;
+/// And a test's, which may go on for hours: 100 MB or so.
+const TEST_ENTRIES: usize = 500_000;
 
 /// The note on a render nothing had asked for.
 const WASTED: &str = " (wasted)";
@@ -222,12 +243,7 @@ impl Recorder {
 
     fn begin(&mut self, name: String) {
         self.close();
-        self.steps.push(TraceStep {
-            name,
-            work: WorkCounts::default(),
-            time: Duration::ZERO,
-            entries: Vec::new(),
-        });
+        self.steps.push(TraceStep::new(name));
         self.started = Some(Instant::now());
     }
 
@@ -254,12 +270,7 @@ impl Recorder {
 
     fn add(&mut self, what: What, of: String, note: &'static str) -> Place {
         if self.started.is_none() && self.steps.last().is_none_or(|s| s.name != OUTSIDE) {
-            self.steps.push(TraceStep {
-                name: OUTSIDE.to_string(),
-                work: WorkCounts::default(),
-                time: Duration::ZERO,
-                entries: Vec::new(),
-            });
+            self.steps.push(TraceStep::new(OUTSIDE.to_string()));
         }
         self.count(|w| match what {
             What::Command => w.commands += 1,
@@ -275,6 +286,7 @@ impl Recorder {
         let step = self.steps.len() - 1;
         let entries = &mut self.steps[step].entries;
         entries.push(Entry { what, of, note, depth, time: None, at: None, because });
+        self.held += 1;
         (step, entries.len() - 1)
     }
 
@@ -353,12 +365,26 @@ impl Recorder {
         }
     }
 
-    /// Forgets what a running app did long ago.
+    /// Forgets what happened long ago. A test's steps keep their counts.
     fn trim(&mut self) {
-        let full = self.steps.iter().map(|s| s.entries.len()).sum::<usize>() > LIVE_ENTRIES;
-        if self.reasons.is_some() && self.open.is_empty() && full {
+        let limit = if self.explicit { TEST_ENTRIES } else { LIVE_ENTRIES };
+        if self.held < limit || !self.open.is_empty() {
+            return;
+        }
+        self.held = 0;
+        self.changes.clear();
+        if self.explicit {
+            for step in &mut self.steps {
+                step.forgotten += std::mem::take(&mut step.entries).len();
+            }
+        } else if self.reasons.is_some() {
             self.steps.clear();
-            self.changes.clear();
+        } else {
+            // `RIPPLET_TRACE` printed the steps before this one.
+            self.steps.drain(..self.steps.len().saturating_sub(1));
+            for step in &mut self.steps {
+                step.forgotten += std::mem::take(&mut step.entries).len();
+            }
         }
     }
 
@@ -622,4 +648,31 @@ pub(crate) fn mounted(location: &'static Location<'static>) {
 
 pub(crate) fn unmounted(location: &'static Location<'static>) {
     with(|r| _ = r.add(What::Unmount, place(location), ""));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_recording_keeps_its_counts_but_not_every_line() {
+        for (explicit, limit, steps) in [(true, TEST_ENTRIES, 3), (false, LIVE_ENTRIES, 2)] {
+            let mut r = Recorder { explicit, ..Default::default() };
+            let work = 2 * limit + 5;
+            for name in ["one", "two", "three"] {
+                r.begin(name.to_string());
+                if name == "two" {
+                    for _ in 0..work {
+                        r.start(What::Effect, "x".into(), "", None);
+                        r.finish(Duration::ZERO, None);
+                    }
+                }
+            }
+            assert_eq!((r.total.effects, r.steps.len(), r.held), (work as u64, steps, 5));
+            let two = &r.steps[steps - 2];
+            assert_eq!((two.work.effects, two.entries.len(), two.forgotten), (work as u64, 5, 2 * limit));
+            assert!(two.to_string().contains("earlier lines were dropped"));
+            assert!(r.why("effect x").contains("in two"));
+        }
+    }
 }

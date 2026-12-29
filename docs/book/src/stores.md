@@ -126,7 +126,8 @@ doc.track(&history);                   // every field in undo snapshots
 ```
 
 * The store is named `<Type>Store`, with the struct's visibility; each
-  field keeps its own. Plain fields need `Clone + PartialEq`.
+  field keeps its own. Plain fields need `Clone + PartialEq`. The struct may
+  be generic.
 * `get`, `get_untracked`, `set` and `track` come from the `FieldStoreOps`
   trait (in the prelude).
 * Views still re-render with their parent unless they're `.cached(...)`

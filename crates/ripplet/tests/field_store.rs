@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use gpui::TestAppContext;
 use ripplet::prelude::*;
+use ripplet::inspector::Inspect as _;
 use ripplet::testing::{mount, settle};
 
 #[derive(Store, Clone, Debug, PartialEq)]
@@ -107,4 +108,34 @@ fn whole_value_get_set_and_undo(cx: &mut TestAppContext) {
     let p = field_store(Pair { a: 1u8, b: 2 });
     p.b.set(5);
     assert_eq!(p.get_untracked(), Pair { a: 1, b: 5 });
+}
+
+#[derive(Store, Inspect, Clone, PartialEq, Debug)]
+struct Layer<T> {
+    value: T,
+    #[inspect(min = 0.0, skip)]
+    all: Vec<T>,
+    name: String,
+}
+
+#[derive(Store, Inspect, Clone, PartialEq, Debug)]
+struct Stack<T, U: Default> {
+    #[store(nested)]
+    top: Layer<T>,
+    #[inspect(skip)]
+    extra: U,
+}
+
+#[gpui::test]
+fn a_generic_struct_has_a_store(cx: &mut TestAppContext) {
+    let _cx = mount(cx, || component(|| move |_, _| div()));
+    let layer = Layer { value: 1.5f32, all: vec![1.0], name: "a".into() };
+    let stack = Stack { top: layer, extra: 7u8 };
+    let store = field_store(stack.clone());
+    store.top.value.set(2.0);
+    let changed = Stack { top: Layer { value: 2.0, ..stack.top.clone() }, extra: 7 };
+    assert_eq!(store.get_untracked(), changed);
+    store.set(stack.clone());
+    assert_eq!(store.get_untracked(), stack);
+    assert_eq!(store.properties("s").len(), 2, "the value and the name; the others are skipped");
 }

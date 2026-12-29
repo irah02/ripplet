@@ -199,6 +199,13 @@ impl App {
 
     /// Starts GPUI, installs Ripplet and mounts `root()` in a window. Never
     /// returns on desktop platforms.
+    ///
+    /// Call it before starting threads of your own, or make sure they don't
+    /// read or change environment variables until the window is open: on
+    /// Linux with several graphics cards, this sets the variables that choose
+    /// the one your display is on, and that isn't safe while another thread
+    /// reads them. Code to run once the app is up goes in
+    /// [`on_start`](Self::on_start).
     pub fn run(self, root: impl FnOnce() -> Component + 'static) {
         let App {
             title,
@@ -637,7 +644,8 @@ fn prefer_display_gpu() {
         return;
     }
     // SAFETY: called at the start of `App::run`, before GPUI starts its
-    // threads; nothing else reads the environment concurrently.
+    // threads. `App::run` tells callers not to use the environment on
+    // threads of their own meanwhile.
     unsafe {
         std::env::set_var("VK_LOADER_DRIVERS_SELECT", choice.driver_glob);
         std::env::set_var("GPUI_DEVICE_ID", format!("{:#06x}", choice.device));
