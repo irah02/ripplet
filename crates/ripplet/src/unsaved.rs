@@ -111,7 +111,8 @@ pub trait Documents: 'static {
     }
 
     /// The user chose "Don't save", and it is final: the document closes or
-    /// the app quits now. For deleting a backup of it.
+    /// the app quits now. A backup made by [`recovery`](crate::recovery) is
+    /// deleted without this.
     fn discarded(&self, _id: &Self::Id) {}
 
     /// Work that has to end first, such as files being written: until then
@@ -164,6 +165,11 @@ pub fn guard<D: Documents>(documents: D) -> Guard<D> {
         round: signal(0),
         saving: signal(false),
     }
+}
+
+fn gave_up<D: Documents>(docs: &D, id: &D::Id) {
+    docs.discarded(id);
+    crate::recovery::gave_up::<D>(id);
 }
 
 /// Asks before unsaved work is lost; made by [`guard`]. `Copy`.
@@ -282,7 +288,7 @@ impl<D: Documents> Guard<D> {
             Goal::Close(ids) => {
                 let docs = self.docs();
                 untrack(|| {
-                    docs.discarded(&q.about);
+                    gave_up(&*docs, &q.about);
                     docs.close(&q.about);
                 });
                 Goal::Close(ids)
@@ -415,7 +421,7 @@ impl<D: Documents> Guard<D> {
             Goal::Leave { given_up, then } => match self.next_unsaved(&given_up) {
                 Ok(Some(id)) => Some((id, Goal::Leave { given_up, then })),
                 Ok(None) => {
-                    given_up.iter().for_each(|id| docs.discarded(id));
+                    given_up.iter().for_each(|id| gave_up(&*docs, id));
                     // The app is busy running whatever called this.
                     with_app_later(move |cx| then(cx));
                     None
