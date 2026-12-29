@@ -33,6 +33,8 @@ pub struct App {
     perf_hud: bool,
     automation: bool,
     flight_recorder: bool,
+    #[cfg(feature = "persist")]
+    remember_window: bool,
     // AssertUnwindSafe: the builder is plain configuration; keeps `App`
     // UnwindSafe as it was in 1.0.
     assets: Option<std::panic::AssertUnwindSafe<Box<dyn gpui::AssetSource>>>,
@@ -69,6 +71,8 @@ impl App {
             perf_hud: env.as_ref().is_some_and(|v| v == "perf"),
             automation: false,
             flight_recorder: false,
+            #[cfg(feature = "persist")]
+            remember_window: false,
             assets: None,
             hooks: Default::default(),
         }
@@ -160,6 +164,14 @@ impl App {
         self
     }
 
+    /// Opens the first window where it was when the app was last closed, with
+    /// the size it had; see [`NewWindow::remember`]. Its key is `"main"`.
+    #[cfg(feature = "persist")]
+    pub fn remember_window(mut self) -> Self {
+        self.remember_window = true;
+        self
+    }
+
     /// The theme every window provides to its components (default [`Theme::dark`]).
     pub fn theme(mut self, theme: Theme) -> Self {
         self.theme = theme;
@@ -220,6 +232,8 @@ impl App {
             perf_hud,
             automation,
             flight_recorder,
+            #[cfg(feature = "persist")]
+            remember_window,
             assets,
             hooks: std::panic::AssertUnwindSafe(hooks),
         } = self;
@@ -281,7 +295,10 @@ impl App {
                 WINDOW_DEFAULTS.with(|d| {
                     *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id, wrap: wrap_windows })
                 });
-                open_window(cx, NewWindow::new(title).size(width, height), root);
+                let window = NewWindow::new(title).size(width, height);
+                #[cfg(feature = "persist")]
+                let window = if remember_window { window.remember("main") } else { window };
+                open_window(cx, window, root);
                 cx.activate(true);
                 if let Some(options) = automation {
                     crate::automation::start(cx, options);
@@ -311,12 +328,22 @@ pub struct NewWindow {
     height: f32,
     min_size: Option<(f32, f32)>,
     theme: Option<Theme>,
+    #[cfg(feature = "persist")]
+    remember: Option<String>,
 }
 
 impl NewWindow {
     /// A window titled `title`, sized 640 × 480 unless [`size`](Self::size) says otherwise.
     pub fn new(title: impl Into<SharedString>) -> Self {
-        NewWindow { title: title.into(), width: 640.0, height: 480.0, min_size: None, theme: None }
+        NewWindow {
+            title: title.into(),
+            width: 640.0,
+            height: 480.0,
+            min_size: None,
+            theme: None,
+            #[cfg(feature = "persist")]
+            remember: None,
+        }
     }
 
     /// Initial size in logical pixels. Defaults to 640×480.
@@ -328,6 +355,22 @@ impl NewWindow {
     /// The smallest size the user can resize the window to.
     pub fn min_size(mut self, width: f32, height: f32) -> Self {
         self.min_size = Some((width, height));
+        self
+    }
+
+    /// Opens the window where it was when it was last open, with the size it
+    /// had, maximized or full screen if it was; [`size`](Self::size) is for
+    /// the first time. If that display is gone, or smaller now, the window is
+    /// put where it can be reached.
+    ///
+    /// `key` tells the app's windows apart: `"settings"`. Several open under
+    /// one key don't cover each other, and the last one changed counts. It is
+    /// stored with the app's [persisted](crate::persist) state. On Wayland,
+    /// the compositor alone decides where windows go, so there only the size
+    /// and state come back.
+    #[cfg(feature = "persist")]
+    pub fn remember(mut self, key: impl Into<String>) -> Self {
+        self.remember = Some(key.into());
         self
     }
 
@@ -367,20 +410,35 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
         app_id: None,
         wrap: None,
     });
-    let NewWindow { title, width, height, min_size, theme } = new;
+    #[cfg(feature = "persist")]
+    let remember = new.remember;
+    let NewWindow { title, width, height, min_size, theme, .. } = new;
     let theme = theme.unwrap_or(defaults.theme);
     let font_family = defaults.font_family;
     let wrap = defaults.wrap;
     let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+    let min_size = min_size.map(|(w, h)| size(px(w), px(h)));
+    let (bounds, display_id) = (WindowBounds::Windowed(bounds), None);
+    #[cfg(feature = "persist")]
+    let (bounds, display_id, keeper) =
+        match remember.map(|key| crate::remember::opening(&key, size(px(width), px(height)), min_size, cx)) {
+            Some(opening) => (opening.bounds, opening.display, Some(opening.keeper)),
+            None => (bounds, display_id, None),
+        };
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: min_size.map(|(w, h)| size(px(w), px(h))),
+        window_bounds: Some(bounds),
+        display_id,
+        window_min_size: min_size,
         titlebar: Some(TitlebarOptions { title: Some(title), ..Default::default() }),
         app_id: defaults.app_id,
         ..Default::default()
     };
     cx.open_window(options, move |window, cx| {
         let shell = shell(theme, font_family, root, window, cx);
+        #[cfg(feature = "persist")]
+        if let Some(keeper) = keeper {
+            shell.update(cx, |_, cx| keeper.watch(window, cx));
+        }
         let view: gpui::AnyView = match &wrap {
             Some(wrap) => wrap(shell.into(), window, cx),
             None => shell.into(),

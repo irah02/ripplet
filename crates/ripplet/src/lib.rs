@@ -76,6 +76,8 @@ mod picture;
 pub mod plugins;
 pub mod pointer;
 pub mod recorder;
+#[cfg(feature = "persist")]
+mod remember;
 mod resource;
 mod router;
 mod scheduler;
