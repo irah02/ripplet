@@ -209,10 +209,14 @@ const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced
 {
   const c = $('light'), gl = c.getContext('webgl', {antialias: false});
   const src = `precision highp float;uniform vec2 R,C;uniform vec2 M;uniform float S,T,D;uniform vec3 K[5];
+  // Written out: pow() of a negative number and smoothstep() with its edges
+  // swapped are undefined in GLSL, and Macs do give other results.
+  float sq(float x){return x*x;}
+  float ease(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
   const vec3 eye=vec3(0.,1.55,-4.);
   float wave(float r,float age){if(age<=0.)return 0.;float front=age*1.05,x=r-front;return cos(x*11.)*exp(-x*x*3.2)*exp(-age*.42)/(1.+r*.55);}
   float height(vec2 p){
-    float r=length(p),h=.55*cos(r*9.-T*3.1)*exp(-r*.62)*smoothstep(0.,.25,r+.1);
+    float r=length(p),h=.55*cos(r*9.-T*3.1)*exp(-r*.62)*ease(0.,.25,r+.1);
     for(int i=0;i<5;i++)h+=1.5*wave(length(p-K[i].xy),T-K[i].z);
     h+=.05*sin(p.x*2.1+T*.6)*sin(p.y*1.7-T*.5);
     return h*.05;}
@@ -230,12 +234,12 @@ const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced
     return s;}
   float ball(vec3 o,vec3 d,vec3 c,float r){vec3 q=o-c;float b=dot(q,d),e=b*b-dot(q,q)+r*r;return e<0.?-1.:-b-sqrt(e);}
   vec3 drop(vec3 p,vec3 d,vec3 c){
-    vec3 n=normalize(p-c),r=reflect(d,n);float f=pow(1.-max(dot(n,-d),0.),3.);
+    vec3 n=normalize(p-c),r=reflect(d,n);float f=pow(max(1.-max(dot(n,-d),0.),0.),3.);
     vec3 g=refract(d,n,.75);
-    vec3 body=mix(vec3(.02,.13,.62),vec3(.16,.52,1.),smoothstep(-.8,.9,n.y));
+    vec3 body=mix(vec3(.02,.13,.62),vec3(.16,.52,1.),ease(-.8,.9,n.y));
     body+=vec3(.25,.70,1.)*pow(max(dot(g,normalize(vec3(.15,-.55,.8))),0.),5.)*.75;
     float k=pow(max(dot(n,normalize(vec3(-.42,.72,-.62))),0.),46.);
-    return body*.86+sky(r)*(.35+1.1*f)+vec3(1.)*smoothstep(.25,.75,k)*.95+vec3(.35,.65,1.)*f*.55;}
+    return body*.86+sky(r)*(.35+1.1*f)+vec3(1.)*ease(.25,.75,k)*.95+vec3(.35,.65,1.)*f*.55;}
   void main(){
     vec2 f=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y),p=(f-C)/S;p.y=-p.y;
     vec3 w=normalize(vec3(0.,.42,0.)-eye),u=normalize(cross(vec3(0,1,0),w)),v=cross(w,u);
@@ -247,23 +251,23 @@ const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced
       float t=-eye.y/d.y;vec2 q=(eye+d*t).xz;float e=.012;
       float h=height(q);vec3 n=normalize(vec3(-(height(q+vec2(e,0.))-h)/e,1.,-(height(q+vec2(0.,e))-h)/e));
       vec3 r=reflect(d,n);r.y=abs(r.y);
-      float fr=.10+.90*pow(1.-max(dot(n,-d),0.),3.);
+      float fr=.10+.90*pow(max(1.-max(dot(n,-d),0.),0.),3.);
       vec3 pos=vec3(q.x,0.,q.y),s=sky(r);
       float b=ball(pos,r,c,rad),off=length(cross(c-pos,r))-rad;
       vec3 hit=pos+r*(b>0.?b:dot(c-pos,r));
-      s=mix(drop(hit,r,c)*1.7+vec3(.10,.34,.95)*.8,s,smoothstep(-.07,.05,off));
+      s=mix(drop(hit,r,c)*1.7+vec3(.10,.34,.95)*.8,s,ease(-.07,.05,off));
       vec3 water=vec3(.004,.014,.045)+s*fr*1.5;
       water+=vec3(.10,.34,1.)*exp(-dot(q,q)*1.5)*.30*(.6+.4*n.x*6.);
-      float far=smoothstep(11.,2.,length(q*vec2(.62,1.)-vec2(0.,.5)));
+      float far=ease(11.,2.,length(q*vec2(.62,1.)-vec2(0.,.5)));
       col=mix(col,water,far);
     }
     float dist=ball(eye,d,c,rad);
     float edge=length(cross(c-eye,d))-rad,px=2.2/S;
     col+=vec3(.08,.30,.95)*exp(-max(edge,0.)*4.2)*.30;
-    if(dist>0.||edge<px){vec3 pt=eye+d*(dist>0.?dist:dot(c-eye,d));col=mix(drop(pt,d,c),col,smoothstep(-px,px*.3,edge));}
-    float left=smoothstep(C.x-R.x*.36,C.x-R.x*.9,f.x);
+    if(dist>0.||edge<px){vec3 pt=eye+d*(dist>0.?dist:dot(c-eye,d));col=mix(drop(pt,d,c),col,ease(-px,px*.3,edge));}
+    float left=ease(C.x-R.x*.36,C.x-R.x*.9,f.x);
     if(R.x>R.y*1.1)col=mix(col,vec3(.0196,.0275,.051),left*.78);
-    col=mix(vec3(.0196,.0275,.051),col,smoothstep(0.,170.*D,R.y-f.y));
+    col=mix(vec3(.0196,.0275,.051),col,ease(0.,170.*D,R.y-f.y));
     col=1.-exp(-col*1.25);col=max(col,vec3(.0196,.0275,.051));
     col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.;
     gl_FragColor=vec4(col,1.);
