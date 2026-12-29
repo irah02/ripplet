@@ -45,6 +45,30 @@ fn tab_reaches_each_control_and_space_or_enter_activates_it(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn tab_goes_on_when_what_was_focused_is_gone(cx: &mut TestAppContext) {
+    let (state, state2) = slot::<(Signal<bool>, Signal<bool>)>();
+    let cx = mount_app(cx, move || {
+        component(move || {
+            let (shown, agree) = (signal(true), signal(false));
+            state2.set(Some((shown, agree)));
+            move |_, _| {
+                div()
+                    .size_full()
+                    .when(shown.get(), |d| d.child(ui::button("page", "Page", Variant::Ghost)))
+                    .child(checkbox("agree", agree, "Agree"))
+            }
+        })
+    });
+    let (shown, agree) = state.get().unwrap();
+    cx.update(|window, _| window.activate_window());
+    press(cx, "tab");
+    shown.set(false);
+    settle(cx);
+    press(cx, "tab space");
+    assert!(agree.get_untracked());
+}
+
+#[gpui::test]
 fn segmented_is_one_tab_stop_moved_by_arrows(cx: &mut TestAppContext) {
     let (state, state2) = slot::<(Signal<u8>, Signal<bool>)>();
     let cx = mount_app(cx, move || {

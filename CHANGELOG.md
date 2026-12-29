@@ -15,6 +15,7 @@ the book's *Stability and versioning* chapter.
 - `in_place` on `text_input` and `text_area`: edits text exactly where it stands on a canvas. With it, `font`, `line_height`, `text_color`, `text_align` and `first_baseline`.
 - `#[derive(Store)]` works on generic structs.
 - `Theme::corners` scales how round every control, menu and dialog is, and `Theme::glossy` draws primary buttons raised. `Theme::corner` and `Theme::accent_fill` give your own elements the same look. Both are off in the built-in themes.
+- `command::also_called(id, name)` lets the palette find a command by another name.
 - `split(…).quiet()` hides the divider until the pointer is on it.
 
 ### Changed
@@ -27,6 +28,8 @@ the book's *Stability and versioning* chapter.
 - ripplet-gpui-component: `input`, `slider` and `select` follow changed options.
 
 ### Fixed
+- Tab did nothing after the focused element was removed, such as by closing a document.
+- Backups could go unoffered at the next start if the app closed while starting another program.
 - Saved state, recordings and recovery files are readable only by you on Linux and macOS.
 - ripplet-gpui-component: the arrow keys choose in a `select`, and a late change to a field that is gone doesn't panic.
 

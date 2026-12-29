@@ -655,6 +655,16 @@ impl Session {
     }
 }
 
+impl Drop for Session {
+    fn drop(&mut self) {
+        // Closing the file isn't enough: a program being started at this
+        // moment briefly has it open as well, and with it the lock.
+        if let Some(lock) = &self._lock {
+            let _ = lock.unlock();
+        }
+    }
+}
+
 /// Takes over what apps that are gone left in `root`.
 fn claim(root: &Path) -> (Vec<Session>, Vec<Offer>) {
     let (mut sessions, mut offers) = (Vec::new(), Vec::new());

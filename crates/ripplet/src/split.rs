@@ -107,7 +107,8 @@ impl Split {
 
 impl gpui::RenderOnce for Split {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let Split { id, size, first, second, vertical, second_sized, min, max, reset, quiet, theme: t } = self;
+        let Split { id, size, first, second, vertical, second_sized, min, max, reset, quiet, theme: t } =
+            self;
         let current = size.get().clamp(min, max.max(min));
         let sized = |el: AnyElement| {
             let pane = div().flex_none().overflow_hidden().child(el);
