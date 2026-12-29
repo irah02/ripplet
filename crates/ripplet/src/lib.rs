@@ -111,7 +111,9 @@ pub use grid::{Column, DataGrid};
 pub use history::UndoHistory;
 pub use icons::{Icon, icon};
 pub use image::{Image, ImageData, image};
-pub use input::{SelectableText, TextArea, TextInput, selectable_text, text_area, text_input};
+pub use input::{
+    SelectableText, TextArea, TextInput, first_baseline, selectable_text, text_area, text_input,
+};
 pub use list::{ForEach, ListHandle, ListSource, for_each, variable_list, virtual_list};
 pub use menu::{ContextMenu, MenuItem, context_menu, menu, popover, tooltip};
 pub use notify::{Notification, dismiss_notification, notify};
