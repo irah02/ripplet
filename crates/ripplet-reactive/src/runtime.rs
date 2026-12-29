@@ -12,7 +12,7 @@
 
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -87,7 +87,8 @@ pub(crate) struct Node {
     parent: Option<NodeId>,
     owned: Vec<NodeId>,
     cleanups: Vec<Box<dyn FnOnce()>>,
-    contexts: HashMap<TypeId, Rc<dyn Any>>,
+    /// Hardly any node has one, and none has many: a list, searched through.
+    contexts: Vec<(TypeId, Rc<dyn Any>)>,
     /// For devtools: where it was created, its value type, and how often
     /// it changed (signals: writes; memos, effects, observers: runs).
     pub(crate) debug: Debug,
@@ -141,7 +142,7 @@ impl Node {
             parent: None,
             owned: Vec::new(),
             cleanups: Vec::new(),
-            contexts: HashMap::new(),
+            contexts: Vec::new(),
             debug: Debug::default(),
             cause: None,
         }
@@ -292,18 +293,11 @@ impl Runtime {
                     (nodes.len() - 1) as u32
                 }
             };
+            // Vacant ones have every other field empty.
             let node = &mut nodes[idx as usize];
-            let state =
+            node.state =
                 if matches!(kind, Kind::Memo(_) | Kind::Effect(_)) { State::Dirty } else { State::Clean };
-            *node = Node {
-                generation: node.generation,
-                alive: true,
-                kind,
-                value,
-                state,
-                debug,
-                ..Node::vacant(node.generation)
-            };
+            (node.alive, node.kind, node.value, node.debug) = (true, kind, value, debug);
             node.parent = parent;
             NodeId { idx, generation: node.generation, thread: self.thread.get() }
         };
@@ -430,11 +424,22 @@ impl Runtime {
         if observer == source {
             return;
         }
+        // Whether it is new is mostly told by the source's end, without a
+        // search: nothing subscribes to it yet, or this did just now.
+        let is_new = self.with_node(source, |n| match n.subscribers.back() {
+            None => Some(true),
+            Some(last) if *last == observer => Some(false),
+            Some(_) => None,
+        });
+        let is_new = is_new.flatten();
+        if is_new == Some(false) {
+            return;
+        }
         let added = self
             .with_node(observer, |n| {
                 let new = match &mut n.source_set {
                     Some(set) => set.insert(source),
-                    None => !n.sources.contains(&source),
+                    None => is_new.unwrap_or_else(|| !n.sources.contains(&source)),
                 };
                 if new {
                     n.sources.push(source);
@@ -841,14 +846,13 @@ impl Runtime {
             );
             return;
         }
-        if !self.is_alive(id) {
-            return;
-        }
-        let mut caught = self.reset(id);
-        let subscribers = self.with_node(id, |n| std::mem::take(&mut n.subscribers)).unwrap_or_default();
-        for sub in subscribers {
-            self.with_node(sub, |n| n.sources.retain(|s| *s != id));
-        }
+        // Most are signals, with nothing of their own to clean up.
+        let bare = |n: &mut Node| n.owned.is_empty() && n.cleanups.is_empty() && n.sources.is_empty();
+        let mut caught = match self.with_node(id, bare) {
+            None => return,
+            Some(true) => Caught::default(),
+            Some(false) => self.reset(id),
+        };
         let vacated = self.with_node(id, |n| {
             let generation = n.generation.wrapping_add(1);
             // Dropping the value may run user `Drop` impls: do it outside the borrow.
@@ -856,10 +860,15 @@ impl Runtime {
         });
         if let Some(old) = vacated {
             self.free.borrow_mut().push(id.idx);
+            for sub in &old.subscribers {
+                self.with_node(*sub, |n| n.sources.retain(|s| *s != id));
+            }
             if let Some(parent) = old.parent {
                 self.with_node(parent, |n| n.owned.retain(|c| *c != id));
             }
-            self.pending.borrow_mut().retain(|p| *p != id);
+            if old.kind.is_reactive_consumer() || matches!(old.kind, Kind::Memo(_)) {
+                self.pending.borrow_mut().retain(|p| *p != id);
+            }
             caught.step(|| drop(old));
         }
         caught.raise();
@@ -884,13 +893,22 @@ impl Runtime {
     pub(crate) fn provide_context(&self, key: TypeId, value: Rc<dyn Any>) {
         let owner =
             self.owner.get().expect("ripplet: provide_context must be called inside a component or root");
-        self.with_node(owner, |n| n.contexts.insert(key, value));
+        let _old = self.with_node(owner, |n| match n.contexts.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, old)) => Some(std::mem::replace(old, value)),
+            None => {
+                n.contexts.push((key, value));
+                None
+            }
+        });
     }
 
     pub(crate) fn use_context(&self, key: TypeId) -> Option<Rc<dyn Any>> {
         let mut current = self.owner.get();
         while let Some(id) = current {
-            let (found, parent) = self.with_node(id, |n| (n.contexts.get(&key).cloned(), n.parent))?;
+            let (found, parent) = self.with_node(id, |n| {
+                let found = n.contexts.iter().find(|(k, _)| *k == key).map(|(_, value)| value.clone());
+                (found, n.parent)
+            })?;
             if found.is_some() {
                 return found;
             }

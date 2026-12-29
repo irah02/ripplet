@@ -11,13 +11,16 @@
 //! Updating `messages["chat-42"]` re-renders the views showing chat 42, not
 //! the chat list and not other chats.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::Hash;
+use std::marker::PhantomData;
+use std::rc::Rc;
 
-use crate::runtime::with_runtime;
-use crate::{Root, Signal, batch, current_owner, signal, untrack};
+use crate::runtime::{Debug, Kind, with_runtime};
+use crate::{NodeId, Root, Signal, batch, current_owner, signal, untrack};
 
 /// See the [module docs](self). A `Copy` handle, like [`Signal`].
 pub struct SignalMap<K: 'static, V: 'static> {
@@ -42,7 +45,7 @@ struct Entries<K: 'static, V: 'static> {
     order: Vec<K>,
     index: HashMap<K, Entry<V>>,
     /// The scope new entries' signals are created under (for context).
-    owner: Option<crate::NodeId>,
+    owner: Option<NodeId>,
     asked: RefCell<Asked<K>>,
 }
 
@@ -58,8 +61,20 @@ const FEW_ASKED: usize = 64;
 
 struct Entry<V: 'static> {
     value: Signal<V>,
-    // Dropping the root disposes the value signal.
+    /// Disposes the signal when dropped: a scope that is the signal itself,
+    /// as a large map would feel a second node for each entry.
     _root: Root,
+}
+
+impl<V: 'static> Entry<V> {
+    /// Finds contexts where `owner` does, but lives until it is dropped.
+    fn new(owner: Option<NodeId>, value: V) -> Self {
+        let debug = Debug::of::<V>();
+        let value: Box<dyn Any> = Box::new(value);
+        let value = Some(Rc::new(RefCell::new(value)));
+        let id = with_runtime(|rt| rt.scoped(None, owner, || rt.create(Kind::Signal, value, true, debug)));
+        Entry { value: Signal { id, _ty: PhantomData }, _root: Root { id } }
+    }
 }
 
 /// Creates an empty [`SignalMap`].
@@ -119,8 +134,9 @@ where
                 unused.extend(asked.keys.extract_if(|_, e| !waited_for(e)));
                 asked.limit = (2 * asked.keys.len()).max(FEW_ASKED);
             }
-            let (root, value) = Root::with_parent(e.owner, || signal(()));
-            asked.keys.insert(key.clone(), Entry { value, _root: root });
+            let entry = Entry::new(e.owner, ());
+            let value = entry.value;
+            asked.keys.insert(key.clone(), entry);
             value
         });
         drop(unused);
@@ -182,11 +198,11 @@ where
             existing.set_always(value);
             return false;
         }
-        let (root, value) = Root::with_parent(owner, move || signal(value));
+        let entry = Entry::new(owner, value);
         batch(|| {
             self.entries.update(|e| {
                 e.order.push(key.clone());
-                e.index.insert(key, Entry { value, _root: root });
+                e.index.insert(key, entry);
             });
             if let Some(exists) = exists {
                 exists.set_always(());
