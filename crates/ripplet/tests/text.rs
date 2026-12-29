@@ -222,3 +222,24 @@ fn text_size_grows_the_field_and_the_default_is_unchanged(cx: &mut TestAppContex
     assert_eq!(h(cx, "default"), 36.0, "default height unchanged");
     assert!(h(cx, "large") > 40.0, "large text makes a taller field: {}", h(cx, "large"));
 }
+
+/// The height is measured with the line height the text is drawn with, so
+/// nothing scrolls out of view in a field that has room to grow.
+#[gpui::test]
+fn is_as_tall_as_its_lines_in_a_line_height_of_its_own(cx: &mut TestAppContext) {
+    let slot: Rc<Cell<Option<Signal<String>>>> = Rc::default();
+    let s = slot.clone();
+    let cx = mount(cx, move || {
+        component(move || {
+            let value = signal("a".to_string());
+            s.set(Some(value));
+            move |_, _| {
+                let area = div().debug_selector(|| "area".into()).child(text_area(value).rows(1, 9));
+                div().w(px(300.)).line_height(px(50.)).child(area)
+            }
+        })
+    });
+    let one = height(cx);
+    slot.get().unwrap().set("a\nb\nc".into());
+    assert_eq!(height(cx) - one, 100.);
+}

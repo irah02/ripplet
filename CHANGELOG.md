@@ -7,6 +7,11 @@ the book's *Stability and versioning* chapter.
 
 ## [Unreleased]
 
+### Fixed
+
+- A multi-line `text_area` in a line height of its own is as tall as its lines. It was measured with the
+  window's line height, so the text scrolled inside a field that had room to grow.
+
 ## [2.2.0] - 2026-12-28
 
 ### Added

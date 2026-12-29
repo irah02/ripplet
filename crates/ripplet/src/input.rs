@@ -697,7 +697,9 @@ impl TextLayout {
         window: &Window,
     ) -> Self {
         let font_size = style.font_size.to_pixels(window.rem_size());
-        let line_height = window.line_height();
+        // From the text's own style: while the height is measured, the window's
+        // current style is not this element's.
+        let line_height = style.line_height_in_pixels(window.rem_size());
         let shaped = window
             .text_system()
             .shape_text(text.clone(), font_size, runs, wrap_width, None)
