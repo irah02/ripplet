@@ -83,10 +83,45 @@ Signals are `Copy`, so they move straight into handlers, effects, async tasks an
 | Automation | | `--run` from the command line, MCP for AI agents, both through the same commands |
 | Shipping | | Packages for Linux, macOS and Windows; signed updates with `ripplet-update` |
 | Motion & pixels | | `Spring`, `Tween`, `paint::FrameImages` |
-| Testing | Testing Library | `testing::{mount, click, type_text, press}` in headless windows |
+| Panels & editors | | split panes, tabs, docking, trees, `Viewport` (zoom and pan), timeline, data grid, property inspector |
+| Drag & drop | | between elements, files from other apps, images on the clipboard |
+| Unsaved work | | `unsaved::guard` asks before closing, `recovery` restores after a crash |
+| Testing | Testing Library | `testing::{mount, click, type_text, press}` in headless windows, picture tests |
+| Tracing | | `testing::trace()`: what each step made the app do, and `trace.why(..)` |
+| Devtools | React Devtools | see components redraw and why, render counts, the signal graph |
 
 Debug builds also warn about the classic render loop (a component writing a
 signal it read in the same render) and point at the line.
+
+## Ask why something redrew
+
+`trace()` records what each step of a test makes your app do: signal writes, memos, effects and renders. The counts
+are the same on every computer, unlike times, so a test can fail when something starts running too often:
+
+```rust
+let trace = trace();
+let cx = mount(cx, cart);
+let before = trace.work();
+click(cx, "add");
+let work = trace.work() - before;
+assert_eq!((work.writes, work.memos, work.needed_renders()), (1, 1, 1));
+
+println!("{}", trace.why("cart.rs:6"));
+```
+
+`why` follows a redraw back to the line that caused it:
+
+```text
+render cart.rs:6
+  because memo i32 cart.rs:8 changed
+  because signal i32 cart.rs:7 was set at cart.rs:11
+  in click(add)
+```
+
+`RIPPLET_TRACE=1 cargo test -- --nocapture` traces your existing tests without changing them. In a running app, the
+devtools answer the same question for the component you click. The flight recorder, off unless you turn it on, keeps
+the last things an app did and saves them when it panics, so you can replay them as a test. More in
+[Testing](docs/book/src/testing.md).
 
 ## Quick start
 

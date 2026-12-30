@@ -84,8 +84,8 @@ Raising it is allowed in a minor release, and is listed in the changelog.
 Most apps only change the version number.
 
 * **Signals stay on the UI thread.** Using a signal, memo or scope on another
-  thread used to panic while the app ran; now it doesn't compile (`Rc<…> cannot
-  be sent between threads safely`, or similar). Send the *value* to the thread
+  thread used to panic while the app ran; now it doesn't compile (`cannot be
+  sent between threads safely`). Send the *value* to the thread
   and set the signal back on the UI thread, with `channel` and `listen` (see
   [Async data](async.md)).
 * **`resource` compares its source.** The source must be `Clone + PartialEq`,
