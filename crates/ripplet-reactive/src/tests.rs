@@ -1026,3 +1026,26 @@ fn a_cleanup_that_writes_what_its_effect_read_does_not_run_it_again() {
     assert_eq!(runs.get(), 2, "not while it ends");
     assert_eq!(live_nodes(), before);
 }
+
+/// An effect that holds a row's signal runs after the batch that removed the
+/// row, and may still read it then.
+#[test]
+fn a_row_removed_in_a_batch_can_be_read_until_it_ends() {
+    let (_root, (map, runs)) = Root::new(|| {
+        let map: SignalMap<u32, u32> = signal_map();
+        map.insert(1, 10);
+        let runs = signal(0);
+        let row = map.signal(&1).unwrap();
+        effect(move || {
+            row.get();
+            untrack(|| runs.update(|r| *r += 1));
+        });
+        (map, runs)
+    });
+    batch(|| {
+        map.update(&1, |v| *v = 11);
+        map.remove(&1);
+    });
+    assert_eq!(runs.get(), 2);
+    assert!(map.is_empty());
+}

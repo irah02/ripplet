@@ -18,7 +18,7 @@
 //! from the window root to those components; mark expensive subtrees with
 //! [`Component::cached`] so GPUI can skip them.
 
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::panic::Location;
@@ -46,6 +46,7 @@ pub struct Component {
     key: ElementId,
     location: &'static Location<'static>,
     parent: Option<NodeId>,
+    kind: TypeId,
     setup: SetupFn,
     cached: Option<StyleRefinement>,
     update: Option<UpdateFn>,
@@ -149,6 +150,7 @@ impl Component {
         R: FnMut(&mut Window, &mut App) -> E + 'static,
         E: IntoElement,
     {
+        let kind = kind_of(&setup);
         let setup: SetupFn = Box::new(move |window, cx| {
             let mut render = setup(window, cx);
             Box::new(move |window: &mut Window, cx: &mut App| render(window, cx).into_any_element())
@@ -157,6 +159,7 @@ impl Component {
             key: positional_key(location),
             location,
             parent: current_owner(),
+            kind,
             setup,
             cached: None,
             update: None,
@@ -190,10 +193,12 @@ impl Component {
 
 impl RenderOnce for Component {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Component { key, location, parent, setup, cached, update } = self;
+        let Component { key, location, parent, kind, setup, cached, update } = self;
         let entity = window.with_global_id(key, |global_id, window| {
             window.with_element_state::<MountedSlot, _>(global_id, |existing, window| {
-                let slot = match existing {
+                // Another component under the same key is not an update of the
+                // one that was there.
+                let slot = match existing.filter(|slot| slot.kind == kind) {
                     Some(slot) => {
                         if let Some(update) = update
                             && let Some(props) = &slot.entity.read(cx).props
@@ -205,7 +210,7 @@ impl RenderOnce for Component {
                     None => {
                         let entity = cx.new(|cx| Mounted::new(location, parent, setup, window, cx));
                         let guard = entity.read(cx)._root.dispose_guard();
-                        MountedSlot { entity, _guard: guard }
+                        MountedSlot { entity, kind, _guard: guard }
                     }
                 };
                 (slot.entity.clone(), slot)
@@ -218,12 +223,19 @@ impl RenderOnce for Component {
     }
 }
 
+/// Tells components apart by their setup closure: each one written in the
+/// source has a type of its own.
+fn kind_of<F: 'static>(_: &F) -> TypeId {
+    TypeId::of::<F>()
+}
+
 /// What a parent keeps for a child component between frames. GPUI drops
 /// element state the frame a child stops being rendered; the guard then
 /// disposes the child's reactive scope (effects, cleanups, channels) right
 /// away, instead of when GPUI later frees the view itself.
 struct MountedSlot {
     entity: Entity<Mounted>,
+    kind: TypeId,
     _guard: ripplet_reactive::DisposeGuard,
 }
 

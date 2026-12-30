@@ -23,6 +23,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
@@ -77,7 +78,16 @@ fn ensure_loaded(s: &mut Storage) {
         return;
     }
     s.loaded = true;
-    let Some(path) = &s.path else { return };
+    let Some(path) = &s.path else {
+        #[cfg(debug_assertions)]
+        if !crate::scheduler::is_installed() {
+            eprintln!(
+                "ripplet: persisted state was made before `App::run`, which knows where it is kept: it \
+                 starts from its default every time. Make it inside the closure given to `run`"
+            );
+        }
+        return;
+    };
     match read_state(path) {
         Ok(values) => s.values = values,
         Err(e) => {
@@ -113,7 +123,8 @@ fn read_state(path: &Path) -> std::io::Result<BTreeMap<String, Value>> {
 }
 
 /// A signal initialised from storage (or `default`) and saved on every change.
-/// Without a storage location (see [`set_location`]) it behaves like a plain signal.
+/// Make it inside the closure given to `App::run`: before that there is no
+/// storage location (see [`set_location`]), and it behaves like a plain signal.
 pub fn persisted<T>(key: &str, default: T) -> Signal<T>
 where
     T: Serialize + DeserializeOwned + 'static,
@@ -208,16 +219,29 @@ pub(crate) fn load<T: DeserializeOwned>(key: &str) -> Option<T> {
 /// first run, so loading doesn't rewrite the file).
 fn save_on_change(key: &str, to_json: impl Fn() -> Result<Value, serde_json::Error> + 'static) {
     let key = key.to_string();
-    let mut first = true;
-    effect(move || {
-        let json = to_json();
-        if std::mem::take(&mut first) {
-            return;
+    let to_json = Rc::new(to_json);
+    let last: Rc<RefCell<Option<Value>>> = Rc::default();
+    {
+        // The scope may end in a batch or an effect, before the effect below
+        // has seen the last change. Registered first, this runs after the
+        // app's own cleanups, which may be what changed it.
+        let (key, to_json, last) = (key.clone(), to_json.clone(), last.clone());
+        ripplet_reactive::on_cleanup(move || {
+            if let (Ok(json), Some(last)) = (to_json(), last.take())
+                && json != last
+            {
+                store(&key, json);
+            }
+        });
+    }
+    effect(move || match to_json() {
+        Ok(json) => {
+            let before = last.replace(Some(json.clone()));
+            if before.is_some_and(|before| before != json) {
+                untrack(|| store(&key, json));
+            }
         }
-        match json {
-            Ok(json) => untrack(|| store(&key, json)),
-            Err(e) => eprintln!("ripplet: can't persist `{key}`: {e}"),
-        }
+        Err(e) => eprintln!("ripplet: can't persist `{key}`: {e}"),
     });
 }
 
@@ -372,6 +396,22 @@ mod tests {
         set_location(&file); // simulate a restart
         let (_root, again) = Root::new(|| persisted("todos", Vec::<String>::new()));
         assert_eq!(again.get(), vec!["a", "b"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A plugin switched off by an event, say, which is handled in a batch.
+    #[test]
+    fn a_scope_that_ends_in_a_batch_saves_its_last_change() {
+        let dir = std::env::temp_dir().join(format!("ripplet-persist-batch-{}", std::process::id()));
+        let file = dir.join("state.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        set_location(&file);
+        let (root, _) = Root::new(|| {
+            let note = persisted("plugin.note", "old".to_string());
+            crate::exit::on_exit(move || note.set("last words".into()));
+        });
+        ripplet_reactive::batch(|| drop(root));
+        assert!(std::fs::read_to_string(&file).unwrap().contains("last words"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

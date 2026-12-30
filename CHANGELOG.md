@@ -40,6 +40,10 @@ the book's *Stability and versioning* chapter.
 - A component's cleanups can read signals made in the closure given to `App::run` when its window closes.
 - A command chosen in the palette keeps the focus it takes: "Find" can be typed into at once.
 - An open menu gets the arrow keys and Enter with the focus in a text field. Enter typed a line break before.
+- State saved with `persisted` is kept when its component ends inside a `batch` or an event handler.
+- Another component under the same `.key()` replaces the one before. The first one used to stay on screen.
+- An effect that holds a row of a `SignalMap` no longer panics when the row is removed inside a `batch`.
+- **Breaking:** `resource` needs a source that is `Clone + PartialEq`, and fetches again only when its value differs.
 - A file dialog that can't open says so in a toast. It looked like a cancel before.
 - `--run … --then-quit` ends with exit code 1 when a command failed.
 - An app with automation no longer panics at start when it is given a file whose name isn't valid Unicode.

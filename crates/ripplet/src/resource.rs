@@ -134,14 +134,14 @@ impl<T: Clone + 'static> Resource<T> {
     }
 }
 
-/// Fetches whenever `source()` changes. A new fetch cancels the one in
+/// Fetches whenever `source()` changes, to another value. A new fetch cancels the one in
 /// flight; disposing the owning component cancels it too.
 pub fn resource<S, T, E, Fut>(
     source: impl Fn() -> S + 'static,
     fetcher: impl Fn(S) -> Fut + 'static,
 ) -> Resource<T>
 where
-    S: 'static,
+    S: Clone + PartialEq + 'static,
     T: 'static,
     E: Display,
     Fut: Future<Output = Result<T, E>> + 'static,
@@ -151,6 +151,7 @@ where
     crate::boundary::Suspense::register(move || state.with(AsyncState::is_loading));
     let refreshing = signal(false);
     let mut last_refetch = 0u64;
+    let mut last_input: Option<S> = None;
     let in_flight: Rc<RefCell<Option<Task<()>>>> = Rc::default();
     {
         let in_flight = in_flight.clone();
@@ -160,6 +161,11 @@ where
         let generation = refetch.get();
         let is_refetch = std::mem::replace(&mut last_refetch, generation) != generation;
         let input = source();
+        // What `source` reads can change without what it returns.
+        if !is_refetch && last_input.as_ref() == Some(&input) {
+            return;
+        }
+        last_input = Some(input.clone());
         untrack(|| {
             if is_refetch && state.with(|s| s.ready().is_some()) {
                 refreshing.set(true); // keep showing the old value

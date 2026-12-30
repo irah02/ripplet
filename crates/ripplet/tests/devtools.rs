@@ -259,7 +259,10 @@ fn the_overview_says_why_a_component_redrew(cx: &mut TestAppContext) {
         })
     });
     press(cx, "secondary-shift-d");
-    let of = || ripplet::devtools::snapshot().components.iter().find(|c| c.renders > 0).unwrap().location;
+    let of = || {
+        let all = ripplet::devtools::snapshot().components;
+        all.iter().find(|c| c.location.file().ends_with("devtools.rs") && c.renders > 0).unwrap().location
+    };
     assert_eq!(ripplet::devtools::redraw_reason(of()), None, "nothing has changed yet");
     count.set(5);
     settle(cx);

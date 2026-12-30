@@ -276,8 +276,9 @@ where
                 exists.set_always(());
             }
         });
-        // Dispose the entries' signals after their readers were notified.
-        drop(removed);
+        // Dispose the entries' signals after their readers have run: inside a
+        // batch of the caller's that is when it ends.
+        with_runtime(|rt| rt.dispose_later(removed.into_iter().map(|entry| entry._root)));
         true
     }
 }

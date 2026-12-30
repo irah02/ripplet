@@ -160,6 +160,8 @@ pub(crate) struct Runtime {
     /// The stack of `mark`, kept for its memory.
     marking: RefCell<Vec<(NodeId, State)>>,
     flushing: Cell<bool>,
+    /// Scopes to dispose once what is queued has run: it may still read them.
+    leaving: RefCell<Vec<crate::Root>>,
     /// Made by a computation that had already disposed itself: freed when its
     /// run ends.
     orphans: RefCell<Vec<NodeId>>,
@@ -181,6 +183,7 @@ thread_local! {
             pending: RefCell::new(Vec::new()),
             marking: RefCell::new(Vec::new()),
             flushing: Cell::new(false),
+            leaving: RefCell::new(Vec::new()),
             orphans: RefCell::new(Vec::new()),
             #[cfg(debug_assertions)]
             running: RefCell::new(Vec::new()),
@@ -717,7 +720,17 @@ impl Runtime {
             }
         }
         drop(done);
+        let leaving = std::mem::take(&mut *self.leaving.borrow_mut());
+        drop(leaving);
         caught.raise();
+    }
+
+    /// Disposes `roots`, after the current batch or flush if there is one.
+    pub(crate) fn dispose_later(&self, roots: impl IntoIterator<Item = crate::Root>) {
+        if self.batch_depth.get() == 0 && !self.flushing.get() {
+            return roots.into_iter().for_each(drop);
+        }
+        self.leaving.borrow_mut().extend(roots);
     }
 
     /// Reports a node dropped from a runaway update, once per creation site.

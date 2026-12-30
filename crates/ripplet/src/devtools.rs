@@ -279,7 +279,12 @@ fn component_stats(s: &Stats, now: Instant) -> Vec<ComponentStats> {
             }
         })
         .collect();
-    list.sort_by_key(|a| std::cmp::Reverse((a.recent_renders, a.renders, a.live)));
+    // By place last, so that equal ones don't change places by themselves.
+    list.sort_by(|a, b| {
+        (b.recent_renders, b.renders, b.live)
+            .cmp(&(a.recent_renders, a.renders, a.live))
+            .then_with(|| location_order(a.location, b.location))
+    });
     list
 }
 
