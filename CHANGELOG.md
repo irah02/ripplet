@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). What 2.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
 
-## [2.4.3] - Unreleased
+## [2.4.3] - 2026-12-30
 
 ### Security
 
