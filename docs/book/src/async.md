@@ -181,7 +181,7 @@ Enable the `tokio` feature and run such futures with `spawn_tokio`; the
 result can be awaited from UI code, including a resource fetcher:
 
 ```toml
-ripplet = { version = "2", features = ["tokio"] }
+ripplet = { version = "3", features = ["tokio"] }
 ```
 
 ```rust,no_run

@@ -5,7 +5,7 @@ what is new in it, and installs it when the user says so.
 
 ```toml
 [dependencies]
-ripplet-update = "2.4"
+ripplet-update = "3"
 ```
 
 ```rust,no_run

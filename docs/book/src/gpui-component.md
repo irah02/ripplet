@@ -8,8 +8,8 @@ GPUI, so its widgets render inside Ripplet components. The
 
 ```toml
 [dependencies]
-ripplet = "2"
-ripplet-gpui-component = "2"
+ripplet = "3"
+ripplet-gpui-component = "3"
 ```
 
 gpui-component is a big dependency, so expect a long first build. That's why

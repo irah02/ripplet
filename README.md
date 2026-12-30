@@ -4,8 +4,9 @@
 
 Ripplet is to GPUI what Solid, React and Next.js are to the DOM: signals, components, context, async data and routing, without `cx.listener`, `cx.notify()` or entity plumbing.
 
-> Status: **stable (2.x).** Built against `gpui 0.3`; needs Rust 1.100. Ripplet's API follows SemVer;
-> GPUI upgrades arrive in minor releases. See [Stability and versioning](docs/book/src/stability.md).
+> Status: **stable (3.x).** Built against `gpui 0.3`; needs Rust 1.100. Ripplet's API follows SemVer;
+> GPUI upgrades arrive in minor releases. See [Stability and versioning](docs/book/src/stability.md), also for
+> moving from 2.x.
 
 ## The same counter, two ways
 
@@ -74,10 +75,13 @@ Signals are `Copy`, so they move straight into handlers, effects, async tasks an
 | Async | `createResource`, React Query | `resource` with cancellation and stale-while-revalidate |
 | Routing | Next.js, React Router | `Router`, `:params`, `*rest`, layouts, `link`, `use_navigator` |
 | Overlays | | `modal` (with focus trap), `toast::success(..)` |
-| Accessibility | | Tab order, keyboard-operable controls, AccessKit roles and states, focus rings |
+| Accessibility | | Tab order, keyboard-operable controls, focus rings; names, roles and `announce(..)` for screen readers |
+| Commands & undo | | `Command`s with a shortcut, menu item and palette entry; undo history |
 | Shortcuts | | `shortcut("mod-k", ..)`, scoped to the component |
 | Persistence | `localStorage` | `persisted("key", default)` |
 | Fonts | `next/font` | `App::font(include_bytes!(..))` |
+| Automation | | `--run` from the command line, MCP for AI agents, both through the same commands |
+| Shipping | | Packages for Linux, macOS and Windows; signed updates with `ripplet-update` |
 | Motion & pixels | | `Spring`, `Tween`, `paint::FrameImages` |
 | Testing | Testing Library | `testing::{mount, click, type_text, press}` in headless windows |
 
@@ -88,7 +92,7 @@ signal it read in the same render) and point at the line.
 
 ```toml
 [dependencies]
-ripplet = "2"
+ripplet = "3"
 
 # GPUI is slow unoptimised; this keeps debug builds smooth.
 [profile.dev.package."*"]

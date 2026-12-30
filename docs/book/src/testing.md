@@ -9,7 +9,7 @@ display.
 
 ```toml
 [dev-dependencies]
-ripplet = { version = "2", features = ["test-support"] }
+ripplet = { version = "3", features = ["test-support"] }
 gpui = { version = "0.3", features = ["test-support"] }
 ```
 
