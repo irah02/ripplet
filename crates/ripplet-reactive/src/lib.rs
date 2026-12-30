@@ -562,10 +562,29 @@ pub fn current_owner() -> Option<NodeId> {
     with_runtime(|rt| rt.current_owner())
 }
 
-/// Whether the scope `owner` (from [`current_owner`]) and those around it
-/// still exist. Reading
-/// what a disposed scope owned panics, so check before running code later on
-/// its behalf.
+macro_rules! node_of {
+    ($($handle:ident => $id:expr),* $(,)?) => {$(
+        impl<T> From<$handle<T>> for NodeId {
+            /// The node behind the handle, for [`owner_alive`] and work that
+            /// should run only as long as it lives.
+            fn from(handle: $handle<T>) -> NodeId {
+                let id: fn($handle<T>) -> NodeId = $id;
+                id(handle)
+            }
+        }
+    )*};
+}
+node_of!(
+    Signal => |s| s.id,
+    ReadSignal => |s| s.0.id,
+    WriteSignal => |s| s.0.id,
+    Memo => |m| m.id,
+);
+
+/// Whether `owner` (a scope from [`current_owner`], or a signal or memo turned
+/// into its [`NodeId`]) and the scopes around it still exist. Reading what a
+/// disposed scope owned panics, so check before running code later on its
+/// behalf.
 pub fn owner_alive(owner: NodeId) -> bool {
     with_runtime(|rt| rt.scopes_alive(owner))
 }

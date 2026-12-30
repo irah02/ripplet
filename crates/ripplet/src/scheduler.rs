@@ -156,6 +156,43 @@ pub fn spawn_local<R: 'static>(future: impl Future<Output = R> + 'static) -> gpu
     with(|s| s.foreground.spawn(future))
 }
 
+/// Like [`spawn_local`], for work that belongs to something: once `owner` (a
+/// signal, memo or scope) is gone, the future is dropped at its next step
+/// instead of going on, and the task gives `None`.
+///
+/// Use it whenever a future touches signals after an `.await` and could
+/// outlive them: a file picker or a download is still there when the document
+/// it was for has been closed, and using a signal of that document would panic.
+///
+/// ```no_run
+/// # use ripplet::dialogs::{self, OpenDialog};
+/// # use ripplet::prelude::*;
+/// # fn f(images: Signal<Vec<std::path::PathBuf>>) {
+/// spawn_for(images, async move {
+///     if let Some(paths) = dialogs::open(OpenDialog::files().multiple()).await {
+///         images.update(|i| i.extend(paths)); // `images` is still there
+///     }
+/// })
+/// .detach();
+/// # }
+/// ```
+pub fn spawn_for<R: 'static>(
+    owner: impl Into<ripplet_reactive::NodeId>,
+    future: impl Future<Output = R> + 'static,
+) -> gpui::Task<Option<R>> {
+    let owner = owner.into();
+    let mut future = Some(Box::pin(future));
+    spawn_local(std::future::poll_fn(move |cx| {
+        if !ripplet_reactive::owner_alive(owner) {
+            future = None;
+        }
+        match &mut future {
+            Some(f) => f.as_mut().poll(cx).map(Some),
+            None => std::task::Poll::Ready(None),
+        }
+    }))
+}
+
 /// Runs CPU-heavy or blocking work off the UI thread; `.await` the task
 /// from a [`spawn_local`] future or a resource fetcher.
 pub fn spawn_background<R: Send + 'static>(

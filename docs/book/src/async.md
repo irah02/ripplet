@@ -60,6 +60,23 @@ let textures = resource(|| (), |_| async {
 signals), and `sleep(duration)` is a timer. Keep the returned task alive, or
 `.detach()` it, or drop it in `on_cleanup` to cancel.
 
+When a future uses signals after an `.await`, they may be gone by then: the
+user can close a document while a file picker is open for it. Start such work
+with `spawn_for`, which stops it once what it belongs to is gone:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::dialogs::{self, OpenDialog};
+# fn f(images: Signal<Vec<std::path::PathBuf>>) {
+spawn_for(images, async move {
+    if let Some(paths) = dialogs::open(OpenDialog::files().multiple()).await {
+        images.update(|i| i.extend(paths));
+    }
+})
+.detach();
+# }
+```
+
 ### Tasks with progress and cancellation
 
 For synchronous work that reports progress and can be stopped — extracting a

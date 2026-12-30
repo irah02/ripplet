@@ -7,6 +7,13 @@ the book's *Stability and versioning* chapter.
 
 ## [3.0.0] - Unreleased
 
+### Added
+
+- `spawn_for(signal, future)` runs a future only for as long as the signal, memo or scope lives. A file picker or
+  download that is still open when its document closes no longer panics on the document's signals.
+- `ripplet_update::Download` fetches a file you know the size and SHA-256 of, with progress and cancelling. It
+  appears in its place only when it is whole and right.
+
 ### Changed
 
 - **Using a signal, memo or scope on another thread no longer compiles.** Before, it panicked while the app ran.

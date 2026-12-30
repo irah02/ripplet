@@ -142,7 +142,7 @@ pub mod testing;
 mod trace;
 pub use overlay::{Toast, ToastKind, modal, toast, toaster, wide_modal};
 pub use router::{Navigator, Params, Router, link, use_navigator};
-pub use scheduler::{init, sleep, spawn_background, spawn_local};
+pub use scheduler::{init, sleep, spawn_background, spawn_for, spawn_local};
 pub use scrollbar::{Scrollable, scrollbar, scrollbar_x};
 pub use share::{SharedPane, SharedSpace, share_space};
 pub use shortcut::{shortcut, shortcut_when};
@@ -174,7 +174,7 @@ pub mod prelude {
         App, AsyncState, Component, Memo, Navigator, Params, Prop, Resource, Router, Signal, TaskCtx,
         TaskHandle, TaskSource, TaskStatus, TextArea, TextInput, batch, component, component_props,
         component_with, debounced, derived, effect, expect_context, link, memo, on_cleanup, provide_context,
-        resource, restartable, signal, sleep, spawn_background, spawn_local, task, text_area, text_input,
+        resource, restartable, signal, sleep, spawn_background, spawn_for, spawn_local, task, text_area, text_input,
         throttled, untrack, use_context, use_navigator, watch,
     };
     pub use crate::{

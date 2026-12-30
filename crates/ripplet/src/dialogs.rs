@@ -14,6 +14,10 @@
 //! .detach();
 //! # }
 //! ```
+//!
+//! A picker can stay open longer than what it was opened for. If the answer
+//! goes into a signal that may be gone by then, start with
+//! [`spawn_for`](crate::prelude::spawn_for) that signal.
 
 use std::path::{Path, PathBuf};
 
