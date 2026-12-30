@@ -13,6 +13,7 @@ the book's *Stability and versioning* chapter.
   download that is still open when its document closes no longer panics on the document's signals.
 - `ripplet_update::Download` fetches a file you know the size and SHA-256 of, with progress and cancelling. It
   appears in its place only when it is whole and right.
+- Icons `Volume2`, `SkipBack` and `SkipForward`.
 
 ### Changed
 
