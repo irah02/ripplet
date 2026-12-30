@@ -19,6 +19,8 @@ the book's *Stability and versioning* chapter.
 - For screen readers: `announce("12 results")` says something, `labelled("Author", control)` names a control by
   the label beside it, and text fields, `select`, sliders and number fields take `.aria_label("…")`.
   `testing::screen_reader(cx)` returns what a screen reader is told, to check that everything has a name.
+- `App::on_open_files(f)` hears about files opened from Finder on a Mac, also the one the app is started with. They
+  never come as arguments there, so an app that opens files needs it.
 - Icons `Volume2`, `SkipBack` and `SkipForward`.
 
 ### Changed
@@ -31,6 +33,9 @@ the book's *Stability and versioning* chapter.
 
 ### Fixed
 
+- In the dialogs about unsaved and recovered work, pressing Enter at once chose "Don't save" and "Delete them", as
+  those buttons had the keyboard. It is now "Save" and "Restore".
+- An app with automation no longer panics at start when it is given a file whose name isn't valid Unicode.
 - Screen readers were told that a toast appeared, but not what it says, and nothing about the command palette, the
   value and range of a slider, or the question in the dialogs about unsaved and recovered work.
 

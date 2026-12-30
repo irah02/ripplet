@@ -1,5 +1,8 @@
 //! Application bootstrap (the `create-next-app` / `render(<App/>)` part).
 
+use std::path::PathBuf;
+
+use futures::StreamExt;
 use gpui::{
     AppContext, Bounds, SharedString, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
@@ -47,8 +50,10 @@ struct Hooks {
     on_start: Vec<OnStart>,
     wrap_windows: Option<WrapWindow>,
     extra_assets: Vec<Box<dyn gpui::AssetSource>>,
+    on_open_files: Option<OnOpenFiles>,
 }
 
+type OnOpenFiles = Box<dyn Fn(Vec<PathBuf>) + Send + Sync>;
 type OnStart = Box<dyn FnOnce(&Theme, &mut gpui::App) + Send + Sync>;
 type WrapWindow =
     std::sync::Arc<dyn Fn(gpui::AnyView, &mut gpui::Window, &mut gpui::App) -> gpui::AnyView + Send + Sync>;
@@ -127,6 +132,34 @@ impl App {
     /// Ripplet's [icons](crate::icons) are always available as well.
     pub fn assets(mut self, source: impl gpui::AssetSource) -> Self {
         self.assets = Some(std::panic::AssertUnwindSafe(Box::new(source)));
+        self
+    }
+
+    /// Runs `f` with the files the system asks a running app to open. On
+    /// macOS that is every file opened from Finder, dropped on the Dock icon
+    /// or chosen with "Open With", also the one the app is started with: an
+    /// app that opens files needs this there. Linux and Windows start the app
+    /// again with the files as arguments (`std::env::args_os`).
+    ///
+    /// It runs once the first window is open, on the UI thread.
+    ///
+    /// ```no_run
+    /// # use ripplet::prelude::*;
+    /// # fn app_root() -> Component {
+    /// #     component(|| move |_, _| div())
+    /// # }
+    /// # fn main() {
+    /// ripplet::App::new("Viewer")
+    ///     .on_open_files(|files| {
+    ///         for file in files {
+    ///             ripplet::command::trigger("file.open", Args::new().with("path", file));
+    ///         }
+    ///     })
+    ///     .run(app_root);
+    /// # }
+    /// ```
+    pub fn on_open_files(mut self, f: impl Fn(Vec<PathBuf>) + Send + Sync + 'static) -> Self {
+        self.hooks.on_open_files = Some(Box::new(f));
         self
     }
 
@@ -237,13 +270,13 @@ impl App {
             assets,
             hooks: std::panic::AssertUnwindSafe(hooks),
         } = self;
-        let Hooks { on_start, wrap_windows, extra_assets } = hooks;
+        let Hooks { on_start, wrap_windows, extra_assets, on_open_files } = hooks;
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         prefer_display_gpu();
         let sources: Vec<Box<dyn gpui::AssetSource>> =
             assets.map(|a| a.0).into_iter().chain(extra_assets).collect();
         let automation = match automation {
-            true => match crate::automation::Options::from_args(std::env::args().skip(1)) {
+            true => match crate::automation::Options::from_args(text_args()) {
                 Ok(options) => Some(options),
                 Err(e) => {
                     eprintln!("ripplet: {e}");
@@ -259,47 +292,95 @@ impl App {
         set_app_name(app_id.as_deref().unwrap_or(&title));
         #[cfg(feature = "persist")]
         crate::persist::set_default_location(app_id.as_deref().unwrap_or(&title));
-        gpui_platform::application().with_assets(crate::icons::Assets(sources)).run(
-            move |cx: &mut gpui::App| {
-                // Names the app in notifications (and Windows' taskbar grouping).
-                cx.set_app_identity(app_id.as_deref().unwrap_or(&title), &title);
-                crate::init(cx);
-                if !fonts.is_empty()
-                    && let Err(e) = cx
-                        .text_system()
-                        .add_fonts(fonts.into_iter().map(std::borrow::Cow::Borrowed).collect())
-                {
-                    eprintln!("ripplet: failed to load fonts: {e}");
-                }
-                if quit_on_close {
-                    cx.on_window_closed(|cx, _| {
-                        if cx.windows().is_empty() {
-                            cx.quit();
+        let application = gpui_platform::application().with_assets(crate::icons::Assets(sources));
+        // They can come before there is a window: they wait here for it.
+        let opened = on_open_files.map(|f| {
+            let (send, receive) = futures::channel::mpsc::unbounded::<Vec<String>>();
+            application.on_open_urls(move |urls| {
+                let _ = send.unbounded_send(urls);
+            });
+            (f, receive)
+        });
+        application.run(move |cx: &mut gpui::App| {
+            // Names the app in notifications (and Windows' taskbar grouping).
+            cx.set_app_identity(app_id.as_deref().unwrap_or(&title), &title);
+            crate::init(cx);
+            if !fonts.is_empty()
+                && let Err(e) =
+                    cx.text_system().add_fonts(fonts.into_iter().map(std::borrow::Cow::Borrowed).collect())
+            {
+                eprintln!("ripplet: failed to load fonts: {e}");
+            }
+            if quit_on_close {
+                cx.on_window_closed(|cx, _| {
+                    if cx.windows().is_empty() {
+                        cx.quit();
+                    }
+                })
+                .detach();
+            }
+            if flight_recorder {
+                crate::recorder::install();
+            }
+            for f in on_start {
+                f(&theme, cx);
+            }
+            let font_family = font_family.or_else(|| default_font_family(cx));
+            WINDOW_DEFAULTS.with(|d| {
+                *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id, wrap: wrap_windows })
+            });
+            let window = NewWindow::new(title).size(width, height);
+            #[cfg(feature = "persist")]
+            let window = if remember_window { window.remember("main") } else { window };
+            open_window(cx, window, root);
+            cx.activate(true);
+            if let Some((f, mut receive)) = opened {
+                cx.spawn(async move |_| {
+                    while let Some(urls) = receive.next().await {
+                        let files: Vec<PathBuf> = urls.iter().filter_map(|u| file_path(u)).collect();
+                        if !files.is_empty() {
+                            ripplet_reactive::batch(|| f(files));
                         }
-                    })
-                    .detach();
-                }
-                if flight_recorder {
-                    crate::recorder::install();
-                }
-                for f in on_start {
-                    f(&theme, cx);
-                }
-                let font_family = font_family.or_else(|| default_font_family(cx));
-                WINDOW_DEFAULTS.with(|d| {
-                    *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id, wrap: wrap_windows })
-                });
-                let window = NewWindow::new(title).size(width, height);
-                #[cfg(feature = "persist")]
-                let window = if remember_window { window.remember("main") } else { window };
-                open_window(cx, window, root);
-                cx.activate(true);
-                if let Some(options) = automation {
-                    crate::automation::start(cx, options);
-                }
-            },
-        );
+                    }
+                })
+                .detach();
+            }
+            if let Some(options) = automation {
+                crate::automation::start(cx, options);
+            }
+        });
     }
+}
+
+/// The arguments that are text. One that isn't is a file's name, not an option.
+fn text_args() -> impl Iterator<Item = String> {
+    std::env::args_os().skip(1).filter_map(|a| a.into_string().ok())
+}
+
+/// The file a `file://` address names.
+fn file_path(url: &str) -> Option<PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let path = rest.strip_prefix("localhost").unwrap_or(rest).as_bytes();
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut i = 0;
+    while i < path.len() {
+        let hex = |at: usize| path.get(at).and_then(|b| (*b as char).to_digit(16));
+        match (path[i], hex(i + 1), hex(i + 2)) {
+            (b'%', Some(a), Some(b)) => {
+                bytes.push((a * 16 + b) as u8);
+                i += 3;
+            }
+            (b, ..) => {
+                bytes.push(b);
+                i += 1;
+            }
+        }
+    }
+    #[cfg(unix)]
+    let path = PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(bytes));
+    #[cfg(not(unix))]
+    let path = PathBuf::from(String::from_utf8(bytes).ok()?);
+    path.has_root().then_some(path)
 }
 
 /// What every window inherits from [`App`]: set once by [`App::run`].
@@ -796,5 +877,21 @@ mod gpu_tests {
         card(&drm, "card1", "0x10de", "0x2520", Some("1"));
         assert_eq!(display_gpu_choice(&drm), None, "the display GPU is NVIDIA");
         assert_eq!(display_gpu_choice(&drm.join("missing")), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_address_gives_its_path() {
+        let path = |url| file_path(url).map(|p| p.to_string_lossy().into_owned());
+        assert_eq!(
+            path("file:///Users/a/My%20file%20%E2%82%AC.pdf").as_deref(),
+            Some("/Users/a/My file €.pdf")
+        );
+        assert_eq!(path("file://localhost/a/100%.pdf").as_deref(), Some("/a/100%.pdf"));
+        assert_eq!((path("https://example.org/a.pdf"), path("file://")), (None, None));
     }
 }

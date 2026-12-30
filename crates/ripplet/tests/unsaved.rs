@@ -239,3 +239,13 @@ fn a_screen_reader_says_the_question(cx: &mut TestAppContext) {
         "{all:#?}"
     );
 }
+
+#[gpui::test]
+fn enter_at_once_saves(cx: &mut TestAppContext) {
+    let (cx, docs, guard) = setup(cx);
+    guard.close(2);
+    settle(cx);
+    press(cx, "enter");
+    settle(cx);
+    assert_eq!(docs.took(), "show 2, save 2, close 2");
+}

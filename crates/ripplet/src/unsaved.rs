@@ -337,20 +337,22 @@ impl<D: Documents> Guard<D> {
                 .child(
                     div()
                         .flex()
-                        .justify_end()
+                        // Drawn from the right: Tab, and Enter at once, start at the answer that
+                        // loses nothing.
+                        .flex_row_reverse()
                         .gap_2()
                         .pt_2()
                         .child(
-                            button("unsaved-discard", "Don't save", Variant::Danger)
-                                .on_click(move |_, _, _| guard.discard()),
+                            button("unsaved-save", if saving { "Saving…" } else { "Save" }, Variant::Primary)
+                                .on_click(move |_, _, _| guard.save()),
                         )
                         .child(
                             button("unsaved-cancel", "Cancel", Variant::Ghost)
                                 .on_click(move |_, _, _| guard.cancel()),
                         )
                         .child(
-                            button("unsaved-save", if saving { "Saving…" } else { "Save" }, Variant::Primary)
-                                .on_click(move |_, _, _| guard.save()),
+                            button("unsaved-discard", "Don't save", Variant::Danger)
+                                .on_click(move |_, _, _| guard.discard()),
                         ),
                 )
         })

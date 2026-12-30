@@ -481,17 +481,11 @@ impl<D: Recoverable> Recovery<D> {
                 .child(
                     div()
                         .flex()
-                        .justify_end()
+                        // Drawn from the right: Tab, and Enter at once, start at the answer that
+                        // loses nothing.
+                        .flex_row_reverse()
                         .gap_2()
                         .pt_2()
-                        .child(
-                            button("recovery-discard", "Delete them", Variant::Danger)
-                                .on_click(move |_, _, _| recovery.discard()),
-                        )
-                        .child(
-                            button("recovery-later", "Later", Variant::Ghost)
-                                .on_click(move |_, _, _| recovery.later()),
-                        )
                         .child(
                             button(
                                 "recovery-restore",
@@ -499,6 +493,14 @@ impl<D: Recoverable> Recovery<D> {
                                 Variant::Primary,
                             )
                             .on_click(move |_, _, _| recovery.restore()),
+                        )
+                        .child(
+                            button("recovery-later", "Later", Variant::Ghost)
+                                .on_click(move |_, _, _| recovery.later()),
+                        )
+                        .child(
+                            button("recovery-discard", "Delete them", Variant::Danger)
+                                .on_click(move |_, _, _| recovery.discard()),
                         ),
                 )
         })

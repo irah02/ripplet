@@ -7,7 +7,7 @@ use gpui::{Task, TestAppContext};
 use ripplet::prelude::*;
 use ripplet::reactive::Root;
 use ripplet::recovery::{Backup, Recoverable, Recovery, Snapshot, start_in};
-use ripplet::testing::{click, exists, mount, settle};
+use ripplet::testing::{click, exists, mount, press, settle};
 use ripplet::unsaved::{Documents, Guard, Saved, guard};
 
 #[derive(Clone, Copy)]
@@ -308,7 +308,9 @@ fn the_dialog_restores_and_the_guard_gives_up(cx: &mut TestAppContext) {
         component(move || move |_, _| div().size_full().child(asks.dialog()).child(recovery.dialog()))
     });
     assert!(exists(cx, "recovery-restore"));
-    click(cx, "recovery-restore");
+    // Without looking: Enter must not be what deletes the work.
+    settle(cx);
+    press(cx, "enter");
     cx.run_until_parked();
     settle(cx);
     assert!(!exists(cx, "recovery-restore"));
