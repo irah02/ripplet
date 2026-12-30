@@ -30,7 +30,7 @@ libraries do. What happens if we don't do this.
 
 ## Compatibility
 
-Is it additive (1.x) or breaking (2.0)? Migration path, deprecations.
+Is it additive or breaking (needs a new major version)? Migration path, deprecations.
 
 ## Unresolved questions
 

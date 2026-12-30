@@ -7,7 +7,7 @@ coherent, which matters more as more apps depend on it.
 ## When you need one
 
 * A new public module or concept (a new kind of reactive primitive, a docking system).
-* A change to how existing APIs behave, or anything heading for 2.0.
+* A change to how existing APIs behave, or anything that needs a new major version.
 * A change to the stability policy or the supported GPUI versions.
 
 You don't need one for bug fixes, new options on existing builders, docs,
