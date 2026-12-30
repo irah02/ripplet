@@ -119,6 +119,23 @@ struct Entry {
     bounds: Bounds<Pixels>,
 }
 
+// The GPU keeps an image until it's told to drop it, also after the view that
+// painted it is gone.
+impl Drop for FrameImages {
+    fn drop(&mut self) {
+        for (_, entry) in self.previous.drain().chain(self.current.drain()) {
+            crate::scheduler::free_image_later(entry.image);
+        }
+    }
+}
+
+impl<K> Drop for AsyncImages<K> {
+    fn drop(&mut self) {
+        let images = self.images.drain().map(|(_, slot)| slot.image);
+        images.chain(self.retired.drain(..)).for_each(crate::scheduler::free_image_later);
+    }
+}
+
 /// A per-frame cache of painted images. See the [module docs](self).
 #[derive(Default)]
 pub struct FrameImages {

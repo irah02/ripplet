@@ -5,6 +5,29 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). What 2.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
 
+## [2.4.3] - 2026-12-30
+
+### Security
+
+- `zbus` and `zvariant` updated: on Linux, a bad message could cut an app off from the desktop or use up its memory.
+- `password()` turned on or off while a field is shown takes effect. Before, a field first shown without it stayed readable.
+
+### Fixed
+
+- `FrameImages` and `AsyncImages` free their GPU memory when the view that owns them goes, not only in `finish`.
+- `UndoHistory`: reading it reactively during a merged step (a drag) no longer makes redo stop short of the end.
+- An `on_cleanup` that writes a signal its own effect read no longer runs that effect again, or leaks when it is dropped.
+- A `task` stops when its scope ends, even if the handle is kept longer.
+- `listen` stops passing on waiting items once the handler closes its scope, and the flight recorder forgets signals that are gone.
+- A typed `number_field` value is an undo step of its own.
+- No panics from text lower than a pixel, rulers over enormous content, or ranges the wrong way round.
+- `tree_view` scrolls to an item that is selected again after deselecting it.
+
+### Faster
+
+- Text fields lay their text out again only when it changes: a frame with 10,000 lines takes about a tenth of the time.
+- `timeline` copies only the clips in view on each frame.
+
 ## [2.4.2] - 2026-12-30
 
 ### Fixed

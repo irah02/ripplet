@@ -126,6 +126,7 @@ impl Viewport {
 
     /// The smallest and largest zoom (0.02 and 64 to begin with).
     pub fn zoom_limits(self, min: f32, max: f32) -> Self {
+        let min = min.max(1e-6);
         untrack(|| self.limits.set((min, max.max(min))));
         self
     }
@@ -322,8 +323,10 @@ fn ruler(
     let across = measures == GuideAxis::X;
     let (origin, length) = if across { (map.origin.0, map.view.0) } else { (map.origin.1, map.view.1) };
     let step = mark_step(map.zoom);
-    let first = (-origin / map.zoom / step).floor() as i64;
-    let last = ((length - origin) / map.zoom / step).ceil() as i64;
+    // Whatever the content's size: few enough to draw, and no overflow.
+    let mark = |at: f32| (at / map.zoom / step).clamp(-1e15, 1e15);
+    let first = mark(-origin).floor() as i64;
+    let last = (mark(length - origin).ceil() as i64).min(first + 10_000);
     // Pulling down from the top ruler makes a horizontal guide.
     let (name, makes) = if across { ("x", GuideAxis::Y) } else { ("y", GuideAxis::X) };
     drag_area(ElementId::Name(format!("{id}-ruler-{name}").into()), move |e: &DragEvent, _, _| {

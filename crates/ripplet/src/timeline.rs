@@ -168,6 +168,12 @@ pub fn timeline<S: Into<SharedString>>(
     clips: Signal<Vec<Clip>>,
     tracks: impl IntoIterator<Item = S>,
 ) -> TimelineView {
+    let (zoom, scroll, width) = (state.zoom.get(), state.scroll.get(), state.width.get());
+    // The dragged one stays, or its drag would end at the view's edge.
+    let held = state.held.with_untracked(|h| h.as_ref().map(|h| h.clip.id));
+    let in_view = |c: &Clip| (c.end() - scroll) * zoom >= 0. && (c.start - scroll) * zoom <= width;
+    // Only those are copied: this runs on every frame while it plays.
+    let shown = clips.with(|all| all.iter().filter(|c| in_view(c) || held == Some(c.id)).cloned().collect());
     TimelineView {
         id: id.into(),
         state,
@@ -176,12 +182,12 @@ pub fn timeline<S: Into<SharedString>>(
         height: 40.,
         fps: 30.,
         recorder: Recorder(None),
-        shown: clips.get(),
+        shown,
         playhead: state.playhead.get(),
-        zoom: state.zoom.get(),
-        scroll: state.scroll.get(),
+        zoom,
+        scroll,
         selected: state.selected.get(),
-        width: state.width.get(),
+        width,
         theme: use_theme(),
     }
 }
@@ -196,7 +202,7 @@ pub struct TimelineView {
     height: f32,
     fps: f32,
     recorder: Recorder,
-    /// Read when built: `render` runs later, outside the component.
+    /// The clips in view. Read when built: `render` runs later, outside the component.
     shown: Vec<Clip>,
     playhead: f32,
     zoom: f32,
@@ -349,12 +355,9 @@ impl RenderOnce for TimelineView {
         .w_full()
         .h(px(count as f32 * height));
 
-        let in_view = |clip: &Clip| x_of(clip.end()) >= 0. && x_of(clip.start) <= width;
-        // The dragged one stays, or its drag would end at the view's edge.
-        let held = state.held.with_untracked(|h| h.as_ref().map(|h| h.clip.id));
         let clip_id = id.clone();
         let clip_recorder = recorder.clone();
-        let boxes = shown.into_iter().filter(|c| in_view(c) || held == Some(c.id)).map(|clip| {
+        let boxes = shown.into_iter().map(|clip| {
             let color = clip.color.unwrap_or(t.accent);
             let on = selected == Some(clip.id);
             let wide = clip.length * zoom;

@@ -102,7 +102,8 @@ pub(crate) fn is_installed() -> bool {
 /// Frees `image`'s GPU texture in every window on the next tick. For code
 /// without `&mut App` at hand, such as `on_cleanup`.
 pub(crate) fn free_image_later(image: Arc<RenderImage>) {
-    SCHEDULER.with(|s| {
+    // Also called while the thread ends, when there is nothing left to free.
+    let _ = SCHEDULER.try_with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {
             if s.dirty.is_empty() && s.stale_images.is_empty() && s.later.is_empty() {
                 let _ = s.wake.unbounded_send(());

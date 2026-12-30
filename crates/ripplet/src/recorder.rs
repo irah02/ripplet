@@ -236,6 +236,7 @@ where
     TRACKED.with(|t| t.borrow_mut().push(tracked));
     on_cleanup(move || {
         let _ = TRACKED.try_with(|t| t.borrow_mut().retain(|t| t.node != node));
+        with_log(|log| _ = log.writers.remove(&node));
     });
     effect(move || {
         signal.track();

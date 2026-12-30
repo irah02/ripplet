@@ -183,3 +183,31 @@ fn tab_bars_select_navigate_and_close(cx: &mut TestAppContext) {
     assert_eq!(current.get_untracked(), 3);
     assert!(!ripplet::testing::exists(cx, "docs-tab-2"));
 }
+
+#[gpui::test]
+fn each_typed_number_is_its_own_undo_step(cx: &mut TestAppContext) {
+    let size = signal(10f32);
+    let history = UndoHistory::new();
+    history.track(size);
+    let cx = mount(cx, move || {
+        component(move || {
+            // The wrong way round, which must not panic either.
+            let field = move || number_field("size", size).range(50., 1.).history(history, "Size");
+            move |_, _| panel(field())
+        })
+    });
+    for to in ["20", "30"] {
+        // Right of its scrub handle.
+        let handle = cx.debug_bounds("size-scrub").unwrap();
+        cx.simulate_click(
+            gpui::point(handle.right() + px(20.), handle.center().y),
+            gpui::Modifiers::default(),
+        );
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" });
+        cx.simulate_input(to);
+        press(cx, "enter");
+    }
+    assert_eq!(size.get_untracked(), 30.);
+    history.undo();
+    assert_eq!(size.get_untracked(), 20.);
+}

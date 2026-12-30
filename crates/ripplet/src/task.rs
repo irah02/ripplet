@@ -54,7 +54,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
-use ripplet_reactive::{Effect, Memo, ReadSignal, Signal, signal, watch};
+use ripplet_reactive::{Effect, Memo, ReadSignal, Signal, current_owner, on_cleanup, signal, watch};
 
 use crate::scheduler::{sleep, spawn_background, spawn_local};
 
@@ -239,7 +239,7 @@ impl<T> Drop for TaskHandle<T> {
 }
 
 fn new_inner<T: 'static>(debounce: Option<Signal<Option<Duration>>>) -> Rc<Inner<T>> {
-    Rc::new(Inner {
+    let inner = Rc::new(Inner {
         progress: signal(0.0),
         status: signal(TaskStatus::Running),
         result: signal(None),
@@ -248,7 +248,17 @@ fn new_inner<T: 'static>(debounce: Option<Signal<Option<Duration>>>) -> Rc<Inner
         tasks: RefCell::new(RunTasks::default()),
         effect: RefCell::new(None),
         debounce,
-    })
+    });
+    // The handle may be dropped later than the scope whose signals it uses.
+    if current_owner().is_some() {
+        let inner = Rc::downgrade(&inner);
+        on_cleanup(move || {
+            if let Some(inner) = inner.upgrade() {
+                cancel_current(&inner);
+            }
+        });
+    }
+    inner
 }
 
 fn bump_generation<T>(inner: &Inner<T>) {

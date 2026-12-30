@@ -332,3 +332,119 @@ fn unmounting_by_signal_disposes_the_child_in_the_same_frame(cx: &mut TestAppCon
 }
 
 type ShowAndTick = (Signal<bool>, Signal<u32>);
+
+#[gpui::test]
+fn a_password_can_be_shown_and_hidden_again(cx: &mut TestAppContext) {
+    let hidden = signal(false);
+    let secret = signal("open".to_string());
+    let cx = mount(cx, move || {
+        component(move || {
+            move |_, _| {
+                let input = text_input(secret).autofocus();
+                div().w(px(300.)).child(if hidden.get() { input.password() } else { input })
+            }
+        })
+    });
+    let copied = |cx: &mut gpui::VisualTestContext| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("nothing".into()));
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-a cmd-c" } else { "ctrl-a ctrl-c" });
+        cx.read_from_clipboard().and_then(|c| c.text()).unwrap()
+    };
+    assert_eq!(copied(cx), "open");
+    hidden.set(true);
+    cx.run_until_parked();
+    assert_eq!(copied(cx), "nothing");
+    hidden.set(false);
+    cx.run_until_parked();
+    assert_eq!(copied(cx), "open");
+}
+
+#[gpui::test]
+fn images_are_freed_with_the_view_that_painted_them(cx: &mut TestAppContext) {
+    use ripplet::paint::{AsyncImages, FrameImages, PixelBuffer};
+    use ripplet::testing::images_freed;
+
+    let shown = signal(true);
+    let cx = mount(cx, move || {
+        component(move || {
+            move |_, _| {
+                div().size(px(50.)).children(shown.get().then(|| {
+                    component(|| {
+                        let pixels = || PixelBuffer::from_bgra(2, 2, vec![255; 16]).unwrap();
+                        let frames = Rc::new(std::cell::RefCell::new(FrameImages::new()));
+                        let mut loaded = AsyncImages::new(1 << 20);
+                        loaded.insert(1, pixels());
+                        loaded.insert(1, pixels());
+                        move |_, _| {
+                            let _ = &loaded;
+                            let frames = frames.clone();
+                            gpui::canvas(
+                                |_, _, _| (),
+                                move |b, _, window, _| {
+                                    let mut frames = frames.borrow_mut();
+                                    frames.paint(window, 1, || Some((pixels(), b)));
+                                    frames.finish(window);
+                                },
+                            )
+                            .size(px(10.))
+                        }
+                    })
+                }))
+            }
+        })
+    });
+    let before = images_freed();
+    shown.set(false);
+    // GPUI lets go of the view itself a frame later.
+    for _ in 0..2 {
+        ripplet::testing::settle(cx);
+        cx.update(|window, _| window.refresh());
+    }
+    ripplet::testing::settle(cx);
+    assert_eq!(images_freed(), before + 3, "one painted, one loaded, one replaced");
+}
+
+#[gpui::test]
+fn the_cursor_moves_in_text_lower_than_a_pixel(cx: &mut TestAppContext) {
+    let text = signal("one\ntwo".to_string());
+    let cx = mount(cx, move || {
+        component(move || {
+            move |_, _| {
+                let field = text_area(text).in_place().text_size(px(0.4)).line_height(px(0.4));
+                div().size(px(50.)).child(field.autofocus())
+            }
+        })
+    });
+    cx.simulate_keystrokes("up down up");
+    cx.simulate_input("x");
+    assert_eq!(text.get_untracked().len(), 8);
+}
+
+#[gpui::test]
+fn text_is_laid_out_again_when_anything_about_it_changes(cx: &mut TestAppContext) {
+    let text = signal("a word or two".to_string());
+    let (wide, big) = (signal(400f32), signal(10f32));
+    let cx = mount(cx, move || {
+        component(move || {
+            move |_, _| {
+                let field = text_area(text).rows(1, 50).text_size(px(big.get())).line_height(px(big.get()));
+                div().w(px(wide.get())).child(div().debug_selector(|| "field".into()).child(field))
+            }
+        })
+    });
+    let height = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        f32::from(cx.debug_bounds("field").unwrap().size.height)
+    };
+    let one = height(cx);
+    text.set("a word or two\nand more".into());
+    let two = height(cx);
+    assert_eq!(two, one + 10.);
+    wide.set(60.);
+    let narrow = height(cx);
+    assert!(narrow > two, "it wraps");
+    wide.set(400.);
+    assert_eq!(height(cx), two);
+    big.set(20.);
+    assert_eq!(height(cx), two + 20.);
+}

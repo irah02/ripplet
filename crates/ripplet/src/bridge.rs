@@ -114,6 +114,8 @@ where
                     // Drain everything already queued into the same batch.
                     let started = Instant::now();
                     while started.elapsed() < MAX_BATCH
+                        // The handler may have closed what it works for.
+                        && owner.is_none_or(ripplet_reactive::owner_alive)
                         && let Some(Some(item)) = stream.next().now_or_never()
                     {
                         handler(item);
