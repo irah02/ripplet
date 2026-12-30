@@ -137,7 +137,7 @@ pub fn command_palette() -> Component {
                 if is_open {
                     *restore.borrow_mut() = window.focused(cx);
                 } else if let Some(previous) = restore.borrow_mut().take() {
-                    window.defer(cx, move |window, cx| window.focus(&previous, cx));
+                    crate::focus::hand_back(&card_focus, previous, window, cx);
                 }
             }
             if !is_open {

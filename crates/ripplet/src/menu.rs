@@ -558,6 +558,22 @@ impl PartialEq for Target {
     }
 }
 
+/// A key of an open menu. It goes to the menu even with the focus in a text
+/// field, which the menu may be about.
+fn menu_key(
+    keys: &str,
+    open: impl Fn() -> bool + 'static,
+    handler: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let chord = crate::shortcut::Chord::parse(keys).expect("valid");
+    crate::shortcut::register_entry(
+        chord,
+        Some(Rc::new(open)),
+        crate::shortcut::TextPolicy::Override,
+        Rc::new(handler),
+    );
+}
+
 /// Where people are in an open menu: the highlighted row at each level, the
 /// menu itself being level 0, and how many of those rows have their submenu
 /// open. Moved by the pointer and the arrow keys.
@@ -677,17 +693,17 @@ impl MenuHighlight {
             }
         };
         let (down, up) = (step.clone(), step);
-        shortcut_when("down", move || open.get(), move |_, _| down(true));
-        shortcut_when("up", move || open.get(), move |_, _| up(false));
+        menu_key("down", move || open.get(), move |_, _| down(true));
+        menu_key("up", move || open.get(), move |_, _| up(false));
         let list = items.clone();
-        shortcut_when(
+        menu_key(
             "right",
             move || open.get(),
             move |_, _| {
                 self.enter(&list());
             },
         );
-        shortcut_when(
+        menu_key(
             "left",
             move || open.get(),
             move |_, _| {
@@ -699,7 +715,7 @@ impl MenuHighlight {
                 }
             },
         );
-        shortcut_when(
+        menu_key(
             "enter",
             move || open.get() && self.rows.with(|r| !r.is_empty()),
             move |window, cx| {

@@ -38,6 +38,10 @@ the book's *Stability and versioning* chapter.
 - A `context_menu` kept the items of its first render: after a tab was closed, "Close" on another could close the wrong
   one. It now uses those of the latest render.
 - A component's cleanups can read signals made in the closure given to `App::run` when its window closes.
+- A command chosen in the palette keeps the focus it takes: "Find" can be typed into at once.
+- An open menu gets the arrow keys and Enter with the focus in a text field. Enter typed a line break before.
+- A file dialog that can't open says so in a toast. It looked like a cancel before.
+- `--run … --then-quit` ends with exit code 1 when a command failed.
 - An app with automation no longer panics at start when it is given a file whose name isn't valid Unicode.
 - Screen readers were told that a toast appeared, but not what it says, and nothing about the command palette, the
   value and range of a slider, or the question in the dialogs about unsaved and recovered work.

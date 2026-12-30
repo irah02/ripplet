@@ -497,3 +497,34 @@ fn a_context_menu_uses_the_latest_items(cx: &mut TestAppContext) {
     press(cx, "enter");
     assert_eq!(*closed.borrow(), ["c"]);
 }
+
+/// A menu about the text being written gets the keys, not the text.
+#[gpui::test]
+fn an_open_menu_gets_the_keys_of_a_text_field(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let l = log.clone();
+    let text = Rc::new(RefCell::new(None));
+    let out = text.clone();
+    let cx = mount(cx, move || {
+        let text = signal("one".to_string());
+        *out.borrow_mut() = Some(text);
+        component(move || {
+            move |_, _| {
+                let area = div()
+                    .debug_selector(|| "area".into())
+                    .w(px(200.))
+                    .h(px(100.))
+                    .child(text_area(text).autofocus());
+                context_menu("text-menu", area, items(l.clone()))
+            }
+        })
+    });
+    settle(cx);
+    let at = cx.debug_bounds("area").unwrap().center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Default::default());
+    settle(cx);
+    press(cx, "down");
+    press(cx, "enter");
+    assert_eq!(*log.borrow(), ["rename"]);
+    assert_eq!(text.borrow().unwrap().get_untracked(), "one");
+}

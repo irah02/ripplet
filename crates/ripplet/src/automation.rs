@@ -106,15 +106,25 @@ pub(crate) fn start(cx: &mut gpui::App, options: Options) {
             quiet = if crate::app::has_rendered() && last.as_ref() == Some(&ids) { quiet + 1 } else { 0 };
             last = Some(ids);
         }
+        let mut failed = false;
         for (id, params) in &options.run {
             let result = Args::from_value(params.clone()).and_then(|args| command::run_automated(id, args));
             match result {
                 Ok(Value::Null) => {}
                 Ok(value) => write_line(&value),
-                Err(e) => eprintln!("{id}: {e}"),
+                Err(e) => {
+                    failed = true;
+                    eprintln!("{id}: {e}");
+                }
             }
         }
         if options.then_quit && options.serve.is_none() {
+            if failed {
+                // A script must not go on as if it had worked. What the app
+                // does at its end comes first, as when it quits.
+                crate::exit::quit();
+                std::process::exit(1);
+            }
             cx.update(|cx| cx.quit());
             return;
         }

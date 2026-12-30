@@ -59,7 +59,8 @@ impl OpenDialog {
     }
 }
 
-/// Shows an open dialog. `None` if cancelled or the platform has no dialog.
+/// Shows an open dialog. `None` if cancelled, or if the platform couldn't show
+/// one; then a toast says why.
 pub async fn open(dialog: OpenDialog) -> Option<Vec<PathBuf>> {
     let (tx, rx) = oneshot::channel();
     crate::scheduler::with_app_later(move |cx| {
@@ -71,11 +72,11 @@ pub async fn open(dialog: OpenDialog) -> Option<Vec<PathBuf>> {
         };
         let _ = tx.send(cx.prompt_for_paths(options));
     });
-    rx.await.ok()?.await.ok()?.ok()?.filter(|p| !p.is_empty())
+    shown(rx.await.ok()?.await.ok()?)?.filter(|p| !p.is_empty())
 }
 
 /// Shows a save dialog starting in `directory`, suggesting `name`. `None`
-/// if cancelled.
+/// if cancelled, or if the platform couldn't show one; then a toast says why.
 pub async fn save(directory: impl AsRef<Path>, name: Option<&str>) -> Option<PathBuf> {
     let (tx, rx) = oneshot::channel();
     let directory = directory.as_ref().to_path_buf();
@@ -83,5 +84,11 @@ pub async fn save(directory: impl AsRef<Path>, name: Option<&str>) -> Option<Pat
     crate::scheduler::with_app_later(move |cx| {
         let _ = tx.send(cx.prompt_for_new_path(&directory, name.as_deref()));
     });
-    rx.await.ok()?.await.ok()?.ok()?
+    shown(rx.await.ok()?.await.ok()?)?
+}
+
+/// A dialog that can't be shown is no cancel: nobody would know why nothing
+/// happens.
+fn shown<T, E: std::fmt::Display>(answer: Result<T, E>) -> Option<T> {
+    answer.map_err(|e| crate::toast::error(format!("The file dialog couldn't open: {e}"))).ok()
 }

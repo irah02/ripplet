@@ -217,3 +217,18 @@ impl GiveBack {
         }
     }
 }
+
+/// Gives the focus back to `previous` as `closing`, a dialog, goes away.
+/// Unless something else has it, or takes it in the same frame: a search
+/// field or another dialog that opens as this one closes.
+pub(crate) fn hand_back(closing: &FocusHandle, previous: FocusHandle, window: &mut Window, cx: &mut App) {
+    let now = window.focused(cx);
+    if now.is_some() && !closing.contains_focused(window, cx) {
+        return;
+    }
+    window.defer(cx, move |window, cx| {
+        if window.focused(cx) == now {
+            window.focus(&previous, cx);
+        }
+    });
+}
