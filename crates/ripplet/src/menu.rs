@@ -441,6 +441,11 @@ pub fn context_menu(
     }
 }
 
+thread_local! {
+    /// Whether the right-click being handled has opened a menu.
+    static TAKEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Builder returned by [`context_menu`]. Usable directly as a child element.
 pub struct ContextMenu {
     id: ElementId,
@@ -519,7 +524,13 @@ impl ContextMenu {
                 target.style().refine(&target_style);
                 target
                     .id(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "target".into()))
-                    .on_mouse_down(MouseButton::Right, move |event, _, _| {
+                    .on_mouse_down(MouseButton::Right, move |event, _, cx| {
+                        // The innermost of several targets opens its menu. The
+                        // click still goes on, as it may also move the focus.
+                        if TAKEN.replace(true) {
+                            return;
+                        }
+                        cx.defer(|_| TAKEN.set(false));
                         highlight.reset();
                         at.set(Some(event.position));
                         open.set(true);

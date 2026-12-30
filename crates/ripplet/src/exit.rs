@@ -64,5 +64,8 @@ pub(crate) fn quit() {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&work)));
     }
     #[cfg(feature = "persist")]
-    crate::persist::flush();
+    {
+        crate::remember::quit();
+        crate::persist::flush();
+    }
 }

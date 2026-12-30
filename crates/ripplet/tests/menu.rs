@@ -528,3 +528,32 @@ fn an_open_menu_gets_the_keys_of_a_text_field(cx: &mut TestAppContext) {
     assert_eq!(*log.borrow(), ["rename"]);
     assert_eq!(text.borrow().unwrap().get_untracked(), "one");
 }
+
+/// A right-click on a row opens the row's menu, not the list's as well.
+#[gpui::test]
+fn the_innermost_context_menu_opens(cx: &mut TestAppContext) {
+    let log = Log::default();
+    let l = log.clone();
+    let cx = mount(cx, move || {
+        component(move || {
+            let l = l.clone();
+            move |_, _| {
+                let row = div().size(px(100.)).debug_selector(|| "row".into()).child("row");
+                let inner = context_menu("inner", row, items(l.clone()));
+                let list = div().size_full().child(inner);
+                let outer = || vec![MenuItem::new("Paste", || panic!("the list's menu is not open"))];
+                context_menu("outer", list, outer).fill()
+            }
+        })
+    });
+    for _ in 0..2 {
+        let at = cx.debug_bounds("row").unwrap().center();
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+        settle(cx);
+        press(cx, "down");
+        press(cx, "enter");
+        settle(cx);
+    }
+    assert_eq!(*log.borrow(), ["rename", "rename"]);
+}

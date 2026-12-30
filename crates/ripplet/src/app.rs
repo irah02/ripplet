@@ -3,9 +3,7 @@
 use std::path::PathBuf;
 
 use futures::StreamExt;
-use gpui::{
-    AppContext, Bounds, SharedString, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size,
-};
+use gpui::{AppContext, Bounds, SharedString, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
 use gpui::{Entity, InteractiveElement, IntoElement, ParentElement, Render, Styled, div};
 
@@ -30,6 +28,7 @@ pub struct App {
     theme: Theme,
     quit_on_close: bool,
     app_id: Option<String>,
+    version: Option<String>,
     fonts: Vec<&'static [u8]>,
     font_family: Option<SharedString>,
     devtools: bool,
@@ -70,6 +69,7 @@ impl App {
             theme: Theme::dark(),
             quit_on_close: true,
             app_id: None,
+            version: None,
             fonts: Vec::new(),
             font_family: None,
             devtools: env.as_ref().is_some_and(|v| v != "0"),
@@ -242,6 +242,13 @@ impl App {
         self
     }
 
+    /// The app's version, usually `env!("CARGO_PKG_VERSION")`. Programs that
+    /// drive the app over MCP are told it.
+    pub fn version(mut self, version: impl Into<String>) -> Self {
+        self.version = Some(version.into());
+        self
+    }
+
     /// Starts GPUI, installs Ripplet and mounts `root()` in a window. Never
     /// returns on desktop platforms.
     ///
@@ -259,6 +266,7 @@ impl App {
             theme,
             quit_on_close,
             app_id,
+            version,
             fonts,
             font_family,
             devtools,
@@ -271,6 +279,7 @@ impl App {
             hooks: std::panic::AssertUnwindSafe(hooks),
         } = self;
         let Hooks { on_start, wrap_windows, extra_assets, on_open_files } = hooks;
+        APP_VERSION.with(|v| *v.borrow_mut() = version);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         prefer_display_gpu();
         let sources: Vec<Box<dyn gpui::AssetSource>> =
@@ -508,7 +517,8 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
         app_id: defaults.app_id,
         ..Default::default()
     };
-    cx.open_window(options, move |window, cx| {
+    let first = cx.windows().is_empty();
+    let opened = cx.open_window(options, move |window, cx| {
         let shell = shell(theme, font_family, root, window, cx);
         #[cfg(feature = "persist")]
         if let Some(keeper) = keeper {
@@ -519,8 +529,17 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
             None => shell.into(),
         };
         cx.new(|_| Frame(view))
+    });
+    cx.spawn(async move |cx| {
+        let Err(why) = opened.await else { return };
+        eprintln!("The window couldn't be opened: {why:#}");
+        if first {
+            // Nothing to see and nothing to close: don't run on unseen.
+            std::process::exit(1);
+        }
+        cx.update(|_| _ = crate::overlay::toast::error("The window couldn't be opened"));
     })
-    .detach_and_log_err(cx);
+    .detach();
 }
 
 /// A window's shell around `root()`, in a scope that provides the theme.
@@ -695,6 +714,7 @@ pub(crate) fn default_font_family(cx: &gpui::App) -> Option<SharedString> {
 
 thread_local! {
     static APP_NAME: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static APP_VERSION: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 thread_local! {
@@ -708,6 +728,11 @@ pub(crate) fn has_rendered() -> bool {
 
 pub(crate) fn app_name() -> Option<String> {
     APP_NAME.with(|n| n.borrow().clone())
+}
+
+/// What [`App::version`] said.
+pub(crate) fn app_version() -> Option<String> {
+    APP_VERSION.with(|v| v.borrow().clone())
 }
 
 fn set_app_name(name: &str) {

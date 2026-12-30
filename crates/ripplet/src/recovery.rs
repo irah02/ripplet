@@ -397,7 +397,9 @@ impl<D: Recoverable> Recovery<D> {
                     }
                 }
             }
+            // The window that asked may be closed by now, and its state gone.
             if !opened.is_empty()
+                && recovery.offers.is_alive()
                 && let Err(why) = recovery.back_up().await
             {
                 toast::error(format!("The restored documents aren't backed up yet: {why}"));

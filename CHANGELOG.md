@@ -21,6 +21,7 @@ the book's *Stability and versioning* chapter.
   `testing::screen_reader(cx)` returns what a screen reader is told, to check that everything has a name.
 - `App::on_open_files(f)` hears about files opened from Finder on a Mac, also the one the app is started with. They
   never come as arguments there, so an app that opens files needs it.
+- `App::version("…")`, which programs that drive the app over MCP are told. They were told Ripplet's version.
 - Icons `Volume2`, `SkipBack` and `SkipForward`.
 
 ### Changed
@@ -44,6 +45,13 @@ the book's *Stability and versioning* chapter.
 - Another component under the same `.key()` replaces the one before. The first one used to stay on screen.
 - An effect that holds a row of a `SignalMap` no longer panics when the row is removed inside a `batch`.
 - **Breaking:** `resource` needs a source that is `Clone + PartialEq`, and fetches again only when its value differs.
+- If the first window can't be opened, the app says why and ends. It went on running unseen before.
+- A window closed right after it was moved or resized reopens as it was left.
+- Of nested `context_menu`s, only the innermost opens.
+- A `split` pane larger than its window can be made smaller again.
+- The names in the in-window menu bar can be reached with Tab, and have a role and name for screen readers. So do the
+  close buttons of `tab_bar` and `dock`; Delete closes the current tab of a `tab_bar`.
+- Restoring backups no longer panics when the window that asked is closed meanwhile.
 - A file dialog that can't open says so in a toast. It looked like a cancel before.
 - `--run … --then-quit` ends with exit code 1 when a command failed.
 - An app with automation no longer panics at start when it is given a file whose name isn't valid Unicode.

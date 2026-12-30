@@ -258,6 +258,11 @@ pub fn menu_bar() -> Component {
                             let name = m.name.clone();
                             move || format!("menubar-{name}")
                         })
+                        .role(gpui::Role::MenuItem)
+                        .aria_label(m.name.clone())
+                        .focusable()
+                        .tab_stop(true)
+                        .focus_visible(move |s| crate::focus::focus_ring(s, &t))
                         .px_2()
                         .h(use_theme().scaled(24.))
                         .flex()

@@ -481,7 +481,7 @@ impl RenderOnce for DockView {
                                 .child(label.clone())
                         }
                     })
-                    .child(div().truncate().max_w(px(180.)).child(label))
+                    .child(div().truncate().max_w(px(180.)).child(label.clone()))
                     .when(closable, |d| {
                         d.on_mouse_down(MouseButton::Middle, move |_, _, cx| {
                             cx.stop_propagation();
@@ -491,6 +491,8 @@ impl RenderOnce for DockView {
                             div()
                                 .id(ElementId::Name(close_selector.clone().into()))
                                 .debug_selector(move || close_selector.clone())
+                                .role(Role::Button)
+                                .aria_label(format!("Close {label}"))
                                 .flex()
                                 .items_center()
                                 .justify_center()

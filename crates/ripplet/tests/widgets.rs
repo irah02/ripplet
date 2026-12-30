@@ -1,6 +1,8 @@
 //! Pro controls: slider, number field, colour picker, curves, gradient.
 
-use gpui::TestAppContext;
+use std::rc::Rc;
+
+use gpui::{Modifiers, MouseButton, TestAppContext, point};
 use ripplet::prelude::*;
 use ripplet::testing::{drag, mount, press, settle};
 use ripplet::widgets::{curve_eval, to_hex};
@@ -210,4 +212,36 @@ fn each_typed_number_is_its_own_undo_step(cx: &mut TestAppContext) {
     assert_eq!(size.get_untracked(), 30.);
     history.undo();
     assert_eq!(size.get_untracked(), 20.);
+}
+
+/// A pane that was made larger than the window is now leaves its divider in
+/// reach, and dragging that takes effect at once.
+#[gpui::test]
+fn a_pane_larger_than_the_window_can_be_made_smaller(cx: &mut TestAppContext) {
+    let slot = Rc::new(std::cell::Cell::new(None));
+    let s = slot.clone();
+    let cx = mount(cx, move || {
+        component(move || {
+            let size = signal(5000.);
+            s.set(Some(size));
+            move |_, _| {
+                div().size_full().child(split(
+                    "wide",
+                    size,
+                    div().size_full().debug_selector(|| "pane".into()),
+                    div(),
+                ))
+            }
+        })
+    });
+    settle(cx);
+    let room = cx.update(|window, _| window.viewport_size().width);
+    let edge = cx.debug_bounds("pane").unwrap().right();
+    assert!(edge < room, "{edge:?} of {room:?}");
+    let from = point(edge + px(2.), px(100.));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(from - point(px(300.), px(0.)), MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(from - point(px(300.), px(0.)), MouseButton::Left, Modifiers::default());
+    settle(cx);
+    assert!(slot.get().unwrap().get_untracked() < f32::from(room) - 250.);
 }

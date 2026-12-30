@@ -111,30 +111,43 @@ impl gpui::RenderOnce for Split {
             self;
         let current = size.get().clamp(min, max.max(min));
         let sized = |el: AnyElement| {
-            let pane = div().flex_none().overflow_hidden().child(el);
+            // Gives way when the window is too small for it, so that the
+            // divider stays in reach.
+            let pane = div().flex_grow_0().flex_shrink(1.).min_w_0().min_h_0().overflow_hidden().child(el);
             if vertical { pane.h(px(current)).w_full() } else { pane.w(px(current)).h_full() }
         };
         let fill = |el: AnyElement| div().flex_1().min_w_0().min_h_0().overflow_hidden().child(el);
-        let divider = drag_area(gpui::ElementId::Name(format!("{id}-divider").into()), move |e, _, _| {
-            let along = |p: gpui::Point<gpui::Pixels>| f32::from(if vertical { p.y } else { p.x });
-            match e.phase {
-                DragPhase::Start => {
-                    if let Some(reset) = reset.filter(|_| e.click_count >= 2) {
-                        size.set(reset);
+        let divider =
+            drag_area(gpui::ElementId::Name(format!("{id}-divider").into()), move |e, window, _| {
+                let along = |p: gpui::Point<gpui::Pixels>| f32::from(if vertical { p.y } else { p.x });
+                match e.phase {
+                    DragPhase::Start => {
+                        if let Some(reset) = reset.filter(|_| e.click_count >= 2) {
+                            size.set(reset);
+                        }
+                        // Larger than the window, it is shown smaller than it says.
+                        let room = window.viewport_size();
+                        let room = f32::from(if vertical { room.height } else { room.width });
+                        if size.get_untracked() > room {
+                            size.set(room.max(min));
+                        }
                     }
+                    DragPhase::Move => {
+                        let d = along(e.delta);
+                        let d = if second_sized { -d } else { d };
+                        size.update(|s| *s = (*s + d).clamp(min, max.max(min)));
+                    }
+                    DragPhase::End => {}
                 }
-                DragPhase::Move => {
-                    let d = along(e.delta);
-                    let d = if second_sized { -d } else { d };
-                    size.update(|s| *s = (*s + d).clamp(min, max.max(min)));
-                }
-                DragPhase::End => {}
-            }
-        })
-        .flex_none()
-        .bg(if quiet { gpui::transparent_black() } else { t.border })
-        .hover(move |s| s.bg(t.accent))
-        .cursor(if vertical { CursorStyle::ResizeUpDown } else { CursorStyle::ResizeLeftRight });
+            })
+            .flex_none()
+            .bg(if quiet { gpui::transparent_black() } else { t.border })
+            .hover(move |s| s.bg(t.accent))
+            .cursor(if vertical {
+                CursorStyle::ResizeUpDown
+            } else {
+                CursorStyle::ResizeLeftRight
+            });
         let divider = if vertical { divider.h(px(4.)).w_full() } else { divider.w(px(4.)).h_full() };
         let (a, b) = if second_sized { (fill(first), sized(second)) } else { (sized(first), fill(second)) };
         let root = div().id(gpui::ElementId::Name(id)).flex().size_full().overflow_hidden();

@@ -251,7 +251,7 @@ pub fn handle_mcp(message: &Value) -> Option<Value> {
                 "capabilities": { "tools": { "listChanged": true } },
                 "serverInfo": {
                     "name": crate::app::app_name().unwrap_or_else(|| "ripplet-app".into()),
-                    "version": env!("CARGO_PKG_VERSION"),
+                    "version": crate::app::app_version().unwrap_or_default(),
                 },
                 "instructions": "Each tool runs one of the app's commands, as if the user chose it. \
                                  Tools that are not available right now return an error.",

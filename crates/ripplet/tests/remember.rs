@@ -82,3 +82,23 @@ fn a_window_reopens_with_the_size_it_had(cx: &mut TestAppContext) {
     close(cx, full);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Closed right after it was resized, a window still reopens in that size.
+#[gpui::test]
+fn a_window_closed_at_once_is_remembered_as_it_was(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("ripplet-remember-now-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    cx.update(|cx| {
+        ripplet::init(cx);
+        ripplet::persist::set_location(dir.join("state.json"));
+    });
+    let first = open(cx, "quick");
+    wait(cx);
+    cx.simulate_window_resize(first, size(px(700.), px(500.)));
+    close(cx, first);
+    let again = open(cx, "quick");
+    let WindowBounds::Windowed(now) = bounds(cx, again) else { panic!("not maximized") };
+    assert_eq!(now.size, size(px(700.), px(500.)));
+    close(cx, again);
+    let _ = std::fs::remove_dir_all(&dir);
+}
