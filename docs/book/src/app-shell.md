@@ -40,7 +40,7 @@ adjust them, or skip them and style everything yourself; nothing in Ripplet
 depends on them.
 
 `Theme` is `#[non_exhaustive]`: build one by starting from `Theme::dark()` or
-`Theme::light()` and setting fields, so a colour added in a later 1.x release
+`Theme::light()` and setting fields, so a colour added in a later release
 doesn't break your code.
 
 ## Default font
