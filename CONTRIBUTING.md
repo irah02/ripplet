@@ -34,7 +34,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 Ripplet follows SemVer for its own API (see the book's *Stability and versioning* chapter):
 
 * A new public struct or enum that callers may need to grow later gets `#[non_exhaustive]` up front.
-* Don't remove or rename public items in a 1.x release: add the new one and `#[deprecated]` the old.
+* Don't remove or rename public items in a minor release: add the new one and `#[deprecated]` the old.
 * CI runs `cargo semver-checks` against the last release; a failure there means the change has to wait for the next major version.
 * Upgrading GPUI is a minor release: add a *GPUI upgrade* section to the changelog with migration notes,
   and update the version table in `stability.md` and the README.
@@ -45,7 +45,7 @@ Ripplet follows SemVer for its own API (see the book's *Stability and versioning
 2. Version bumped in the workspace `Cargo.toml` (there also for `ripplet-reactive` and `ripplet-macros`, and for `ripplet` in the `Cargo.toml` of `ripplet-update` and `ripplet-gpui-component`), and for a new major version in the README, the guide, the site and `templates/app`.
 3. `CHANGELOG.md`: move *Unreleased* under the new version and date.
 4. Publish `ripplet-reactive`, then `ripplet-macros`, then `ripplet`, then
-   `ripplet-gpui-component`; tag `vX.Y.Z`.
+   `ripplet-gpui-component` and `ripplet-update`; tag `vX.Y.Z`.
 
 ## Design principles
 
