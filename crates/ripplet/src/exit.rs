@@ -59,7 +59,9 @@ fn run(work: &Work) {
 /// The app quits: runs what no closed window has run.
 pub(crate) fn quit() {
     while let Some((_, work)) = WAITING.with(|w| w.borrow_mut().pop()) {
-        run(&work);
+        // One that panics must not cost the others their work. The panic has
+        // been printed.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&work)));
     }
     #[cfg(feature = "persist")]
     crate::persist::flush();

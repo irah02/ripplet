@@ -35,6 +35,9 @@ the book's *Stability and versioning* chapter.
 
 - In the dialogs about unsaved and recovered work, pressing Enter at once chose "Don't save" and "Delete them", as
   those buttons had the keyboard. It is now "Save" and "Restore".
+- A `context_menu` kept the items of its first render: after a tab was closed, "Close" on another could close the wrong
+  one. It now uses those of the latest render.
+- A component's cleanups can read signals made in the closure given to `App::run` when its window closes.
 - An app with automation no longer panics at start when it is given a file whose name isn't valid Unicode.
 - Screen readers were told that a toast appeared, but not what it says, and nothing about the command palette, the
   value and range of a slider, or the question in the dialogs about unsaved and recovered work.

@@ -459,3 +459,41 @@ fn triggers_stay_in_cached_rows(cx: &mut TestAppContext) {
         assert!(exists(cx, "more"), "the trigger is still there");
     }
 }
+
+/// The items belong to what is under the pointer now, not when it was first drawn.
+#[gpui::test]
+fn a_context_menu_uses_the_latest_items(cx: &mut TestAppContext) {
+    let closed = Rc::new(RefCell::new(Vec::new()));
+    let log = closed.clone();
+    let tabs = Rc::new(RefCell::new(None));
+    let out = tabs.clone();
+    let cx = mount(cx, move || {
+        let tabs = signal(vec!["a", "b", "c"]);
+        *out.borrow_mut() = Some(tabs);
+        let log = log.clone();
+        component(move || {
+            move |_, _| {
+                div().size_full().children(tabs.get().into_iter().enumerate().map(|(i, tab)| {
+                    let log = log.clone();
+                    let row = div().id(tab).debug_selector(move || format!("tab-{tab}")).w_full().h(px(30.));
+                    context_menu("tab-menu", row, move || {
+                        let log = log.clone();
+                        vec![MenuItem::new("Close", move || log.borrow_mut().push(tab))]
+                    })
+                    .key(i)
+                }))
+            }
+        })
+    });
+    let tabs = tabs.borrow().unwrap();
+    tabs.update(|t| {
+        t.remove(0);
+    });
+    settle(cx);
+    let at = cx.debug_bounds("tab-c").unwrap().center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Default::default());
+    settle(cx);
+    press(cx, "down");
+    press(cx, "enter");
+    assert_eq!(*closed.borrow(), ["c"]);
+}

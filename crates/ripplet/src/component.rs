@@ -242,9 +242,10 @@ pub struct Mounted {
     /// A render without it was caused by an ancestor (devtools call it
     /// wasted).
     changed: Rc<Cell<bool>>,
-    retained: Vec<Root>,
-    // Declared last: dropped after the observer, disposing all owned state.
+    // Declared after the observer, so dropped after it, disposing all owned
+    // state; and before the scopes around it, whose signals its cleanups read.
     _root: Root,
+    retained: Vec<Root>,
 }
 
 impl Mounted {

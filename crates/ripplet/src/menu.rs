@@ -474,8 +474,13 @@ impl ContextMenu {
     /// Converts the builder into a [`Component`].
     pub fn into_component(self) -> Component {
         let ContextMenu { id, child, items, style, key, location } = self;
-        let props = Target { child: Rc::new(std::cell::RefCell::new(Some(child))), style };
+        let props = Target { child: Rc::new(std::cell::RefCell::new(Some(child))), items, style };
         let component = Component::with_props(location, props, move |props, _, _| {
+            // Those of the latest render: what is under the pointer may have changed.
+            let items: Rc<dyn Fn() -> Vec<MenuItem>> = Rc::new(move || {
+                let latest = props.with_untracked(|p| p.items.clone());
+                latest()
+            });
             let at: Signal<Option<Point<Pixels>>> = signal(None);
             let open = signal(false);
             let highlight = MenuHighlight::new();
@@ -543,6 +548,7 @@ impl IntoElement for ContextMenu {
 /// `Panel`): the menu re-renders with its parent anyway.
 struct Target {
     child: Rc<std::cell::RefCell<Option<AnyElement>>>,
+    items: Rc<dyn Fn() -> Vec<MenuItem>>,
     style: StyleRefinement,
 }
 
