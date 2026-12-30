@@ -10,21 +10,22 @@
 //! effects are queued and, on flush, pull their sources so that memos whose
 //! value did not actually change stop the propagation.
 
+use std::marker::PhantomData;
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Identifies one node in the reactive graph. Stale ids (of disposed nodes)
-/// are detected through the generation counter, and ids of another thread's
-/// graph through `thread`.
+/// are detected through the generation counter.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NodeId {
     idx: u32,
     generation: u32,
-    thread: u32,
+    /// Not `Send` or `Sync`: an id means nothing on another thread, so moving
+    /// a signal, memo or scope there doesn't compile.
+    _here: PhantomData<*const ()>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -159,8 +160,6 @@ pub(crate) struct Runtime {
     /// The stack of `mark`, kept for its memory.
     marking: RefCell<Vec<(NodeId, State)>>,
     flushing: Cell<bool>,
-    /// Which thread's graph this is. 0 until the first node is made.
-    thread: Cell<u32>,
     /// Made by a computation that had already disposed itself: freed when its
     /// run ends.
     orphans: RefCell<Vec<NodeId>>,
@@ -182,7 +181,6 @@ thread_local! {
             pending: RefCell::new(Vec::new()),
             marking: RefCell::new(Vec::new()),
             flushing: Cell::new(false),
-            thread: Cell::new(0),
             orphans: RefCell::new(Vec::new()),
             #[cfg(debug_assertions)]
             running: RefCell::new(Vec::new()),
@@ -201,10 +199,6 @@ pub(crate) fn try_with_runtime(f: impl FnOnce(&Runtime)) {
 }
 
 const DISPOSED: &str = "ripplet: accessed a reactive value after its owner was disposed";
-const OTHER_THREAD: &str = "ripplet: used a signal, memo or scope on a thread other than the one that made it. \
-     Each thread has a reactive graph of its own: send the value to the other thread instead, and set the \
-     signal back on the UI thread";
-
 /// From this many sources on, a computation finds them in a set.
 const MANY_SOURCES: usize = 256;
 
@@ -250,8 +244,7 @@ impl Runtime {
     /// Every live node, for devtools.
     pub(crate) fn graph(&self) -> Vec<crate::GraphNode> {
         let nodes = self.nodes.borrow();
-        let thread = self.thread.get();
-        let id_of = |idx: usize| NodeId { idx: idx as u32, generation: nodes[idx].generation, thread };
+        let id_of = |idx: usize| NodeId { idx: idx as u32, generation: nodes[idx].generation, _here: PhantomData };
         nodes
             .iter()
             .enumerate()
@@ -280,10 +273,6 @@ impl Runtime {
     pub(crate) fn create(&self, kind: Kind, value: Option<Value>, detached: bool, debug: Debug) -> NodeId {
         let owner = self.owner.get();
         let parent = owner.filter(|p| self.is_alive(*p));
-        if self.thread.get() == 0 {
-            static THREADS: AtomicU32 = AtomicU32::new(1);
-            self.thread.set(THREADS.fetch_add(1, Ordering::Relaxed));
-        }
         let id = {
             let mut nodes = self.nodes.borrow_mut();
             let idx = match self.free.borrow_mut().pop() {
@@ -299,7 +288,7 @@ impl Runtime {
                 if matches!(kind, Kind::Memo(_) | Kind::Effect(_)) { State::Dirty } else { State::Clean };
             (node.alive, node.kind, node.value, node.debug) = (true, kind, value, debug);
             node.parent = parent;
-            NodeId { idx, generation: node.generation, thread: self.thread.get() }
+            NodeId { idx, generation: node.generation, _here: PhantomData }
         };
         if let (Some(parent), false) = (parent, detached) {
             self.with_node(parent, |p| p.owned.push(id));
@@ -329,22 +318,7 @@ impl Runtime {
         }
     }
 
-    fn is_foreign(&self, id: NodeId) -> bool {
-        id.thread != self.thread.get()
-    }
-
-    /// Panics if `id` belongs to another thread's graph. Without this, it
-    /// would name whatever this thread has in the same place.
-    fn check_thread(&self, id: NodeId) {
-        if self.is_foreign(id) {
-            panic!("{OTHER_THREAD}");
-        }
-    }
-
     fn with_node<R>(&self, id: NodeId, f: impl FnOnce(&mut Node) -> R) -> Option<R> {
-        if self.is_foreign(id) {
-            return None;
-        }
         let mut nodes = self.nodes.borrow_mut();
         match nodes.get_mut(id.idx as usize) {
             Some(node) if node.alive && node.generation == id.generation => Some(f(node)),
@@ -375,7 +349,6 @@ impl Runtime {
     }
 
     pub(crate) fn try_value(&self, id: NodeId) -> Option<Value> {
-        self.check_thread(id);
         self.with_node(id, |n| n.value.clone()).flatten()
     }
 
@@ -419,7 +392,6 @@ impl Runtime {
 
     /// Records that the running observer (if any) read `source`.
     pub(crate) fn track(&self, source: NodeId) {
-        self.check_thread(source);
         let Some(observer) = self.observer.get() else { return };
         if observer == source {
             return;
@@ -535,7 +507,6 @@ impl Runtime {
     /// Brings `id` up to date, re-running it only if one of its sources
     /// really changed. Like `mark`, without recursion.
     pub(crate) fn update_if_necessary(&self, id: NodeId) {
-        self.check_thread(id);
         // Most are up to date, or known to be out of date: nothing to check.
         let known = self.with_node(id, |n| match n.state {
             State::Clean if !n.stale => Some(false),
@@ -805,7 +776,6 @@ impl Runtime {
 
     /// Runs `f` as the body of `observer`, replacing its previous dependencies.
     pub(crate) fn run_tracked<R>(&self, observer: NodeId, f: impl FnOnce() -> R) -> R {
-        self.check_thread(observer);
         let caught = self.reset(observer);
         self.with_node(observer, |n| (n.state, n.stale) = (State::Clean, false));
         let result = self.attempt(observer, || self.scoped(Some(observer), Some(observer), f));
@@ -840,13 +810,6 @@ impl Runtime {
     }
 
     pub(crate) fn dispose(&self, id: NodeId) {
-        if self.is_foreign(id) {
-            // Often from a `Drop`, where a panic could abort the program.
-            eprintln!(
-                "\x1b[31merror\x1b[0m {OTHER_THREAD}. A scope dropped on another thread is never freed."
-            );
-            return;
-        }
         // Most are signals, with nothing of their own to clean up.
         let bare = |n: &mut Node| n.owned.is_empty() && n.cleanups.is_empty() && n.sources.is_empty();
         let mut caught = match self.with_node(id, bare) {

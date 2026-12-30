@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). What 2.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
 
+## [3.0.0] - Unreleased
+
+### Changed
+
+- **Using a signal, memo or scope on another thread no longer compiles.** Before, it panicked while the app ran.
+  Send the value to the other thread instead, and set the signal back on the UI thread (`channel` and `listen`
+  do that). Code that never did this needs no change.
+
 ## [2.4.3] - 2026-12-30
 
 ### Security

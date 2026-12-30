@@ -666,41 +666,6 @@ fn panic_of(f: impl FnOnce()) -> String {
 }
 
 #[test]
-fn a_handle_from_another_thread_is_refused() {
-    let (_root, (s, m)) = Root::new(|| {
-        let s = signal("mine".to_string());
-        (s, derived(move || s.get()))
-    });
-    std::thread::spawn(move || {
-        let (_root, other) = Root::new(|| signal("theirs".to_string()));
-        assert!(!s.is_alive() && s != other);
-        for panic in [
-            panic_of(|| _ = s.get()),
-            panic_of(|| _ = s.get_untracked()),
-            panic_of(|| s.set("wrong".into())),
-            panic_of(|| s.update(|v| v.clear())),
-            panic_of(|| s.track()),
-            panic_of(|| _ = m.get_untracked()),
-        ] {
-            assert!(panic.contains("on a thread other than"), "{panic}");
-        }
-        assert_eq!(other.get(), "theirs");
-    })
-    .join()
-    .unwrap();
-    assert_eq!(s.get(), "mine");
-    // A scope dropped there doesn't take one of that thread's with it.
-    let (root, _) = Root::new(|| ());
-    std::thread::spawn(move || {
-        let (_root, theirs) = Root::new(|| signal(1));
-        drop(root);
-        assert!(theirs.is_alive());
-    })
-    .join()
-    .unwrap();
-}
-
-#[test]
 fn a_memo_that_panicked_runs_again() {
     let (_root, _) = Root::new(|| {
         let (a, fail) = (signal(1), signal(false));

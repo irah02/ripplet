@@ -13,9 +13,34 @@
 //! | context API          | [`provide_context`] / [`use_context`] |
 //!
 //! Everything is single-threaded (one runtime per thread), which matches
-//! GPUI, where all UI state lives on the main thread. A handle used on another
-//! thread than the one that made it panics: send the value there instead, and
-//! write the signal back on the UI thread.
+//! GPUI, where all UI state lives on the main thread. Signals, memos and scopes
+//! are not `Send`, so using one on another thread doesn't compile. Send the
+//! value there instead, and set the signal back on the UI thread:
+//!
+//! ```compile_fail,E0277
+//! let count = ripplet_reactive::signal(0);
+//! std::thread::spawn(move || count.set(1));
+//! ```
+//!
+//! ```
+//! # use ripplet_reactive::signal;
+//! let count = signal(1);
+//! let value = count.get_untracked();
+//! let doubled = std::thread::spawn(move || value * 2).join().unwrap();
+//! count.set(doubled);
+//! ```
+//!
+//! The same goes for memos and scopes:
+//!
+//! ```compile_fail,E0277
+//! let (_scope, twice) = ripplet_reactive::Root::new(|| ripplet_reactive::derived(|| 2));
+//! std::thread::spawn(move || twice.get());
+//! ```
+//!
+//! ```compile_fail,E0277
+//! let (scope, _) = ripplet_reactive::Root::new(|| ());
+//! std::thread::spawn(move || drop(scope));
+//! ```
 //!
 //! ```
 //! use std::cell::RefCell;
