@@ -93,3 +93,15 @@ fn guides_come_out_of_rulers_and_go_back(cx: &mut TestAppContext) {
     drag(cx, "view-guide-0", (0.3, 0.5), (0.3, -60.), 4);
     assert_eq!(view.guides().get_untracked(), Vec::<Guide>::new());
 }
+
+#[gpui::test]
+fn rulers_survive_content_of_any_size(cx: &mut TestAppContext) {
+    for (size, least) in [(1e24, 0.02), (f32::MAX, 0.), (f32::INFINITY, 0.02), (0., 0.)] {
+        ripplet::testing::mount(cx, move || {
+            component(move || {
+                let view = Viewport::new(size, size).zoom_limits(least, 64.);
+                move |_, _| div().size(px(200.)).child(viewport("v", view, |_| div()).rulers())
+            })
+        });
+    }
+}

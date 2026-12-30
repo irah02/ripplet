@@ -188,6 +188,9 @@ impl<K: Clone + Eq + Hash + 'static> IntoElement for TreeView<K> {
             move |_, _| {
                 let t = use_theme();
                 let current = selected.get();
+                if current.is_none() {
+                    *shown.borrow_mut() = None;
+                }
                 if *shown.borrow() != current
                     && let Some(i) =
                         current.as_ref().and_then(|k| rows.with(|r| r.iter().position(|r| &r.key == k)))

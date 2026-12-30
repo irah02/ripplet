@@ -314,11 +314,13 @@ impl UndoHistory {
         let mut existing = Vec::new();
         let mut outer = false;
         let mut merging = false;
+        // Without telling anyone: what a listener reads now would be taken for
+        // the state after the change.
         untrack(|| {
-            state.update(|s| {
+            state.update_if(|s| {
                 if s.depth > 0 || s.replaying {
                     s.depth += 1;
-                    return;
+                    return false;
                 }
                 outer = true;
                 s.depth += 1;
@@ -329,12 +331,13 @@ impl UndoHistory {
                     existing = top.snapshot_ids();
                     merging = true;
                     tracked = s.tracked.clone();
-                    return;
+                    return false;
                 }
                 if let Some(top) = s.undo.last() {
                     top.close();
                 }
                 tracked = s.tracked.clone();
+                false
             });
         });
         let snapshots: Vec<Box<dyn Snapshot>> = if outer {
@@ -359,12 +362,13 @@ impl UndoHistory {
         }
         let unwind = Unwind(state);
         let result = batch(change);
-        std::mem::forget(unwind);
-        untrack(|| state.update(|s| s.depth -= 1));
+        drop(unwind);
         if !outer {
             return result;
         }
         if merging {
+            // It may have been read during the change too.
+            untrack(|| state.with_untracked(|s| s.undo.last().inspect(|top| top.clear_after()).is_some()));
             let changed: Vec<_> = snapshots.into_iter().filter(|snapshot| snapshot.changed()).collect();
             if !changed.is_empty() {
                 untrack(|| {
@@ -629,5 +633,30 @@ mod tests {
         history.push("More", || {}, || {});
         assert!(history.undo() && history.undo(), "and new steps are recorded");
         assert!(!history.undo());
+    }
+
+    #[test]
+    fn reading_a_step_while_it_grows_does_not_cut_it_short() {
+        let (_root, (history, x)) = ripplet_reactive::Root::new(|| (UndoHistory::new(), signal(0)));
+        history.track(x);
+        let (_shown, told) = ripplet_reactive::Root::new(|| {
+            let told = Rc::new(Cell::new(0));
+            let count = told.clone();
+            ripplet_reactive::effect(move || {
+                history.can_undo();
+                count.set(count.get() + 1);
+            });
+            told
+        });
+        for to in 1..=3 {
+            history.transact_merging("drag", "Drag", || x.set(to));
+        }
+        assert_eq!(told.get(), 2, "told once, of the new step");
+        history.transact("Nothing", || {});
+        assert_eq!(told.get(), 2);
+        assert!(history.undo());
+        assert_eq!(x.get_untracked(), 0);
+        assert!(history.redo());
+        assert_eq!(x.get_untracked(), 3, "all of the drag");
     }
 }

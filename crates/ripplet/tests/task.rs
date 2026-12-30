@@ -202,3 +202,19 @@ fn the_first_run_is_debounced_too(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!((*runs.lock().unwrap(), handle.result()), (1, Some(1)));
 }
+
+#[gpui::test]
+fn a_task_stops_with_its_scope_even_if_the_handle_stays(cx: &mut TestAppContext) {
+    let cx = mount(cx, || component(|| move |_, _| div().size(px(10.))));
+    let ran = Arc::new(AtomicBool::new(false));
+    let ran_work = ran.clone();
+    let (root, _handle) = ripplet::reactive::Root::new(|| {
+        task(move |ctx: TaskCtx| {
+            ran_work.store(!ctx.cancelled(), Ordering::SeqCst);
+            Some(1u32)
+        })
+    });
+    drop(root);
+    settle(cx);
+    assert!(!ran.load(Ordering::SeqCst));
+}

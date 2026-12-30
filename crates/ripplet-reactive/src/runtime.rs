@@ -825,15 +825,16 @@ impl Runtime {
             (std::mem::take(&mut n.owned), std::mem::take(&mut n.cleanups), std::mem::take(&mut n.sources))
         });
         let Some((owned, cleanups, sources)) = taken else { return caught };
-        // Cleanups first, so they can still read the signals of their scope.
+        // First of all: a cleanup that writes one of them must not run it again.
+        for source in sources {
+            self.with_node(source, |n| n.unsubscribe(id));
+        }
+        // Then the cleanups, while they can still read the signals of their scope.
         for cleanup in cleanups.into_iter().rev() {
             caught.step(|| self.untracked(cleanup));
         }
         for child in owned.into_iter().rev() {
             caught.step(|| self.dispose(child));
-        }
-        for source in sources {
-            self.with_node(source, |n| n.unsubscribe(id));
         }
         caught
     }

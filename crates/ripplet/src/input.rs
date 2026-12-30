@@ -266,7 +266,6 @@ struct Options {
     location: &'static Location<'static>,
     key: Option<ElementId>,
     look: Look,
-    masked: bool,
     autofocus: bool,
     submit_on_enter: bool,
     on_submit: Option<OnSubmit>,
@@ -278,6 +277,7 @@ struct Options {
 /// How a field looks: what may change while it exists.
 #[derive(Clone, PartialEq)]
 struct Look {
+    masked: bool,
     placeholder: SharedString,
     text_size: Option<gpui::AbsoluteLength>,
     line_height: Option<gpui::DefiniteLength>,
@@ -303,6 +303,7 @@ impl Options {
             location,
             key: None,
             look: Look {
+                masked: false,
                 placeholder: SharedString::default(),
                 text_size: None,
                 line_height: None,
@@ -311,7 +312,6 @@ impl Options {
                 align: gpui::TextAlign::Left,
                 frame: Frame::Full,
             },
-            masked: false,
             autofocus: false,
             submit_on_enter: !mode.multiline(),
             on_submit: None,
@@ -426,7 +426,7 @@ impl TextInput {
 
     /// Shows bullets instead of the text, and disables copy and cut.
     pub fn password(mut self) -> Self {
-        self.options.masked = true;
+        self.options.look.masked = true;
         self
     }
 
@@ -499,8 +499,7 @@ type RenderEditor = Box<dyn FnMut(&mut Window, &mut App) -> gpui::AnyElement>;
 
 /// The editor component's setup: creates its state and returns its render.
 fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut App) -> RenderEditor {
-    let Options { value, masked, autofocus, submit_on_enter, on_submit, on_cancel, on_blur, mode, .. } =
-        options;
+    let Options { value, autofocus, submit_on_enter, on_submit, on_cancel, on_blur, mode, .. } = options;
     move |window: &mut Window, cx: &mut App| -> RenderEditor {
         let revision = signal(0u64);
         let state = cx.new(|cx| {
@@ -515,11 +514,12 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
                 marked_range: None,
                 goal_x: None,
                 layout: None,
+                shaped: Shaped::default(),
                 last_bounds: None,
                 scroll: point(px(0.), px(0.)),
                 reveal: true,
                 is_selecting: false,
-                masked,
+                masked: look.with_untracked(|l| l.masked),
                 mode,
                 history: History::default(),
                 value,
@@ -545,10 +545,12 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
             // Re-render on any edit, and adopt external writes to `value`.
             revision.track();
             let external = value.get();
-            state.update(cx, |s, _| s.adopt(external));
-
             let theme = use_theme();
-            let Look { placeholder, text_size, line_height, font, color, align, frame } = look.get();
+            let Look { masked, placeholder, text_size, line_height, font, color, align, frame } = look.get();
+            state.update(cx, |s, _| {
+                s.adopt(external);
+                s.masked = masked;
+            });
             let focused = focus_handle.is_focused(window);
             let submit = {
                 let state = state.clone();
@@ -760,6 +762,7 @@ impl History {
 // Layout: the shaped text of the last frame
 // ===========================================================================
 
+#[derive(Clone)]
 struct TextLayout {
     /// One entry per `\n`-separated line of the display text.
     lines: Vec<LineInfo>,
@@ -771,10 +774,11 @@ struct TextLayout {
     width: Pixels,
 }
 
+#[derive(Clone)]
 struct LineInfo {
     /// Display byte offset of the line's first character.
     start: usize,
-    line: WrappedLine,
+    line: Rc<WrappedLine>,
     /// Top of the line, relative to the text origin.
     y: Pixels,
     rows: usize,
@@ -807,6 +811,52 @@ impl LineInfo {
     }
 }
 
+/// The last layouts, newest last: a field draws whenever anything near it
+/// does, and long text takes long to shape. More than one, because a frame
+/// may measure several widths.
+#[derive(Clone, Default)]
+struct Shaped(Rc<std::cell::RefCell<Vec<(ShapeKey, TextLayout)>>>);
+
+#[derive(PartialEq)]
+struct ShapeKey {
+    text: SharedString,
+    runs: Vec<TextRun>,
+    font_size: Pixels,
+    line_height: Pixels,
+    wrap_width: Option<Pixels>,
+}
+
+impl Shaped {
+    fn shape(
+        &self,
+        text: &SharedString,
+        runs: &[TextRun],
+        style: &TextStyle,
+        wrap_width: Option<Pixels>,
+        window: &Window,
+    ) -> TextLayout {
+        let key = ShapeKey {
+            text: text.clone(),
+            runs: runs.to_vec(),
+            font_size: style.font_size.to_pixels(window.rem_size()),
+            line_height: style.line_height_in_pixels(window.rem_size()),
+            wrap_width,
+        };
+        let mut last = self.0.borrow_mut();
+        if let Some((_, layout)) = last.iter().find(|(k, _)| *k == key) {
+            return layout.clone();
+        }
+        let layout = TextLayout::shape(text, runs, style, wrap_width, window);
+        // Of another text, none is needed again.
+        last.retain(|(k, _)| k.text == key.text);
+        if last.len() == 3 {
+            last.remove(0);
+        }
+        last.push((key, layout.clone()));
+        layout
+    }
+}
+
 impl TextLayout {
     fn shape(
         text: &SharedString,
@@ -828,7 +878,7 @@ impl TextLayout {
         for line in shaped {
             let n = line.wrap_boundaries().len() + 1;
             let len = line.len();
-            lines.push(LineInfo { start, line, y, rows: n, lefts: Vec::new() });
+            lines.push(LineInfo { start, line: Rc::new(line), y, rows: n, lefts: Vec::new() });
             start += len + 1;
             y += line_height * n as f32;
             rows += n;
@@ -875,7 +925,8 @@ impl TextLayout {
             .iter()
             .find(|l| p.y < l.y + self.line_height * l.rows as f32)
             .unwrap_or_else(|| self.lines.last().unwrap_or(first));
-        let max_y = self.line_height * l.rows as f32 - px(1.);
+        // Text zoomed far out has rows lower than a pixel.
+        let max_y = (self.line_height * l.rows as f32 - px(1.)).max(px(0.));
         let y = (p.y - l.y).clamp(px(0.), max_y);
         let local = point((p.x - l.left(self.row(l, y))).max(px(0.)), y);
         let ix = match l.line.closest_index_for_position(local, self.line_height) {
@@ -907,6 +958,7 @@ struct InputState {
     goal_x: Option<Pixels>,
     layout: Option<TextLayout>,
     /// Where the text was painted (the text origin is this minus `scroll`).
+    shaped: Shaped,
     last_bounds: Option<Bounds<Pixels>>,
     scroll: Point<Pixels>,
     /// Scroll the cursor into view at the next layout: after an edit or a
@@ -1725,13 +1777,14 @@ impl Element for TextElement {
                 // The height depends on how the text wraps at the width we get.
                 let text_style = window.text_style();
                 let (text, runs) = self.text_and_runs(input, &text_style);
+                let shaped = input.shaped.clone();
                 let layout_id =
                     window.request_measured_layout(style, move |known, available, window, _cx| {
                         let width = known.width.or(match available.width {
                             AvailableSpace::Definite(w) => Some(w),
                             _ => None,
                         });
-                        let layout = TextLayout::shape(&text, &runs, &text_style, width, window);
+                        let layout = shaped.shape(&text, &runs, &text_style, width, window);
                         let rows = layout.rows.clamp(min_rows, max_rows);
                         size(width.unwrap_or_else(|| layout.width()), layout.line_height * rows as f32)
                     });
@@ -1754,7 +1807,7 @@ impl Element for TextElement {
             let input = self.input.read(cx);
             let (text, runs) = self.text_and_runs(input, &style);
             let wrap = input.mode.multiline().then_some(bounds.size.width);
-            let layout = TextLayout::shape(&text, &runs, &style, wrap, window);
+            let layout = input.shaped.shape(&text, &runs, &style, wrap, window);
             // A single line leaves room for the cursor after it.
             let beside = if wrap.is_some() { px(0.) } else { CURSOR_WIDTH };
             let width =
@@ -1982,6 +2035,7 @@ mod fuzz {
                 marked_range: None,
                 goal_x: None,
                 layout: None,
+                shaped: Shaped::default(),
                 last_bounds: None,
                 scroll: point(px(0.), px(0.)),
                 reveal: true,

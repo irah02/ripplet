@@ -68,7 +68,8 @@ impl Recorder {
 
 fn snap(v: f32, step: f32, range: &RangeInclusive<f32>) -> f32 {
     let v = if step > 0. { (v / step).round() * step } else { v };
-    v.clamp(*range.start(), *range.end())
+    let (a, b) = (*range.start(), *range.end());
+    v.clamp(a.min(b), a.max(b))
 }
 
 // ===========================================================================
@@ -224,7 +225,7 @@ pub struct NumberField {
 impl NumberField {
     /// Limits the value to `min..=max`.
     pub fn range(mut self, min: f32, max: f32) -> Self {
-        self.range = min..=max;
+        self.range = min.min(max)..=max.max(min);
         self
     }
     /// The change per pixel dragged and per arrow key.
@@ -268,10 +269,15 @@ impl IntoElement for NumberField {
             // when that is out of range: "1" on the way to "12" in 5..=50.
             let typed_as = Rc::new(Cell::new(None::<f32>));
             // Shows the value once typing is over, whatever was typed.
-            let finish = move || {
-                let v = value.get_untracked();
-                if text.get_untracked().trim().parse::<f32>().ok() != Some(v) {
-                    text.set(format(v));
+            // What is typed next is another step to undo.
+            let finish = {
+                let recorder = recorder.clone();
+                move || {
+                    let v = value.get_untracked();
+                    if text.get_untracked().trim().parse::<f32>().ok() != Some(v) {
+                        text.set(format(v));
+                    }
+                    recorder.end();
                 }
             };
             // Typing commits valid numbers as you go...
@@ -341,6 +347,7 @@ impl IntoElement for NumberField {
                 .text_xs()
                 .text_color(t.muted)
                 .child(label.clone().unwrap_or_else(|| "↔".into()));
+                let done = finish.clone();
                 div()
                     .id(gpui::ElementId::Name(format!("{id}-number").into()))
                     .on_key_down(move |e: &KeyDownEvent, window, cx| {
@@ -354,7 +361,7 @@ impl IntoElement for NumberField {
                             (value.get_untracked() + dir * step * mul).clamp(*range2.start(), *range2.end());
                         r2.edit(&k2, || value.set(v));
                         r2.end();
-                        finish();
+                        done();
                         window.prevent_default();
                         cx.stop_propagation();
                     })
@@ -367,9 +374,20 @@ impl IntoElement for NumberField {
                     .bg(t.surface)
                     .overflow_hidden()
                     .child(handle)
-                    .child(div().flex_1().min_w_0().pl_1().child(
-                        text_input(text).bare().on_submit(move |_| finish()).on_blur(move |_| finish()),
-                    ))
+                    .child(
+                        div().flex_1().min_w_0().pl_1().child(
+                            text_input(text)
+                                .bare()
+                                .on_submit({
+                                    let finish = finish.clone();
+                                    move |_| finish()
+                                })
+                                .on_blur({
+                                    let finish = finish.clone();
+                                    move |_| finish()
+                                }),
+                        ),
+                    )
                     .when_some(suffix.clone(), |d, s| {
                         d.child(div().pr_2().text_xs().text_color(t.muted).child(s))
                     })

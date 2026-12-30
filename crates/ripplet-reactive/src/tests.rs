@@ -1039,3 +1039,25 @@ fn asking_a_map_for_many_missing_keys_does_not_fill_memory() {
     }
     assert!(live_nodes() < before + 200, "nothing is kept for a read that tracks nothing");
 }
+
+#[test]
+fn a_cleanup_that_writes_what_its_effect_read_does_not_run_it_again() {
+    let before = live_nodes();
+    let runs = Rc::new(Cell::new(0));
+    let (root, s) = Root::new(|| {
+        let s = signal(0);
+        let runs = runs.clone();
+        effect(move || {
+            s.get();
+            signal(());
+            runs.set(runs.get() + 1);
+            on_cleanup(move || s.update(|v| *v += 10));
+        });
+        s
+    });
+    s.set(1);
+    assert_eq!(runs.get(), 2, "once for the change");
+    drop(root);
+    assert_eq!(runs.get(), 2, "not while it ends");
+    assert_eq!(live_nodes(), before);
+}

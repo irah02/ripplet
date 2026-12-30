@@ -427,3 +427,35 @@ fn a_select_closes_from_its_trigger_and_long_lists_stay_in_the_window(cx: &mut T
     settle(cx);
     assert_eq!(value.get_untracked(), 199);
 }
+
+#[gpui::test]
+fn triggers_stay_in_cached_rows(cx: &mut TestAppContext) {
+    let cx = mount(cx, || {
+        component(|| {
+            let rows = for_each(
+                || vec![1u64],
+                |n| *n,
+                |_| {
+                    component(|| {
+                        let open = signal(false);
+                        move |_, _| {
+                            let trigger = div()
+                                .id("more")
+                                .debug_selector(|| "more".into())
+                                .size(px(20.))
+                                .on_click(move |_, _, _| open.update(|o| *o = !*o));
+                            menu("row-menu", open, trigger, || vec![MenuItem::new("One", || {})])
+                        }
+                    })
+                },
+            )
+            .cached_rows(gpui::StyleRefinement::default().w_full().h(px(20.)));
+            move |_, _| div().size_full().children(rows.render())
+        })
+    });
+    for _ in 0..3 {
+        click(cx, "more");
+        settle(cx);
+        assert!(exists(cx, "more"), "the trigger is still there");
+    }
+}
