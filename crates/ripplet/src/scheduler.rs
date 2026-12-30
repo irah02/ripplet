@@ -47,6 +47,11 @@ pub fn init(cx: &mut App) {
     crate::app_menu::install(cx);
     crate::motion::install(cx);
     crate::notify::install(cx);
+    cx.on_app_quit(|_| {
+        crate::exit::quit();
+        async {}
+    })
+    .detach();
     let (wake, mut woken) = unbounded::<()>();
     cx.spawn(async move |cx| {
         while woken.next().await.is_some() {

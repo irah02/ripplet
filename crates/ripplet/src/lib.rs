@@ -53,6 +53,7 @@ pub mod devtools;
 pub mod dialogs;
 pub mod dnd;
 pub mod dock;
+mod exit;
 mod feed;
 mod field_store;
 pub mod focus;
@@ -140,6 +141,7 @@ pub mod testing;
 // Without `test-support`, only the flight recorder and devtools use it.
 #[cfg_attr(not(feature = "test-support"), allow(dead_code, unused_must_use))]
 mod trace;
+pub use exit::on_exit;
 pub use overlay::{Toast, ToastKind, modal, toast, toaster, wide_modal};
 pub use router::{Navigator, Params, Router, link, use_navigator};
 pub use scheduler::{init, sleep, spawn_background, spawn_for, spawn_local};
@@ -173,9 +175,9 @@ pub mod prelude {
     pub use crate::{
         App, AsyncState, Component, Memo, Navigator, Params, Prop, Resource, Router, Signal, TaskCtx,
         TaskHandle, TaskSource, TaskStatus, TextArea, TextInput, batch, component, component_props,
-        component_with, debounced, derived, effect, expect_context, link, memo, on_cleanup, provide_context,
-        resource, restartable, signal, sleep, spawn_background, spawn_for, spawn_local, task, text_area, text_input,
-        throttled, untrack, use_context, use_navigator, watch,
+        component_with, debounced, derived, effect, expect_context, link, memo, on_cleanup, on_exit,
+        provide_context, resource, restartable, signal, sleep, spawn_background, spawn_for, spawn_local,
+        task, text_area, text_input, throttled, untrack, use_context, use_navigator, watch,
     };
     pub use crate::{
         AppMenu, Notification, app_menus, dismiss_notification, menu_bar, notify, set_app_menus,

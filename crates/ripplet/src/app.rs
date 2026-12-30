@@ -271,12 +271,6 @@ impl App {
                 {
                     eprintln!("ripplet: failed to load fonts: {e}");
                 }
-                #[cfg(feature = "persist")]
-                cx.on_app_quit(|_| {
-                    crate::persist::flush();
-                    async {}
-                })
-                .detach();
                 if quit_on_close {
                     cx.on_window_closed(|cx, _| {
                         if cx.windows().is_empty() {

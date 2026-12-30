@@ -10,10 +10,10 @@
 //! effects are queued and, on flush, pull their sources so that memos whose
 //! value did not actually change stop the propagation.
 
-use std::marker::PhantomData;
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashSet, VecDeque};
+use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
 
@@ -244,7 +244,8 @@ impl Runtime {
     /// Every live node, for devtools.
     pub(crate) fn graph(&self) -> Vec<crate::GraphNode> {
         let nodes = self.nodes.borrow();
-        let id_of = |idx: usize| NodeId { idx: idx as u32, generation: nodes[idx].generation, _here: PhantomData };
+        let id_of =
+            |idx: usize| NodeId { idx: idx as u32, generation: nodes[idx].generation, _here: PhantomData };
         nodes
             .iter()
             .enumerate()

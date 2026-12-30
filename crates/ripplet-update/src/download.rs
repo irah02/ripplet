@@ -57,7 +57,8 @@ impl Download {
 
     fn keep(&self, to: &Path, fetch: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
         if let Some(folder) = to.parent() {
-            std::fs::create_dir_all(folder).map_err(|e| format!("Couldn't make {}: {e}", folder.display()))?;
+            std::fs::create_dir_all(folder)
+                .map_err(|e| format!("Couldn't make {}: {e}", folder.display()))?;
         }
         let mut part = to.as_os_str().to_owned();
         part.push(".part");

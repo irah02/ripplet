@@ -13,6 +13,9 @@ the book's *Stability and versioning* chapter.
   download that is still open when its document closes no longer panics on the document's signals.
 - `ripplet_update::Download` fetches a file you know the size and SHA-256 of, with progress and cancelling. It
   appears in its place only when it is whole and right.
+- `on_exit(f)` runs `f` once when a component's window closes or the app quits, whichever comes first, while its
+  signals can still be read. Saving in GPUI's `on_app_quit` panicked when the window manager closed the last window,
+  as its signals were gone by then.
 - Icons `Volume2`, `SkipBack` and `SkipForward`.
 
 ### Changed
