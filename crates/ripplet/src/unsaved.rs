@@ -324,11 +324,15 @@ impl<D: Documents> Guard<D> {
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(div().font_weight(FontWeight::MEDIUM).child(format!("Save changes to “{}”?", q.name)))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(gpui::text!(format!("Save changes to “{}”?", q.name))),
+                )
                 .child(
                     div()
                         .text_color(t.muted)
-                        .child(format!("They will be lost if you {how} without saving.")),
+                        .child(gpui::text!(format!("They will be lost if you {how} without saving."))),
                 )
                 .child(
                     div()

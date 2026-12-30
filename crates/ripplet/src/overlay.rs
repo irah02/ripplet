@@ -167,6 +167,13 @@ pub fn toaster() -> Component {
                     div()
                         .id(("ripplet-toast", id))
                         .role(gpui::Role::Alert)
+                        .aria_label(match toast.kind {
+                            ToastKind::Error => format!("Error: {}", toast.message).into(),
+                            _ => toast.message.clone(),
+                        })
+                        .a11y_synthetic_children(|tree| {
+                            tree.parent_node().set_live(gpui::accesskit::Live::Polite)
+                        })
                         .occlude()
                         .debug_selector(move || format!("toast-{id}"))
                         .flex()

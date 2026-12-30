@@ -208,23 +208,65 @@ fn arrow_target(key: &str, at: Option<usize>, len: usize, vertical: bool) -> Opt
 /// From the keyboard: while closed, the arrows (and Home and End) step the
 /// value; Space or Enter opens it. While open, the arrows move the
 /// highlight, Space or Enter picks it, Escape closes without picking.
+///
+/// Screen readers say the value. What it is a value *of* they can only know
+/// from a [`field`] around it, or from [`aria_label`](Select::aria_label).
 #[track_caller]
 pub fn select<T: Clone + PartialEq + 'static>(
     id: impl Into<ElementId>,
     value: Signal<T>,
     options: Vec<(T, SharedString)>,
+) -> Select<T> {
+    let location = std::panic::Location::caller();
+    Select { id: id.into(), value, options, name: SharedString::default(), location }
+}
+
+/// A dropdown, from [`select`].
+pub struct Select<T: 'static> {
+    id: ElementId,
+    value: Signal<T>,
+    options: Vec<(T, SharedString)>,
+    name: SharedString,
+    location: &'static std::panic::Location<'static>,
+}
+
+impl<T: Clone + PartialEq + 'static> Select<T> {
+    /// What the dropdown chooses, for screen readers: "Page size".
+    pub fn aria_label(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = name.into();
+        self
+    }
+
+    /// Turns it into a [`Component`], e.g. to give it a key or cache it.
+    pub fn into_component(self) -> Component {
+        // What a parent's re-render can change is a prop.
+        dropdown(self.location, self.id, self.value, (self.options, self.name))
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> IntoElement for Select<T> {
+    type Element = <Component as IntoElement>::Element;
+
+    fn into_element(self) -> Self::Element {
+        self.into_component().into_element()
+    }
+}
+
+fn dropdown<T: Clone + PartialEq + 'static>(
+    location: &'static std::panic::Location<'static>,
+    id: ElementId,
+    value: Signal<T>,
+    props: (Vec<(T, SharedString)>, SharedString),
 ) -> Component {
-    let id = id.into();
     let key = id.clone();
-    // Options are props: a parent re-render with a new list updates the dropdown.
-    Component::with_props(std::panic::Location::caller(), options, move |options, _, _| {
+    Component::with_props(location, props, move |props, _, _| {
         let open = signal(false);
         // The option the keyboard (or pointer) is on while the list is open.
         let highlight = signal(0usize);
         let current_index =
-            move || options.with_untracked(|o| o.iter().position(|(v, _)| *v == value.get_untracked()));
+            move || props.with_untracked(|(o, _)| o.iter().position(|(v, _)| *v == value.get_untracked()));
         let pick = move |i: usize| {
-            if let Some(v) = options.with_untracked(|o| o.get(i).map(|(v, _)| v.clone())) {
+            if let Some(v) = props.with_untracked(|(o, _)| o.get(i).map(|(v, _)| v.clone())) {
                 value.set(v);
             }
             open.set(false);
@@ -235,7 +277,8 @@ pub fn select<T: Clone + PartialEq + 'static>(
 
         move |window: &mut Window, _: &mut App| {
             let t = use_theme();
-            let options = options.get();
+            let (options, name) = props.get();
+            let name = if name.is_empty() { crate::labelled::current().unwrap_or_default() } else { name };
             let current = value.get();
             let is_open = open.get();
             let lit = highlight.get();
@@ -264,6 +307,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
                     .role(Role::ComboBox)
                     .aria_expanded(is_open)
                     .aria_value(label.clone())
+                    .when_flag(!name.is_empty(), |d| d.aria_label(name.clone()))
                     .focus_visible(move |s| focus_ring(s, &t))
                     .flex()
                     .items_center()
@@ -353,6 +397,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
                         div()
                             .id(ElementId::NamedChild(id.clone().into(), "popup".into()))
                             .role(Role::ListBox)
+                            .when_flag(!name.is_empty(), |d| d.aria_label(name.clone()))
                             .occlude()
                             .mt_1()
                             .min_w(px(160.))
@@ -380,10 +425,12 @@ pub fn select<T: Clone + PartialEq + 'static>(
 }
 
 /// Lays out a labelled form field with an optional error message under it.
-/// An empty label is omitted.
+/// An empty label is omitted. A text field, select or slider in it is called
+/// by the label for screen readers, and the error is read when it appears.
 pub fn field(label: impl Into<SharedString>, control: impl IntoElement, error: Option<SharedString>) -> Div {
     let t = use_theme();
     let label = label.into();
+    let control = crate::labelled(label.clone(), control);
     div()
         .flex()
         .flex_col()

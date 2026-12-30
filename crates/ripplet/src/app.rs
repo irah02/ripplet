@@ -476,6 +476,7 @@ impl Render for Frame {
 pub(crate) struct Shell {
     pub(crate) root: Entity<Mounted>,
     toaster: Entity<Mounted>,
+    announcer: Entity<Mounted>,
     devtools: Option<Entity<Mounted>>,
     /// Keeps the window's key dispatch path rooted here while nothing else
     /// has focus, so Tab and shortcuts work from the first key press.
@@ -497,6 +498,7 @@ impl Shell {
         let shell = Shell {
             root: cx.new(|cx| Mounted::from_component(root, window, cx)),
             toaster: cx.new(|cx| Mounted::from_component(toaster, window, cx)),
+            announcer: cx.new(|cx| Mounted::from_component(crate::announce::announcer(), window, cx)),
             devtools: crate::devtools::is_enabled()
                 .then(|| cx.new(|cx| Mounted::from_component(crate::devtools::panel(), window, cx))),
             focus: focus.clone(),
@@ -585,6 +587,7 @@ impl Render for Shell {
             .relative()
             .child(self.root.clone())
             .child(self.toaster.clone().cached(crate::overlay::fill_overlay()))
+            .child(self.announcer.clone())
             .children(self.devtools.clone())
     }
 }

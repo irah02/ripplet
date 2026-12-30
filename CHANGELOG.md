@@ -16,6 +16,9 @@ the book's *Stability and versioning* chapter.
 - `on_exit(f)` runs `f` once when a component's window closes or the app quits, whichever comes first, while its
   signals can still be read. Saving in GPUI's `on_app_quit` panicked when the window manager closed the last window,
   as its signals were gone by then.
+- For screen readers: `announce("12 results")` says something, `labelled("Author", control)` names a control by
+  the label beside it, and text fields, `select`, sliders and number fields take `.aria_label("…")`.
+  `testing::screen_reader(cx)` returns what a screen reader is told, to check that everything has a name.
 - Icons `Volume2`, `SkipBack` and `SkipForward`.
 
 ### Changed
@@ -23,6 +26,13 @@ the book's *Stability and versioning* chapter.
 - **Using a signal, memo or scope on another thread no longer compiles.** Before, it panicked while the app ran.
   Send the value to the other thread instead, and set the signal back on the UI thread (`channel` and `listen`
   do that). Code that never did this needs no change.
+- `select` returns a `Select`, which can be named, instead of a `Component`. Used as a child, nothing changes;
+  `.into_component()` gives the component where one is needed.
+
+### Fixed
+
+- Screen readers were told that a toast appeared, but not what it says, and nothing about the command palette, the
+  value and range of a slider, or the question in the dialogs about unsaved and recovered work.
 
 ## [2.4.3] - 2026-12-30
 

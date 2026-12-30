@@ -38,6 +38,7 @@
 
 #![warn(missing_docs)]
 pub mod animation;
+mod announce;
 pub(crate) mod app;
 mod app_menu;
 pub mod automation;
@@ -64,6 +65,7 @@ pub mod icons;
 mod image;
 mod input;
 pub mod inspector;
+mod labelled;
 mod list;
 mod measure;
 mod menu;
@@ -109,7 +111,7 @@ pub use bridge::{Sender, channel, listen};
 pub use bridge::{set_tokio_handle, spawn_tokio, tokio_handle};
 pub use command::{Args, Command, CommandInfo, Param, ParamKind};
 pub use component::{Component, Mounted, component, component_props, component_with};
-pub use controls::{checkbox, field, segmented, select, switch};
+pub use controls::{Select, checkbox, field, segmented, select, switch};
 pub use dnd::DragDrop;
 pub use dock::{Dock, DockLayout, DockZone, dock};
 pub use feed::{Feed, feed};
@@ -141,7 +143,9 @@ pub mod testing;
 // Without `test-support`, only the flight recorder and devtools use it.
 #[cfg_attr(not(feature = "test-support"), allow(dead_code, unused_must_use))]
 mod trace;
+pub use announce::announce;
 pub use exit::on_exit;
+pub use labelled::{Labelled, labelled};
 pub use overlay::{Toast, ToastKind, modal, toast, toaster, wide_modal};
 pub use router::{Navigator, Params, Router, link, use_navigator};
 pub use scheduler::{init, sleep, spawn_background, spawn_for, spawn_local};
@@ -196,7 +200,7 @@ pub mod prelude {
         slider,
     };
     pub use crate::{ErrorReset, UndoHistory, command_palette, error_boundary, suspense};
-    pub use crate::{Field, Form, checkbox, field, form, rules, segmented, select, switch};
+    pub use crate::{Field, Form, checkbox, field, form, labelled, rules, segmented, select, switch};
     pub use crate::{Icon, Inspect, TabBar, TreeItem, icon, tab_bar, tree_view};
     pub use crate::{NewWindow, Sender, channel, listen, open_window, window_size};
     pub use crate::{SelectableText, selectable_text};

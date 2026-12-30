@@ -445,8 +445,11 @@ impl<D: Recoverable> Recovery<D> {
             let t = use_theme();
             let restoring = recovery.restoring.get();
             let offers = recovery.offers.get();
-            let list = offers.iter().map(|offer| {
+            let list = offers.iter().enumerate().map(|(i, offer)| {
                 div()
+                    .id(("recovery-offer", i))
+                    .role(gpui::Role::ListItem)
+                    .aria_label(format!("{}, {}", offer.name, ago(offer.at)))
                     .flex()
                     .justify_between()
                     .gap_3()
@@ -464,7 +467,7 @@ impl<D: Recoverable> Recovery<D> {
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(div().text_color(t.muted).child("The app ended before these were saved."))
+                .child(div().text_color(t.muted).child(gpui::text!("The app ended before these were saved.")))
                 .child(
                     div()
                         .id("recovery-list")

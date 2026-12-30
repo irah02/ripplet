@@ -79,7 +79,16 @@ fn snap(v: f32, step: f32, range: &RangeInclusive<f32>) -> f32 {
 /// A horizontal slider for `value` in `range`. Drag the track, or focus it
 /// and use the arrow keys (Shift for bigger steps), Home and End.
 pub fn slider(id: impl Into<SharedString>, value: Signal<f32>, range: RangeInclusive<f32>) -> Slider {
-    Slider { id: id.into(), value, range, step: 0., recorder: Recorder(None), theme: use_theme() }
+    Slider {
+        id: id.into(),
+        value,
+        range,
+        step: 0.,
+        recorder: Recorder(None),
+        name: None,
+        spoken: None,
+        theme: use_theme(),
+    }
 }
 
 /// Builder returned by [`slider`].
@@ -90,6 +99,8 @@ pub struct Slider {
     range: RangeInclusive<f32>,
     step: f32,
     recorder: Recorder,
+    name: Option<SharedString>,
+    spoken: Option<SharedString>,
     /// Read when built: `render` runs later, outside the component.
     theme: crate::ui::Theme,
 }
@@ -98,6 +109,19 @@ impl Slider {
     /// Rounds values to multiples of `step`.
     pub fn step(mut self, step: f32) -> Self {
         self.step = step;
+        self
+    }
+    /// What it sets, for screen readers: "Volume". Without it, they say the
+    /// label of a [`field`](crate::field) or [`labelled`](crate::labelled)
+    /// around it.
+    pub fn aria_label(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+    /// The value as screen readers say it, where the bare number would not
+    /// do: "50 percent", "1 minute 20".
+    pub fn aria_value(mut self, value: impl Into<SharedString>) -> Self {
+        self.spoken = Some(value.into());
         self
     }
     /// Records each drag (or key press) as an undo step.
@@ -113,7 +137,8 @@ const KNOB: f32 = 7.;
 
 impl gpui::RenderOnce for Slider {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let Slider { id, value, range, step, recorder, theme: t } = self;
+        let Slider { id, value, range, step, recorder, name, spoken, theme: t } = self;
+        let name = name.or_else(crate::labelled::current);
         let (lo, hi) = (*range.start(), *range.end());
         let fraction = ((value.get() - lo) / (hi - lo).max(f32::EPSILON)).clamp(0., 1.);
         let key_step = if step > 0. { step } else { (hi - lo) / 100. };
@@ -121,6 +146,16 @@ impl gpui::RenderOnce for Slider {
         let (range1, range2) = (range.clone(), range);
         let key = id.to_string();
         let key2 = key.clone();
+        // By a screen reader's own commands.
+        let nudge = |by: f32| {
+            let (recorder, range, key) = (r2.clone(), range2.clone(), key.clone());
+            move |_: Option<&gpui::accesskit::ActionData>, _: &mut Window, _: &mut App| {
+                let next = value.get_untracked() + by;
+                recorder.edit(&key, || value.set(snap(next, step, &range)));
+                recorder.end();
+            }
+        };
+        let (more, less) = (nudge(key_step), nudge(-key_step));
         let selector = id.to_string();
         drag_area(gpui::ElementId::Name(id.clone()), move |e: &DragEvent, _, _| {
             if e.phase == DragPhase::End {
@@ -135,6 +170,14 @@ impl gpui::RenderOnce for Slider {
         .focusable()
         .tab_stop(true)
         .role(gpui::Role::Slider)
+        .when_some(name, |d, name| d.aria_label(name))
+        .when_some(spoken, |d, spoken| d.aria_value(spoken))
+        .aria_numeric_value(f64::from(value.get()))
+        .aria_min_numeric_value(f64::from(lo))
+        .aria_max_numeric_value(f64::from(hi))
+        .aria_numeric_value_step(f64::from(key_step))
+        .on_a11y_action(gpui::AccessibleAction::Increment, more)
+        .on_a11y_action(gpui::AccessibleAction::Decrement, less)
         .focus_visible(move |s| focus_ring(s, &t))
         .on_key_down(move |e: &KeyDownEvent, window, cx| {
             let k = &e.keystroke;
@@ -205,6 +248,7 @@ pub fn number_field(id: impl Into<SharedString>, value: Signal<f32>) -> NumberFi
         step: 1.,
         precision: 0,
         label: None,
+        name: None,
         suffix: None,
         recorder: Recorder(None),
     }
@@ -218,6 +262,7 @@ pub struct NumberField {
     step: f32,
     precision: usize,
     label: Option<SharedString>,
+    name: Option<SharedString>,
     suffix: Option<SharedString>,
     recorder: Recorder,
 }
@@ -243,6 +288,12 @@ impl NumberField {
         self.label = Some(label.into());
         self
     }
+    /// What it sets, for screen readers, where the label is too short to
+    /// say it: "Width" for "W".
+    pub fn aria_label(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
     /// A unit shown after the value ("px", "%").
     pub fn suffix(mut self, suffix: impl Into<SharedString>) -> Self {
         self.suffix = Some(suffix.into());
@@ -260,7 +311,7 @@ impl IntoElement for NumberField {
     type Element = <Component as IntoElement>::Element;
 
     fn into_element(self) -> Self::Element {
-        let NumberField { id, value, range, step, precision, label, suffix, recorder } = self;
+        let NumberField { id, value, range, step, precision, label, name, suffix, recorder } = self;
         let key = id.clone();
         component(move || {
             let format = move |v: f32| format!("{v:.precision$}");
@@ -377,6 +428,7 @@ impl IntoElement for NumberField {
                     .child(
                         div().flex_1().min_w_0().pl_1().child(
                             text_input(text)
+                                .aria_label(name.clone().or_else(|| label.clone()).unwrap_or_default())
                                 .bare()
                                 .on_submit({
                                     let finish = finish.clone();

@@ -1,0 +1,97 @@
+//! What a screen reader is told.
+
+use gpui::TestAppContext;
+use ripplet::command;
+use ripplet::prelude::*;
+use ripplet::testing::{Spoken, mount_app, press, screen_reader, settle, type_text};
+
+fn said(all: &[Spoken]) -> String {
+    all.iter().find(|s| s.role == "Status").expect("an announcer").name.clone()
+}
+
+#[gpui::test]
+fn the_palette_says_its_commands(cx: &mut TestAppContext) {
+    let cx = mount_app(cx, || {
+        component(|| {
+            command::register(Command::new("file.open", "Open").category("File").run(|| {}));
+            command::register(
+                Command::new("file.save", "Save").category("File").enabled_when(|| false).run(|| {}),
+            );
+            move |_, _| div().size_full().child(command_palette())
+        })
+    });
+    command::run("palette.open", Args::new()).unwrap();
+    settle(cx);
+    let all = screen_reader(cx);
+    assert!(all.iter().any(|s| s.role == "Dialog" && s.name == "Commands"));
+    let options: Vec<_> = all.iter().filter(|s| s.role == "ListBoxOption").collect();
+    assert_eq!(options.len(), 2);
+    assert!(options[0].selected && !options[1].selected);
+    assert!(all.iter().all(|s| !s.clickable || !s.name.is_empty()), "{all:#?}");
+    press(cx, "down");
+    let all = screen_reader(cx);
+    let chosen = all.iter().find(|s| s.role == "ListBoxOption" && s.selected).unwrap();
+    assert_eq!(said(&all), format!("{}, 2 of 2", chosen.name));
+    type_text(cx, "sav");
+    assert_eq!(said(&screen_reader(cx)), "File: Save, unavailable, 1 of 1");
+    type_text(cx, "zzz");
+    assert_eq!(said(&screen_reader(cx)), "No matching commands");
+}
+
+#[gpui::test]
+fn a_message_can_be_said_twice(cx: &mut TestAppContext) {
+    let cx = mount_app(cx, || component(|| |_, _| div()));
+    // `screen_reader` leaves out the mark that tells them apart.
+    let raw = |cx: &mut gpui::VisualTestContext| {
+        screen_reader(cx);
+        cx.update(|window, _| window.debug_a11y_tree_json()).unwrap()
+    };
+    ripplet::announce("Saved");
+    let first = raw(cx);
+    ripplet::announce("Saved");
+    let second = raw(cx);
+    assert!(first.contains("Saved") && second.contains("Saved"));
+    assert_ne!(first.contains("Saved\u{a0}"), second.contains("Saved\u{a0}"), "different, so said again");
+}
+
+/// Everything Ripplet shows by itself has a name for what can be used.
+#[gpui::test]
+fn every_control_has_a_name(cx: &mut TestAppContext) {
+    let size = signal(12f32);
+    let cx = mount_app(cx, move || {
+        component(move || {
+            let (name, on, open, tab) = (signal(String::new()), signal(false), signal(true), signal(0));
+            let (pick, font) = (signal(1), signal(1));
+            let choices = || vec![(1, "A".into()), (2, "B".into())];
+            move |_, _| {
+                div()
+                    .size_full()
+                    .child(text_input(name).placeholder("Name"))
+                    .child(field("Author", text_input(name).key("author"), None))
+                    .child(field("Font", select("font", font, choices()), None))
+                    .child(checkbox("agree", on, "Agree"))
+                    .child(switch("digest", on).aria_label("Weekly digest"))
+                    .child(slider("size", size, 1.0..=20.).step(1.).aria_label("Size"))
+                    .child(number_field("w", size).label("W").aria_label("Width"))
+                    .child(select("pick", pick, choices()).aria_label("Pick"))
+                    .child(segmented("tab", tab, [(0, "One"), (1, "Two")]))
+                    .child(ui::button("go", "Go", ui::Variant::Primary).on_click(|_, _, _| {}))
+                    .child(modal(open, "Rename", move || {
+                        div().child(text_input(name).placeholder("New name"))
+                    }))
+            }
+        })
+    });
+    toast::info("Saved");
+    settle(cx);
+    let all = screen_reader(cx);
+    let silent = ["Window", "Status", "RadioGroup", "Group"];
+    let unnamed: Vec<_> =
+        all.iter().filter(|s| s.name.is_empty() && !silent.contains(&s.role.as_str())).collect();
+    assert!(unnamed.is_empty(), "{unnamed:#?}");
+    let is = |role: &str, name: &str| all.iter().any(|s| s.role == role && s.name == name);
+    assert!(is("TextInput", "Author"), "from the field around it");
+    assert!(is("ComboBox", "Font") && is("ComboBox", "Pick"));
+    assert!(is("TextInput", "Width"), "not just W");
+    assert!(is("Dialog", "Rename") && is("Alert", "Saved"));
+}

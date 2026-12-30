@@ -175,3 +175,73 @@ pub fn replay(cx: &mut VisualTestContext, recording: &crate::recorder::Recording
 pub fn images_freed() -> usize {
     crate::scheduler::images_freed()
 }
+
+/// Something a screen reader is told about, from [`screen_reader`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spoken {
+    /// What it is: `"Button"`, `"Dialog"`, … (the name of a [`gpui::Role`]).
+    pub role: String,
+    /// What it is called: its label, or else its placeholder. Empty if it has
+    /// neither, which is a mistake for anything that can be clicked.
+    pub name: String,
+    /// What it holds: the text of a field, the choice of a select.
+    pub value: String,
+    /// Whether it can be clicked.
+    pub clickable: bool,
+    /// Whether it is the chosen one of its list.
+    pub selected: bool,
+    /// Where it was made, in a debug build: `src/toolbar.rs:41:9`.
+    pub source: String,
+}
+
+/// What a screen reader is told about the window, in reading order. It isn't
+/// told of elements without a [`role`](gpui::StatefulInteractiveElement::role)
+/// at all, nor of plain text: `gpui::text!("…")` makes text that it is told of,
+/// with the text as its `value`.
+///
+/// Check with it that nothing clickable is without a name:
+///
+/// ```no_run
+/// # fn toolbar() -> ripplet::Component { todo!() }
+/// # fn test(cx: &mut gpui::TestAppContext) {
+/// use ripplet::testing::{mount, screen_reader};
+///
+/// let cx = mount(cx, toolbar);
+/// let unnamed: Vec<_> =
+///     screen_reader(cx).into_iter().filter(|s| s.clickable && s.name.is_empty()).collect();
+/// assert!(unnamed.is_empty(), "{unnamed:#?}");
+/// # }
+/// ```
+pub fn screen_reader(cx: &mut VisualTestContext) -> Vec<Spoken> {
+    let _step = crate::trace::step(|| "screen_reader".to_string());
+    if !cx.update(|window, _| window.is_a11y_active()) {
+        cx.simulate_accessibility_activation();
+    }
+    // It reads the window in front.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap_or_default();
+    let mut out = Vec::new();
+    let mut waiting: Vec<&str> = tree["root"].as_str().into_iter().collect();
+    while let Some(id) = waiting.pop() {
+        let node = &tree["nodes"][id];
+        let text =
+            |key: &str| node["aria"][key].as_str().unwrap_or_default().trim_end_matches('\u{a0}').to_string();
+        let can = |action: &str| {
+            node["aria"]["on_action"].as_array().is_some_and(|a| a.iter().any(|a| a == action))
+        };
+        out.push(Spoken {
+            role: text("role"),
+            name: Some(text("label")).filter(|l| !l.is_empty()).unwrap_or_else(|| text("placeholder")),
+            value: text("value"),
+            clickable: can("Click"),
+            selected: node["aria"]["selected"] == true,
+            source: node["source_location"].as_str().unwrap_or_default().to_string(),
+        });
+        waiting.extend(node["children"].as_array().into_iter().flatten().rev().filter_map(|c| c.as_str()));
+    }
+    out
+}

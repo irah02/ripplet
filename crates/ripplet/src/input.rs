@@ -277,6 +277,8 @@ struct Options {
 /// How a field looks: what may change while it exists.
 #[derive(Clone, PartialEq)]
 struct Look {
+    /// What screen readers call it.
+    name: SharedString,
     masked: bool,
     placeholder: SharedString,
     text_size: Option<gpui::AbsoluteLength>,
@@ -303,6 +305,7 @@ impl Options {
             location,
             key: None,
             look: Look {
+                name: SharedString::default(),
                 masked: false,
                 placeholder: SharedString::default(),
                 text_size: None,
@@ -329,6 +332,14 @@ macro_rules! shared_builder_methods {
         /// Grey hint text shown while the field is empty.
         pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
             self.options.look.placeholder = text.into();
+            self
+        }
+
+        /// What the field is for, for screen readers: "Author". Without it,
+        /// they say the label of a [`field`](crate::field) or
+        /// [`labelled`](crate::labelled) around it, or else the placeholder.
+        pub fn aria_label(mut self, name: impl Into<SharedString>) -> Self {
+            self.options.look.name = name.into();
             self
         }
 
@@ -546,7 +557,9 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
             revision.track();
             let external = value.get();
             let theme = use_theme();
-            let Look { masked, placeholder, text_size, line_height, font, color, align, frame } = look.get();
+            let Look { name, masked, placeholder, text_size, line_height, font, color, align, frame } =
+                look.get();
+            let name = if name.is_empty() { crate::labelled::current().unwrap_or_default() } else { name };
             state.update(cx, |s, _| {
                 s.adopt(external);
                 s.masked = masked;
@@ -605,10 +618,12 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
                 .key_context(KEY_CONTEXT)
                 .track_focus(&focus_handle)
                 .role(match mode {
+                    Mode::SingleLine if masked => gpui::Role::PasswordInput,
                     Mode::SingleLine => gpui::Role::TextInput,
                     Mode::MultiLine { .. } => gpui::Role::MultilineTextInput,
                     Mode::ReadOnly => gpui::Role::Paragraph,
                 })
+                .when_aria(!name.is_empty(), |d| d.aria_label(name.clone()))
                 .when_aria(!placeholder.is_empty(), |d| d.aria_placeholder(placeholder.clone()))
                 .when_aria(!masked, |d| d.aria_value(state.read(cx).content.clone()))
                 .cursor(CursorStyle::IBeam)
