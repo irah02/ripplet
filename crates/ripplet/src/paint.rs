@@ -58,7 +58,8 @@ pub struct PixelBuffer {
 impl PixelBuffer {
     /// Wraps BGRA bytes. Returns `None` if the length doesn't match the size.
     pub fn from_bgra(width: u32, height: u32, bgra: Vec<u8>) -> Option<Self> {
-        (bgra.len() == width as usize * height as usize * 4).then_some(PixelBuffer { width, height, bgra })
+        let size = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+        (bgra.len() == size).then_some(PixelBuffer { width, height, bgra })
     }
 
     /// Converts RGBA bytes (the usual order) to GPUI's BGRA, in place.
@@ -406,6 +407,12 @@ impl<K: Clone + Eq + Hash> AsyncImages<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_size_no_buffer_can_have_is_refused() {
+        assert!(PixelBuffer::from_bgra(u32::MAX, u32::MAX, Vec::new()).is_none());
+        assert!(PixelBuffer::from_bgra(1 << 31, 1 << 31, Vec::new()).is_none());
+    }
 
     #[test]
     fn snapping_rounds_to_device_pixels() {

@@ -534,6 +534,10 @@ pub(crate) fn run_automated(id: &str, args: Args) -> CommandResult {
             AUTOMATED.with(|a| a.set(self.0));
         }
     }
+    // As for one that doesn't exist.
+    if !commands().iter().any(|c| c.id == id && c.automatable) {
+        return Err(format!("no command `{id}`"));
+    }
     let _reset = Reset(AUTOMATED.with(|a| a.replace(true)));
     run(id, args)
 }

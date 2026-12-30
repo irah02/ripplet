@@ -660,7 +660,7 @@ pub fn data_dir_for(app: &str) -> Option<std::path::PathBuf> {
 pub fn app_data_dir() -> Option<std::path::PathBuf> {
     let name = APP_NAME.with(|n| n.borrow().clone())?;
     let dir = data_dir_for(&name)?;
-    std::fs::create_dir_all(&dir).ok()?;
+    crate::private::folder(&dir).ok()?;
     Some(dir)
 }
 

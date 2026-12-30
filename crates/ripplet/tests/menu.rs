@@ -378,3 +378,52 @@ fn a_menu_opens_below_its_trigger(cx: &mut TestAppContext) {
     let (button, first) = (cx.debug_bounds("more").unwrap(), cx.debug_bounds("menu-item-Rename").unwrap());
     assert!(first.top() >= button.bottom(), "{button:?} {first:?}");
 }
+
+#[gpui::test]
+fn escape_closes_a_context_menu(cx: &mut TestAppContext) {
+    let cx = mount(cx, || {
+        component(|| {
+            move |_, _| {
+                let row = div().debug_selector(|| "row".into()).size(px(100.));
+                div().size_full().child(context_menu("row-menu", row, items(Log::default())))
+            }
+        })
+    });
+    let at = cx.debug_bounds("row").unwrap().center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    settle(cx);
+    assert!(exists(cx, "menu-item-Rename"));
+    press(cx, "escape");
+    settle(cx);
+    assert!(!exists(cx, "menu-item-Rename"));
+}
+
+#[gpui::test]
+fn a_select_closes_from_its_trigger_and_long_lists_stay_in_the_window(cx: &mut TestAppContext) {
+    let value = signal(0);
+    let cx = mount(cx, move || {
+        component(move || {
+            move |_, _| {
+                let options = (0..200).map(|i| (i, format!("Option {i}").into())).collect();
+                div().size_full().child(select("pick", value, options))
+            }
+        })
+    });
+    click(cx, "pick");
+    settle(cx);
+    assert!(exists(cx, "pick-item-0"));
+    click(cx, "pick");
+    settle(cx);
+    assert!(!exists(cx, "pick-item-0"), "a second click closes it");
+    click(cx, "pick");
+    settle(cx);
+    press(cx, "end");
+    settle(cx);
+    let last = cx.debug_bounds("pick-item-199").expect("the last option");
+    let window = cx.update(|window, _| window.viewport_size());
+    assert!(last.bottom() <= window.height, "{last:?} in {window:?}");
+    click(cx, "pick-item-199");
+    settle(cx);
+    assert_eq!(value.get_untracked(), 199);
+}

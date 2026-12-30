@@ -5,6 +5,26 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). What 2.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
 
+## [2.4.2] - 2026-12-30
+
+### Fixed
+- Two running copies of an app no longer erase each other's `persisted` values. Each writes only what it changed, and they take turns.
+- `persisted` values are flushed to the disk before they replace the old ones, so a power cut can't leave an empty file. Writing has a thread of its own and doesn't hold up the window.
+- `ripplet-update`: an update that was found is offered again after a restart, instead of up to a day later.
+- The MCP server answers a protocol version it doesn't know with one that it does.
+- Password fields don't give their text to input methods and other programs that ask the field for it.
+- `--run` refuses commands marked `no_automation`, as JSON and MCP already did.
+- A panic while undoing or redoing keeps the step, and `UndoHistory` goes on recording.
+- `select` closes when its open trigger is clicked, stays inside the window, scrolls when it is long and shows above a dialog.
+- Escape closes a `context_menu`.
+- `restartable(…).debounce(…)` debounces the first run too.
+- Dropping what `spawn_tokio` returned stops the work, and timers and network work in it without another crate turning them on.
+- `ripplet-update`: cancelling at the very end of a download no longer installs it, and a crash at the wrong moment can't block updates for good.
+- `app_data_dir` creates a folder that only the user can read.
+- `PixelBuffer` refuses sizes too large to exist, and arrow keys in a dock without panels don't panic.
+- Cut does nothing in read-only text.
+- The app template's release workflow pins its tools, limits its rights and works with a space in the app's name.
+
 ## [2.4.1] - 2026-12-29
 
 ### Fixed

@@ -75,7 +75,7 @@ jobs:
         with:
           feature-group: all-features
           # Published crates only: a crate's first release has no baseline.
-          package: ripplet, ripplet-reactive, ripplet-gpui-component
+          package: ripplet, ripplet-reactive, ripplet-gpui-component, ripplet-update
 
   # How fast the reactive core is, against the last release. Shared machines
   # are noisy: it only reports, in the run's summary.

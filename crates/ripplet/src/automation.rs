@@ -28,6 +28,8 @@ use crate::command::{self, Args, CommandInfo};
 
 /// The MCP protocol revision this server implements.
 pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
+/// Older revisions a client may ask for: what we answer is the same in them.
+const OLDER_PROTOCOLS: [&str; 2] = ["2025-03-26", "2024-11-05"];
 
 /// How the app is driven, parsed from its command line by [`Options::from_args`].
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -216,13 +218,8 @@ pub fn handle_json(message: &Value) -> Value {
     let Some(name) = message.get("command").and_then(Value::as_str) else {
         return json!({ "id": id, "error": "expected {\"command\": \"<id>\", \"args\": {…}} or {\"list\": true}" });
     };
-    let automatable = tools().iter().any(|c| c.id == name);
-    let result = if automatable {
-        Args::from_value(message.get("args").cloned().unwrap_or(Value::Null))
-            .and_then(|args| command::run_automated(name, args))
-    } else {
-        Err(format!("no command `{name}`"))
-    };
+    let result = Args::from_value(message.get("args").cloned().unwrap_or(Value::Null))
+        .and_then(|args| command::run_automated(name, args));
     match result {
         Ok(value) => json!({ "id": id, "ok": value }),
         Err(error) => json!({ "id": id, "error": error }),
@@ -236,8 +233,9 @@ pub fn handle_mcp(message: &Value) -> Option<Value> {
     let params = message.get("params").cloned().unwrap_or(Value::Null);
     let result = match method {
         "initialize" => {
-            let version =
-                params.get("protocolVersion").and_then(Value::as_str).unwrap_or(MCP_PROTOCOL_VERSION);
+            // One we don't know is answered with ours; the client decides.
+            let asked = params.get("protocolVersion").and_then(Value::as_str);
+            let version = asked.filter(|v| OLDER_PROTOCOLS.contains(v)).unwrap_or(MCP_PROTOCOL_VERSION);
             json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": true } },

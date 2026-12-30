@@ -461,14 +461,29 @@ impl UndoHistory {
         let Some(step) = step else { return false };
         let label = step.label.clone();
         let (undo_op, redo_op) = step.into_ops();
-        batch(|| if undo { (undo_op)() } else { (redo_op)() });
-        let step = Step::sealed(label, None, undo_op, redo_op);
-        untrack(|| {
-            state.update(|s| {
-                s.replaying = false;
-                if undo { s.redo.push(step) } else { s.undo.push(step) }
-            })
-        });
+        // Puts the step where it belongs, also when replaying it panics: then
+        // back where it was, so that it can be tried again.
+        struct Finish {
+            state: Signal<State>,
+            step: Option<Step>,
+            to_redo: bool,
+        }
+        impl Drop for Finish {
+            fn drop(&mut self) {
+                let (step, to_redo) = (self.step.take(), self.to_redo);
+                untrack(|| {
+                    self.state.update(|s| {
+                        s.replaying = false;
+                        if to_redo { s.redo.extend(step) } else { s.undo.extend(step) }
+                    })
+                });
+            }
+        }
+        let op = if undo { undo_op.clone() } else { redo_op.clone() };
+        let step = Some(Step::sealed(label, None, undo_op, redo_op));
+        let mut finish = Finish { state, step, to_redo: !undo };
+        batch(|| op());
+        finish.to_redo = undo;
         true
     }
 
@@ -583,5 +598,36 @@ impl UndoHistory {
             .gap_1()
             .child(button("undo", Icon::Undo2, "Undo", self.undo_label(), Self::undo))
             .child(button("redo", Icon::Redo2, "Redo", self.redo_label(), Self::redo))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    #[test]
+    fn a_panic_while_undoing_keeps_the_step() {
+        let (_root, (history, n)) = ripplet_reactive::Root::new(|| (UndoHistory::new(), signal(0)));
+        let fail = Rc::new(Cell::new(true));
+        let failing = fail.clone();
+        n.set(1);
+        history.push(
+            "Set",
+            move || {
+                assert!(!failing.get(), "on purpose");
+                n.set(0)
+            },
+            move || n.set(1),
+        );
+        assert!(catch_unwind(AssertUnwindSafe(|| history.undo())).is_err());
+        fail.set(false);
+        assert!(history.undo(), "it can be tried again");
+        assert_eq!(n.get_untracked(), 0);
+        assert!(history.redo());
+        history.push("More", || {}, || {});
+        assert!(history.undo() && history.undo(), "and new steps are recorded");
+        assert!(!history.undo());
     }
 }

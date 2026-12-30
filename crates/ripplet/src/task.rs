@@ -264,7 +264,8 @@ fn cancel_current<T>(inner: &Rc<Inner<T>>) {
 }
 
 /// Starts a new run, cancelling the previous one. With a delay, waits before
-/// spawning so quick source changes coalesce into one run.
+/// spawning so quick source changes coalesce into one run; a delay of zero
+/// only waits for the current update to end.
 fn begin_run<T: Send + 'static>(
     inner: &Rc<Inner<T>>,
     work: impl FnOnce(TaskCtx) -> Option<T> + Send + 'static,
@@ -275,7 +276,7 @@ fn begin_run<T: Send + 'static>(
     inner.status.set(TaskStatus::Running);
     inner.result.set_always(None);
 
-    let Some(delay) = delay.filter(|delay| !delay.is_zero()) else {
+    let Some(delay) = delay else {
         start_run(inner, work);
         return;
     };
@@ -429,12 +430,14 @@ where
     let inner = new_inner(Some(debounce));
     let work = Arc::new(work);
     let effect_inner = Rc::downgrade(&inner);
+    // `debounce` is only called on what this returns: give it the chance.
+    let mut first = true;
     let effect = watch(
         move || (source.read(), debounce.get()),
         move |(value, delay), _| {
             let Some(inner) = effect_inner.upgrade() else { return };
             let value = value.clone();
-            let delay = *delay;
+            let delay = delay.or(std::mem::take(&mut first).then_some(Duration::ZERO));
             let work = work.clone();
             begin_run(&inner, move |ctx| work(value, ctx), delay);
         },

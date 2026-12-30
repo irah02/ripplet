@@ -200,9 +200,16 @@ mod tokio_support {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        let task = tokio_handle().spawn(future);
+        /// Stops the work when nobody waits for it any more.
+        struct Stop<T>(tokio::task::JoinHandle<T>);
+        impl<T> Drop for Stop<T> {
+            fn drop(&mut self) {
+                self.0.abort();
+            }
+        }
+        let mut task = Stop(tokio_handle().spawn(future));
         async move {
-            match task.await {
+            match (&mut task.0).await {
                 Ok(value) => value,
                 Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
                 Err(e) => panic!("ripplet: tokio task cancelled: {e}"),

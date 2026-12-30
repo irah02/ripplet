@@ -20,6 +20,9 @@ per app:
 
 `<app>` is the `App::app_id` if set, otherwise the window title. Writes are
 batched (250 ms), atomic (write then rename), and flushed when the app quits.
+Several running copies of an app can share the file: each writes only the
+values it changed. If two change the same one, the later write counts, and a
+copy sees another's changes when it next starts.
 Use `persist::set_location(path)` to choose the file yourself.
 
 The feature is on by default; disable default features to drop the `serde`
