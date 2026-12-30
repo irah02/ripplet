@@ -98,7 +98,7 @@ footer{display:flex;flex-wrap:wrap;gap:8px 28px;padding:26px 0 44px;font-size:15
     </div>
     <div id="drop"></div>
   </div>
-  <div class="sys"><div>Linux<small>Wayland and X11</small></div><div>macOS<small>tested on every change</small></div><div>Windows<small>tested on every change</small></div><a href="https://crates.io/crates/ripplet">crates.io<small>version 2.3</small></a><a href="stability.html">Stable<small>follows SemVer</small></a></div>
+  <div class="sys"><div>Linux<small>Wayland and X11</small></div><div>macOS<small>tested on every change</small></div><div>Windows<small>tested on every change</small></div><a href="https://crates.io/crates/ripplet">crates.io<small>version 2.4</small></a><a href="stability.html">Stable<small>follows SemVer</small></a></div>
 </header>
 
 <section>
@@ -187,8 +187,8 @@ footer{display:flex;flex-wrap:wrap;gap:8px 28px;padding:26px 0 44px;font-size:15
 </section>
 
 <section>
-  <div class="head"><h2>The reactive part costs next to nothing</h2><p class="dim">Release build, version 2.3. Run <code>cargo bench -p ripplet-reactive</code> to get your own numbers. Drawing usually costs far more; <a href="performance.html">here’s what redraws and why</a>.</p></div>
-  <div class="big"><div><strong>0.05 ms</strong><span class="dim">for one write that re-runs 1,000 effects</span></div><div><strong>0.10 ms</strong><span class="dim">to create and drop 1,000 signals</span></div><div><strong>5 µs</strong><span class="dim">for 100 writes in one batch</span></div></div>
+  <div class="head"><h2>The reactive part costs next to nothing</h2><p class="dim">Release build, version 2.4.3. Run <code>cargo bench -p ripplet-reactive</code> to get your own numbers. Drawing usually costs far more; <a href="performance.html">here’s what redraws and why</a>.</p></div>
+  <div class="big"><div><strong>0.05 ms</strong><span class="dim">for one write that re-runs 1,000 effects</span></div><div><strong>0.07 ms</strong><span class="dim">to create and drop 1,000 signals</span></div><div><strong>3 µs</strong><span class="dim">for 100 writes in one batch</span></div></div>
 </section>
 
 <section class="last">
