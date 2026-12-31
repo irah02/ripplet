@@ -21,7 +21,7 @@ Give the app a stable id and a title:
 ```rust,no_run
 # use ripplet::prelude::*;
 # fn app() -> Component { component(|| |_, _| div()) }
-RippletApp::new("Notes").app_id("com.example.Notes").run(app);
+App::new("Notes").app_id("com.example.Notes").run(app);
 ```
 
 * The **title** is the window title and the name notifications show.

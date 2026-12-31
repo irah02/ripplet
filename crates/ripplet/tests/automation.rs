@@ -108,7 +108,7 @@ fn file_dialogs_return_the_choice_or_nothing(cx: &mut TestAppContext) {
     let cx = mount(cx, || component(|| |_, _| div()));
     for choice in [Some(vec![PathBuf::from("/a"), PathBuf::from("/b")]), Some(Vec::new()), None] {
         let ask = OpenDialog::files().multiple().prompt("Import");
-        spawn_ui(async move { opened.set(Some(dialogs::open(ask).await)) }).detach();
+        spawn_local(async move { opened.set(Some(dialogs::open(ask).await)) }).detach();
         settle(cx);
         let answer = choice.clone();
         cx.simulate_path_prompt_response(move |options| {
@@ -120,14 +120,14 @@ fn file_dialogs_return_the_choice_or_nothing(cx: &mut TestAppContext) {
         assert_eq!(opened.get_untracked(), Some(choice.filter(|c| !c.is_empty())));
         opened.set(None);
     }
-    spawn_ui(async move { drop(dialogs::open(OpenDialog::directories()).await) }).detach();
+    spawn_local(async move { drop(dialogs::open(OpenDialog::directories()).await) }).detach();
     settle(cx);
     cx.simulate_path_prompt_response(|options| {
         assert!(options.directories && !options.files && !options.multiple);
         None
     });
     for choice in [Some(PathBuf::from("/folder/new.txt")), None] {
-        spawn_ui(async move { saved.set(Some(dialogs::save("/folder", Some("new.txt")).await)) }).detach();
+        spawn_local(async move { saved.set(Some(dialogs::save("/folder", Some("new.txt")).await)) }).detach();
         settle(cx);
         let answer = choice.clone();
         cx.simulate_new_path_selection(move |folder| {

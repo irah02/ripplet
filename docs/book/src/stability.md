@@ -33,7 +33,7 @@ variants:
 | `AsyncState`, `TaskStatus`, `Prop`, `unsaved::Saved` | use the variants; add a `_ =>` arm when you `match` |
 | `animation::Spring`, `animation::Tween` | `Spring::new`, `Spring::with_params`, `Tween::new` |
 | `paint::PixelBuffer` | `PixelBuffer::from_bgra`, `PixelBuffer::from_rgba` |
-| `Toast`, `devtools::Snapshot`, `devtools::PerfSnapshot`, `devtools::ComponentStats`, `reactive::NodeStats`, `crash_recovery::Backup` | produced by Ripplet; read their fields |
+| `Toast`, `devtools::Snapshot`, `devtools::PerfSnapshot`, `devtools::ComponentStats`, `reactive::NodeStats`, `recovery::Backup` | produced by Ripplet; read their fields |
 
 
 ### Not covered
@@ -102,9 +102,9 @@ Most apps only change the version number.
 * **`open_window` returns a future** that gives the window. Put a `;` after
   the call where it was the last line of a closure.
 * **`set_if_changed` is gone**: use `set`.
-* **Some names changed**, such as `App` to `RippletApp` and `for_each` to `keyed`.
-  The old ones work for all of 3.x, and the compiler's warning gives the new
-  one. The changelog has the whole list.
+* **Four names changed**, such as `for_each` to `keyed`. The old ones work for
+  all of 3.x, and the compiler's warning gives the new one. The changelog has
+  the list.
 
 ## Upgrading to 2.0
 

@@ -8,7 +8,7 @@ use gpui::{
 };
 use ripplet_reactive::use_context;
 
-/// Colours used by the `ui` primitives. Provided by [`crate::RippletApp`]; replace
+/// Colours used by the `ui` primitives. Provided by [`crate::App`]; replace
 /// it for a subtree in a component:
 ///
 /// ```no_run

@@ -48,7 +48,7 @@ fn quitting_saves_what_an_open_window_holds(cx: &mut TestAppContext) {
     assert_eq!(*told.borrow(), ["second: half a thought", "first: half a thought"]);
 }
 
-/// The state is made in the closure given to `RippletApp::run` or `open_window`,
+/// The state is made in the closure given to `App::run` or `open_window`,
 /// outside the component.
 #[gpui::test]
 fn state_made_around_the_root_component_is_still_there(cx: &mut TestAppContext) {

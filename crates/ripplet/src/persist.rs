@@ -13,7 +13,7 @@
 //! Values are stored as JSON in one file per app:
 //! `$XDG_DATA_HOME/<app>/state.json` on Linux (`~/.local/share/...`),
 //! `~/Library/Application Support/<app>/state.json` on macOS and
-//! `%APPDATA%\<app>\state.json` on Windows. [`crate::RippletApp`] picks `<app>` from
+//! `%APPDATA%\<app>\state.json` on Windows. [`crate::App`] picks `<app>` from
 //! its app id or title; call [`set_location`] to choose the file yourself.
 //! Writes are batched (250 ms), atomic (write + rename) and done on a thread of
 //! their own. Several running copies of an app can share the file: each writes
@@ -82,7 +82,7 @@ fn ensure_loaded(s: &mut Storage) {
         #[cfg(debug_assertions)]
         if !crate::scheduler::is_installed() {
             eprintln!(
-                "ripplet: persisted state was made before `RippletApp::run`, which knows where it is kept: it \
+                "ripplet: persisted state was made before `App::run`, which knows where it is kept: it \
                  starts from its default every time. Make it inside the closure given to `run`"
             );
         }
@@ -123,7 +123,7 @@ fn read_state(path: &Path) -> std::io::Result<BTreeMap<String, Value>> {
 }
 
 /// A signal initialised from storage (or `default`) and saved on every change.
-/// Make it inside the closure given to `RippletApp::run`: before that there is no
+/// Make it inside the closure given to `App::run`: before that there is no
 /// storage location (see [`set_location`]), and it behaves like a plain signal.
 pub fn persisted<T>(key: &str, default: T) -> Signal<T>
 where
@@ -253,7 +253,7 @@ pub(crate) fn store(key: &str, json: Value) {
     });
     if crate::scheduler::is_installed() {
         if !SAVE_PENDING.with(|p| p.replace(true)) {
-            crate::scheduler::spawn_ui(async {
+            crate::scheduler::spawn_local(async {
                 crate::scheduler::sleep(Duration::from_millis(250)).await;
                 SAVE_PENDING.with(|p| p.set(false));
                 // An app's tests may look at the file right after.

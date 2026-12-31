@@ -12,7 +12,7 @@ fn label(n: Memo<i32>) -> Component {
 fn counter() -> Component {
     component(|| {
         let count = signal(1);
-        let half = derived_with_previous(move |_| count.get() / 2);
+        let half = memo(move |_| count.get() / 2);
         effect(move || {
             count.get();
         });
@@ -140,7 +140,7 @@ fn why_follows_a_render_back_to_the_click_and_the_line(cx: &mut TestAppContext) 
         component(|| {
             let quantity = signal(1); // the quantity
             let copy = signal(1); // the copy
-            let sum = derived_with_previous(move |_| copy.get() * 20); // the sum
+            let sum = memo(move |_| copy.get() * 20); // the sum
             effect(move || copy.set(quantity.get())); // the effect
             command::register(Command::new("cart.add", "Add").run(move || {
                 quantity.update(|q| *q += 1); // the write
@@ -185,7 +185,7 @@ fn why_names_the_right_change(cx: &mut TestAppContext) {
     let cx = mount(cx, move || {
         component(move || {
             let (a, b) = (signal(1u8), signal(1u16));
-            let odd = derived_with_previous(move |_| a.get() % 2 == 1);
+            let odd = memo(move |_| a.get() % 2 == 1);
             effect(move || {
                 odd.get();
                 b.get();

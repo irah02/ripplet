@@ -19,9 +19,9 @@ the book's *Stability and versioning* chapter.
 - For screen readers: `announce("12 results")` says something, `labelled("Author", control)` names a control by
   the label beside it, and text fields, `select`, sliders and number fields take `.aria_label("…")`.
   `testing::screen_reader(cx)` returns what a screen reader is told, to check that everything has a name.
-- `RippletApp::on_open_files(f)` hears about files opened from Finder on a Mac, also the one the app is started with. They
+- `App::on_open_files(f)` hears about files opened from Finder on a Mac, also the one the app is started with. They
   never come as arguments there, so an app that opens files needs it.
-- `RippletApp::version("…")`, which programs that drive the app over MCP are told. They were told Ripplet's version.
+- `App::version("…")`, which programs that drive the app over MCP are told. They were told Ripplet's version.
 - On a Mac, `app_menus_once` starts the menu bar with the menu every app has there, with Hide and Quit; the first of
   your menus was shown in its place. `AppMenu::application(..)` makes your own. Items show their shortcuts:
   `command::menu_item` has them, others get them with `MenuItem::keys("mod-n")`.
@@ -49,7 +49,7 @@ the book's *Stability and versioning* chapter.
   it, and the user is told of an error in a toast, as before.
 - `MenuItem::with_app`, `Notification::on_click` and `Notification::action` give the window as an `Option`. It is `None`
   when the app has no window open, as on a Mac after closing the last one; before, nothing happened then.
-- `AsyncState`, `TaskStatus`, `Prop`, `unsaved::Saved` and `crash_recovery::Backup` are `#[non_exhaustive]`, so that they can
+- `AsyncState`, `TaskStatus`, `Prop`, `unsaved::Saved` and `recovery::Backup` are `#[non_exhaustive]`, so that they can
   grow without breaking apps: a `match` on them needs a `_ =>` arm.
 
 - A toast is shown in the window the user is in, not in all of them.
@@ -63,19 +63,10 @@ one.
 
 | Before | Now | Why |
 | --- | --- | --- |
-| `App` | `RippletApp` | GPUI has an `App` too |
 | `#[derive(Store)]` | `#[derive(FieldStore)]` | `store()` makes another kind of store |
 | `for_each` / `ForEach` | `keyed` / `Keyed` | it isn't the iterator's method |
-| `memo` | `derived_with_previous` | it is `derived` with the previous value |
-| `create_signal` | `split_signal` | it returns the two halves of a signal |
 | `set_app_menus` | `app_menus_once` | `app_menus` follows signals, this doesn't |
 | `share_space` / `SharedSpace` / `SharedPane` | `fit_panes` / `PaneSpace` / `FitPane` | nothing is shared but the width |
-| `spawn_local` | `spawn_ui` | it runs on the UI thread |
-| `task` | `cancellable_task` | the kind with progress and Cancel |
-| `restartable` | `latest_task` | only the latest run counts |
-| `recovery` | `crash_recovery` | unsaved work after a crash |
-| `recorder` | `flight_recorder` | the log of what happened before one |
-| `slot` / `contribute` | `plugin_views` / `add_plugin_view` | for plugins only |
 
 ### Removed
 
@@ -87,7 +78,7 @@ one.
   those buttons had the keyboard. It is now "Save" and "Restore".
 - A `context_menu` kept the items of its first render: after a tab was closed, "Close" on another could close the wrong
   one. It now uses those of the latest render.
-- A component's cleanups can read signals made in the closure given to `RippletApp::run` when its window closes.
+- A component's cleanups can read signals made in the closure given to `App::run` when its window closes.
 - A command chosen in the palette keeps the focus it takes: "Find" can be typed into at once.
 - An open menu gets the arrow keys and Enter with the focus in a text field. Enter typed a line break before.
 - State saved with `persisted` is kept when its component ends inside a `batch` or an event handler.

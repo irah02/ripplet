@@ -59,7 +59,7 @@ effect runs, and no leaked nodes after disposal.
 
 ## Devtools
 
-Run your app with `RIPPLET_DEVTOOLS=1` (or call `RippletApp::devtools(true)`)
+Run your app with `RIPPLET_DEVTOOLS=1` (or call `App::devtools(true)`)
 and press Ctrl+Shift+D (Cmd+Shift+D on macOS) to show the devtools panel.
 `RIPPLET_DEVTOOLS=open` starts with it shown. It lists:
 
@@ -70,7 +70,7 @@ and press Ctrl+Shift+D (Cmd+Shift+D on macOS) to show the devtools panel.
   renders since start, and renders in the last second. Busy components
   turn red.
 
-The Performance tab and optional HUD (`RippletApp::perf_hud(true)` or
+The Performance tab and optional HUD (`App::perf_hud(true)` or
 `RIPPLET_DEVTOOLS=perf`, toggled at runtime with the `devtools.perf_hud`
 command) show frame time (last, average and worst over the last 2 s), frames
 over the 16.7 ms budget, component renders per frame and the components that

@@ -18,7 +18,7 @@
 //! use ripplet_gpui_component as gc;
 //!
 //! fn main() {
-//!     gc::install(RippletApp::new("Demo")).run(|| {
+//!     gc::install(App::new("Demo")).run(|| {
 //!         component(|| {
 //!             let name = signal(String::new());
 //!             let volume = signal(0.5f32);
@@ -48,14 +48,14 @@ use gpui_component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_component::{IndexPath, Root, ThemeMode};
 use ripplet::reactive::Signal;
 use ripplet::ui::Theme;
-use ripplet::{Component, RippletApp, component_props};
+use ripplet::{App, Component, component_props};
 
 pub use gpui_component;
 
 /// Sets an app up for gpui-component: initialises it on start with the
 /// app's theme, registers its icon assets (after the app's own), and wraps
 /// every window in gpui-component's `Root`.
-pub fn install(app: RippletApp) -> RippletApp {
+pub fn install(app: App) -> App {
     app.extra_assets(gpui_component_assets())
         .on_start(|theme, cx| {
             gpui_component::init(cx);

@@ -448,7 +448,7 @@ impl Runtime {
                 format!(
                     "ripplet: a component wrote a signal it read during the same render ({caller}). \
                      This re-renders it forever. Move the write into an event handler or `effect`, \
-                     or derive the value with `derived` instead."
+                     or derive the value with `derived`/`memo` instead."
                 ),
             );
         }

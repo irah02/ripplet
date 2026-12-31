@@ -53,7 +53,7 @@ toast::info("Copied");
 
 Call from anywhere: event handlers, effects, async tasks. Toasts stack in the
 bottom-right corner, dismiss themselves after four seconds, and close on click.
-`RippletApp` renders the toast layer; when embedding Ripplet, render `toaster()` once.
+`App` renders the toast layer; when embedding Ripplet, render `toaster()` once.
 
 ## Tooltips, popovers and menus
 
@@ -146,7 +146,7 @@ notify(
 
 It needs no `cx`, so it can be called from channel handlers and effects.
 The notification is shown under your app's name: set
-`RippletApp::app_id(..)` and give the app a title. It's a no-op where the
+`App::app_id(..)` and give the app a title. It's a no-op where the
 platform has no notification service or the user turned notifications off.
 `dismiss_notification(tag)` removes one. On Linux, GPUI can neither remove a
 notification nor replace one that has the same tag: both stay until the desktop

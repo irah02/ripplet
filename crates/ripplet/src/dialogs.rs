@@ -6,7 +6,7 @@
 //! # use ripplet::prelude::*;
 //! # fn open_document(_: std::path::PathBuf) {}
 //! # fn main() {
-//! spawn_ui(async move {
+//! spawn_local(async move {
 //!     if let Some(paths) = dialogs::open(OpenDialog::files().multiple().prompt("Open")).await {
 //!         for path in paths { open_document(path) }
 //!     }

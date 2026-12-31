@@ -1,8 +1,8 @@
 //! The flight recorder: what it keeps, and replaying it.
 
 use gpui::TestAppContext;
-use ripplet::flight_recorder::{self, Recording};
 use ripplet::prelude::*;
+use ripplet::recorder::{self, Recording};
 use ripplet::testing::{click, mount, replay, settle, type_text};
 
 /// A small shop. `broken` makes discounts wrong; `fragile` makes an empty
@@ -12,9 +12,9 @@ fn shop(broken: bool, fragile: bool) -> Component {
         let cart = signal(Vec::<String>::new());
         let price = signal(0u32);
         let note = signal(String::new());
-        flight_recorder::track("cart", cart);
-        flight_recorder::track("price", price);
-        flight_recorder::track("note", note);
+        recorder::track("cart", cart);
+        recorder::track("price", price);
+        recorder::track("note", note);
         effect(move || price.set(cart.with(|c| c.len() as u32 * if broken { 9 } else { 10 })));
         command::register(Command::new("cart.add", "Add").param(Param::string("what", "Item")).run_with(
             move |args| {
@@ -47,7 +47,7 @@ fn session(cx: &mut TestAppContext) -> Recording {
     let cx = mount(cx, || shop(false, false));
     add("tea");
     settle(cx);
-    flight_recorder::start();
+    recorder::start();
     click(cx, "note");
     type_text(cx, "hi");
     add("milk");
@@ -55,8 +55,8 @@ fn session(cx: &mut TestAppContext) -> Recording {
     command::run("cart.checkout", Args::new()).unwrap();
     assert!(command::run("cart.checkout", Args::new()).is_err());
     settle(cx);
-    let recording = flight_recorder::recording();
-    flight_recorder::stop();
+    let recording = recorder::recording();
+    recorder::stop();
     recording
 }
 
@@ -101,10 +101,10 @@ fn a_command_that_panics_is_kept_and_panics_again(cx: &mut TestAppContext) {
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let first = mount(cx, || shop(false, true));
-    flight_recorder::start();
+    recorder::start();
     let crashed = catch_unwind(|| command::run("cart.checkout", Args::new()));
-    let recording = flight_recorder::recording();
-    flight_recorder::stop();
+    let recording = recorder::recording();
+    recorder::stop();
     settle(first);
     let last = recording.events.last().unwrap();
     assert!(crashed.is_err() && last.ok.is_none(), "{recording}");
@@ -120,17 +120,17 @@ fn old_events_are_forgotten_but_not_what_they_did(cx: &mut TestAppContext) {
     let count = signal(0);
     let cx = mount(cx, move || {
         component(move || {
-            flight_recorder::track("count", count);
+            recorder::track("count", count);
             |_, _| div()
         })
     });
-    flight_recorder::start();
+    recorder::start();
     for i in 1..=2100 {
         count.set(i);
     }
     settle(cx);
-    let recording = flight_recorder::recording();
-    flight_recorder::stop();
+    let recording = recorder::recording();
+    recorder::stop();
     assert_eq!(recording.events.len(), 2000);
     assert_eq!(recording.before["count"], 100);
     assert_eq!(recording.events[0].changes[0].value, 101);

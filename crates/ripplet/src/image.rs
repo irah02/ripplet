@@ -30,7 +30,7 @@ use ripplet_reactive::{Signal, derived, on_cleanup, signal, watch};
 
 use crate::component::Component;
 use crate::paint::PixelBuffer;
-use crate::scheduler::{free_image_later, spawn_background, spawn_ui};
+use crate::scheduler::{free_image_later, spawn_background, spawn_local};
 use crate::ui::use_theme;
 
 /// What [`image()`] shows: encoded bytes (PNG, JPEG, GIF, WebP) or a file.
@@ -155,7 +155,7 @@ fn setup(props: Signal<Props>) -> impl FnMut(&mut Window, &mut App) -> gpui::Any
         move || data.get(),
         move |data, _| {
             let data = data.clone();
-            *pending.borrow_mut() = Some(spawn_ui(async move {
+            *pending.borrow_mut() = Some(spawn_local(async move {
                 let decoded = spawn_background(async move { decode(&data) }).await;
                 replace(match decoded {
                     Ok(image) => Loaded::Ready(image),

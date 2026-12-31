@@ -1,12 +1,16 @@
 # Fonts, theming and the app shell
 
-## `RippletApp`
+## `App`
+
+`App` says how your app starts. GPUI has a type of the same name for the
+running app, the one in `cx: &mut gpui::App`. The prelude has Ripplet's, so
+write GPUI's as `gpui::App`.
 
 ```rust,no_run
 # use ripplet::prelude::*;
 # macro_rules! include_bytes { ($path:literal) => { b"" } }
 # fn root() -> Component { component(|| |_, _| div()) }
-RippletApp::new("Atlas")
+App::new("Atlas")
     .app_id("dev.example.Atlas")     // Wayland app_id / X11 WM_CLASS, persistence folder
     .size(1200., 800.)
     .theme(Theme::light())
@@ -45,7 +49,7 @@ doesn't break your code.
 
 ## Default font
 
-`RippletApp::font_family("Inter")` sets the font every text inherits. Without it,
+`App::font_family("Inter")` sets the font every text inherits. Without it,
 macOS and Windows use the system UI font; on Linux, where GPUI's system font
 often doesn't resolve, Ripplet picks the first installed of Inter, Noto Sans,
 Cantarell, Ubuntu, DejaVu Sans, Liberation Sans, Roboto and Open Sans.
@@ -97,12 +101,12 @@ for the whole app says so: `Command::new("app.quit", "Quit").in_every_window()`.
 
 `NewWindow::remember("settings")` opens a window where it was last time, with
 the size it had, maximized or full screen if it was. For the app's first
-window, it is `RippletApp::remember_window()`:
+window, it is `App::remember_window()`:
 
 ```rust,no_run
 # use ripplet::prelude::*;
 # fn root() -> Component { component(|| |_, _| div()) }
-RippletApp::new("Notes").size(900., 600.).remember_window().run(root);
+App::new("Notes").size(900., 600.).remember_window().run(root);
 ```
 
 The size you give is for the first time. If the display is gone, or smaller

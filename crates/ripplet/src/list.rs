@@ -11,7 +11,7 @@ use gpui::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, List, ListAlignment, ListOffset, ListState,
     ParentElement, StyleRefinement, Styled, UniformList, Window, div, list, px, uniform_list,
 };
-use ripplet_reactive::{Memo, Signal, current_owner, derived, derived_with_previous, untrack, with_owner};
+use ripplet_reactive::{Memo, Signal, current_owner, derived, memo, untrack, with_owner};
 
 use crate::component::Component;
 
@@ -123,7 +123,7 @@ where
                 let (index, render) = (self.index, self.render.clone());
                 let row = Component::build(std::panic::Location::caller(), move |_, _| {
                     // The item's latest value; keeps the last one while it's being removed.
-                    let item = derived_with_previous(move |previous: Option<&T>| {
+                    let item = memo(move |previous: Option<&T>| {
                         index
                             .with(|m| m.get(&k).cloned())
                             .or_else(|| previous.cloned())

@@ -4,7 +4,7 @@
 use ripplet::prelude::*;
 
 fn main() {
-    RippletApp::new("{{app_title}}")
+    App::new("{{app_title}}")
         .app_id("dev.example.{{crate_name}}")
         .size(720., 480.)
         .run(app);

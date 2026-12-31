@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use ripplet_reactive::{ReadSignal, Signal, signal, untrack, watch};
 
-use crate::scheduler::{sleep, spawn_ui};
+use crate::scheduler::{sleep, spawn_local};
 use crate::task::TaskSource;
 
 /// A read-only signal that follows `source` after it has been quiet for
@@ -34,7 +34,7 @@ use crate::task::TaskSource;
 /// # fn main() {
 /// let query = signal(String::new());
 /// let search = debounced(query, Duration::from_millis(200));
-/// // Read `search.get()` in render, or pass it to `resource`/`latest_task`.
+/// // Read `search.get()` in render, or pass it to `resource`/`restartable`.
 /// # }
 /// ```
 #[track_caller]
@@ -54,7 +54,7 @@ pub fn debounced<T: Clone + PartialEq + 'static>(
                 output.set(value);
                 return;
             }
-            let task = spawn_ui(async move {
+            let task = spawn_local(async move {
                 sleep(duration).await;
                 output.set(value);
             });
@@ -135,7 +135,7 @@ pub fn throttled<T: Clone + PartialEq + 'static>(
                     state.cooling = true;
                     state.pending = false;
                     let weak = Rc::downgrade(&watch_state);
-                    state.timer = Some(spawn_ui(cooldown(weak, duration)));
+                    state.timer = Some(spawn_local(cooldown(weak, duration)));
                     publish = Some(value);
                 }
             }

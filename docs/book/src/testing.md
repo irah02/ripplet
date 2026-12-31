@@ -41,7 +41,7 @@ This is the fastest kind of test, so keep logic out of views where you can.
 ## Components in headless windows
 
 `mount` opens a real GPUI window with no display and renders a component;
-`mount_app` also adds the toast layer, as `RippletApp` does. The helpers then drive
+`mount_app` also adds the toast layer, as `App` does. The helpers then drive
 it like a user:
 
 ```rust,no_run
@@ -157,25 +157,26 @@ together, it names the first one that made the thing run.
 
 ## Replaying what a running app did
 
-`RippletApp::flight_recorder(true)` keeps the last 2,000 things an app did: the
+`App::flight_recorder(true)` keeps the last 2,000 things an app did: the
 commands it ran, and every change to the signals you name, with the line that
 made it. A panic saves them to a file in the app's data folder, and so does
-the "Save recording" command.
+the "Save recording" command. It is for you; the user's unsaved work comes back
+with [`recovery`](unsaved-work.md).
 
 ```rust,no_run
 use ripplet::prelude::*;
-use ripplet::flight_recorder;
+use ripplet::recorder;
 
 fn app() -> Component {
     component(|| {
         let cart = signal(Vec::<String>::new());
-        flight_recorder::track("cart", cart);
+        recorder::track("cart", cart);
         move |_, _| div().child(format!("{} items", cart.with(|c| c.len())))
     })
 }
 
 fn main() {
-    RippletApp::new("Shop").flight_recorder(true).run(app);
+    App::new("Shop").flight_recorder(true).run(app);
 }
 ```
 
@@ -187,7 +188,7 @@ in a test:
 # use ripplet::testing::mount;
 # fn app() -> Component { component(|| |_, _| div()) }
 # fn f(cx: &mut gpui::TestAppContext) {
-use ripplet::{flight_recorder::Recording, testing::replay};
+use ripplet::{recorder::Recording, testing::replay};
 
 let cx = mount(cx, app);
 let recording = Recording::load("tests/crash.json").unwrap();

@@ -1,7 +1,7 @@
 //! Keyboard focus: Tab order, focus rings and focus traps.
 //!
 //! Ripplet binds Tab and Shift-Tab to [`FocusNext`] and [`FocusPrev`]. The
-//! window created by [`crate::RippletApp`] moves focus over every Tab stop in the
+//! window created by [`crate::App`] moves focus over every Tab stop in the
 //! order they're drawn; every Ripplet control is a Tab stop. An element can
 //! take Tab for itself (a code editor, say) by handling the actions with
 //! `.on_action(..)`: the innermost handler wins.
@@ -47,7 +47,7 @@ fn in_active_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'stati
 }
 
 /// Handles Tab and Shift-Tab on `element`, moving focus through the window's
-/// Tab stops. [`crate::RippletApp`] already does this for its windows.
+/// Tab stops. [`crate::App`] already does this for its windows.
 pub fn tab_navigation<E: InteractiveElement>(element: E) -> E {
     element
         .on_action(|_: &FocusNext, window: &mut Window, cx: &mut App| window.focus_next(cx))

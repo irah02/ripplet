@@ -37,7 +37,7 @@ thread_local! {
 struct Installed;
 impl gpui::Global for Installed {}
 
-/// Installs Ripplet into a GPUI app. [`crate::RippletApp::run`] does this for you;
+/// Installs Ripplet into a GPUI app. [`crate::App::run`] does this for you;
 /// call it yourself only when embedding Ripplet components in an existing
 /// GPUI application.
 pub fn init(cx: &mut App) {
@@ -54,7 +54,7 @@ pub fn init(cx: &mut App) {
     crate::notify::install(cx);
     cx.on_app_quit(|_| {
         #[cfg(feature = "persist")]
-        let backups = crate::crash_recovery::quit();
+        let backups = crate::recovery::quit();
         crate::exit::quit();
         async move {
             #[cfg(feature = "persist")]
@@ -169,18 +169,29 @@ pub(crate) fn invalidate(id: EntityId) {
 
 fn with<R>(f: impl FnOnce(&Scheduler) -> R) -> R {
     SCHEDULER.with(|s| {
-        f(s.borrow().as_ref().expect(
-            "ripplet: not initialised — start with ripplet::RippletApp::run or call ripplet::init(cx)",
-        ))
+        f(s.borrow()
+            .as_ref()
+            .expect("ripplet: not initialised — start with ripplet::App::run or call ripplet::init(cx)"))
     })
 }
 
 /// Spawns a future on the UI thread. It may freely read and write signals.
-pub fn spawn_ui<R: 'static>(future: impl Future<Output = R> + 'static) -> gpui::Task<R> {
+///
+/// Which of these you want:
+///
+/// | To | Use |
+/// | --- | --- |
+/// | load a value, and again when something changes | [`resource`](crate::resource()) |
+/// | compute it on a background thread, where only the newest result counts | [`restartable`](crate::restartable) |
+/// | do one long piece of work, with progress and Cancel | [`task`](crate::task()) |
+/// | `await` something on the UI thread, and set signals | `spawn_local` |
+/// | the same, only while a document or window exists | [`spawn_for`] |
+/// | get slow work off the UI thread, inside one of the above | [`spawn_background`] |
+pub fn spawn_local<R: 'static>(future: impl Future<Output = R> + 'static) -> gpui::Task<R> {
     with(|s| s.foreground.spawn(future))
 }
 
-/// Like [`spawn_ui`], for work that belongs to something: once `owner` (a
+/// Like [`spawn_local`], for work that belongs to something: once `owner` (a
 /// signal, memo or scope) is gone, the future is dropped at its next step
 /// instead of going on, and the task gives `None`.
 ///
@@ -206,7 +217,7 @@ pub fn spawn_for<R: 'static>(
 ) -> gpui::Task<Option<R>> {
     let owner = owner.into();
     let mut future = Some(Box::pin(future));
-    spawn_ui(std::future::poll_fn(move |cx| {
+    spawn_local(std::future::poll_fn(move |cx| {
         if !ripplet_reactive::owner_alive(owner) {
             future = None;
         }
@@ -218,7 +229,8 @@ pub fn spawn_for<R: 'static>(
 }
 
 /// Runs CPU-heavy or blocking work off the UI thread; `.await` the task
-/// from a [`spawn_ui`] future or a resource fetcher.
+/// from a [`spawn_local`] future (which has a table of what to use when) or a
+/// resource fetcher.
 pub fn spawn_background<R: Send + 'static>(
     future: impl Future<Output = R> + Send + 'static,
 ) -> gpui::Task<R> {

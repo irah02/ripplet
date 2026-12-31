@@ -1,24 +1,27 @@
 //! A flight recorder: keeps the last things a running app did, to save when
 //! something goes wrong and replay as a test.
 //!
+//! It is for finding out why an app crashed. To bring back the user's unsaved
+//! work after a crash, see [`recovery`](crate::recovery).
+//!
 //! It records the [commands](crate::command) that ran, with their arguments,
 //! and the signals you name with [`track`]: each new value, and the line of
 //! code that set it.
 //!
 //! ```no_run
 //! # use ripplet::prelude::*;
-//! # use ripplet::flight_recorder;
+//! # use ripplet::recorder;
 //! fn app() -> Component {
 //!     component(|| {
 //!         let cart = signal(Vec::<String>::new());
-//!         flight_recorder::track("cart", cart);
+//!         recorder::track("cart", cart);
 //!         // …
 //! #       |_, _| div()
 //!     })
 //! }
 //!
 //! fn main() {
-//!     RippletApp::new("Shop").flight_recorder(true).run(app);
+//!     App::new("Shop").flight_recorder(true).run(app);
 //! }
 //! ```
 //!
@@ -252,7 +255,7 @@ pub fn is_on() -> bool {
 }
 
 /// Turns the recorder on, for this thread's app. An app does it with
-/// [`RippletApp::flight_recorder`](crate::RippletApp::flight_recorder).
+/// [`App::flight_recorder`](crate::App::flight_recorder).
 pub fn start() {
     if is_on() {
         return;

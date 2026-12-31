@@ -67,7 +67,10 @@ Cancel" about each document with changes, and only then goes on:
 * `guard.leave(f)` asks the same way and then runs `f`: to restart after an
   update, for example.
 
-## After a crash: `crash_recovery`
+## After a crash: `recovery`
+
+This brings the user's work back. To find out why the app crashed, there is
+the [flight recorder](testing.md#replaying-what-a-running-app-did).
 
 `Recoverable` adds how to turn a document into bytes and back:
 
@@ -75,7 +78,7 @@ Cancel" about each document with changes, and only then goes on:
 # use ripplet::prelude::*;
 # use ripplet::gpui::Task;
 # use ripplet::unsaved::{Documents, Saved};
-use ripplet::crash_recovery::{self, Backup, Recoverable, Snapshot};
+use ripplet::recovery::{self, Backup, Recoverable, Snapshot};
 # #[derive(Clone, Copy)]
 # struct Notes { text: SignalMap<u32, String>, changed: SignalMap<u32, bool> }
 # impl Documents for Notes {
@@ -102,7 +105,7 @@ impl Recoverable for Notes {
 
 # fn app(notes: Notes) -> Component {
 component(move || {
-    let recovery = crash_recovery::start(notes);
+    let recovery = recovery::start(notes);
     move |_, _| div().size_full().child(recovery.dialog())
 })
 # }

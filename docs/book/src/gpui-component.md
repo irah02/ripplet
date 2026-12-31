@@ -17,7 +17,7 @@ this support lives in its own crate.
 
 ## Setup
 
-Pass your `RippletApp` through `install`:
+Pass your `App` through `install`:
 
 ```rust,no_run
 use ripplet::prelude::*;
@@ -25,7 +25,7 @@ use ripplet_gpui_component as gc;
 # fn app() -> Component { component(|| |_, _| div()) }
 
 fn main() {
-    gc::install(RippletApp::new("Demo").theme(Theme::studio())).run(app);
+    gc::install(App::new("Demo").theme(Theme::studio())).run(app);
 }
 ```
 

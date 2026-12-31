@@ -66,7 +66,7 @@ Signals are `Copy`, so they move straight into handlers, effects, async tasks an
 
 | | Inspired by | Ripplet |
 |---|---|---|
-| State | Solid `createSignal`, `useState` | `signal`, `derived`, `effect`, `watch`, `batch` |
+| State | Solid `createSignal`, `useState` | `signal`, `derived`, `memo`, `effect`, `watch`, `batch` |
 | Components | Solid, React | `component(\|\| { setup; move \|_, _\| render })`, `.key()`, `component_props` |
 | Context | `useContext` | `provide_context`, `use_context` |
 | Lists | `<For>`, `key` | `keyed` (state kept on reorder), `virtual_list` (100k+ rows) |
@@ -79,13 +79,13 @@ Signals are `Copy`, so they move straight into handlers, effects, async tasks an
 | Commands & undo | | `Command`s with a shortcut, menu item and palette entry; undo history |
 | Shortcuts | | `shortcut("mod-k", ..)`, scoped to the component |
 | Persistence | `localStorage` | `persisted("key", default)` |
-| Fonts | `next/font` | `RippletApp::font(include_bytes!(..))` |
+| Fonts | `next/font` | `App::font(include_bytes!(..))` |
 | Automation | | `--run` from the command line, MCP for AI agents, both through the same commands |
 | Shipping | | Packages for Linux, macOS and Windows; signed updates with `ripplet-update` |
 | Motion & pixels | | `Spring`, `Tween`, `paint::FrameImages` |
 | Panels & editors | | split panes, tabs, docking, trees, `Viewport` (zoom and pan), timeline, data grid, property inspector |
 | Drag & drop | | between elements, files from other apps, images on the clipboard |
-| Unsaved work | | `unsaved::guard` asks before closing, `crash_recovery` restores after a crash |
+| Unsaved work | | `unsaved::guard` asks before closing, `recovery` restores after a crash |
 | Testing | Testing Library | `testing::{mount, click, type_text, press}` in headless windows, picture tests |
 | Tracing | | `testing::trace()`: what each step made the app do, and `trace.why(..)` |
 | Devtools | React Devtools | see components redraw and why, render counts, the signal graph |
@@ -138,7 +138,7 @@ opt-level = 2
 use ripplet::prelude::*;
 
 fn main() {
-    RippletApp::new("Hello").run(|| {
+    App::new("Hello").run(|| {
         Router::new()
             .route("/", |_| home())
             .route("/users/:id", |p| user(p.get("id").unwrap()))

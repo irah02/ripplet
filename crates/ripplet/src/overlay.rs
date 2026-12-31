@@ -17,7 +17,7 @@
 //! # }
 //! ```
 //!
-//! [`crate::RippletApp`] renders the toast layer for you. If you embed Ripplet in an
+//! [`crate::App`] renders the toast layer for you. If you embed Ripplet in an
 //! existing GPUI app, render [`toaster()`] once at the top of your window.
 
 use std::cell::{Cell, RefCell};
@@ -103,7 +103,7 @@ pub mod toast {
             }
         });
         if crate::scheduler::is_installed() {
-            crate::scheduler::spawn_ui(async move {
+            crate::scheduler::spawn_local(async move {
                 crate::scheduler::sleep(DURATION).await;
                 dismiss(id);
             })

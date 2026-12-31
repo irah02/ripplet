@@ -31,7 +31,7 @@ use std::rc::Rc;
 use gpui::{AnyElement, IntoElement, ParentElement, SharedString, Styled, Task, div};
 use ripplet_reactive::{Signal, effect, on_cleanup, signal, untrack};
 
-use crate::scheduler::spawn_ui;
+use crate::scheduler::spawn_local;
 
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -139,6 +139,9 @@ impl<T: Clone + 'static> Resource<T> {
 
 /// Fetches whenever `source()` changes, to another value. A new fetch cancels the one in
 /// flight; disposing the owning component cancels it too.
+///
+/// For work on a background thread, or a single run, see the table at
+/// [`spawn_local`](crate::spawn_local).
 pub fn resource<S, T, E, Fut>(
     source: impl Fn() -> S + 'static,
     fetcher: impl Fn(S) -> Fut + 'static,
@@ -180,7 +183,7 @@ where
         // Only `source` is a dependency: signals the fetcher reads while
         // building its future must not trigger refetches.
         let future = untrack(|| fetcher(input));
-        let task = spawn_ui(async move {
+        let task = spawn_local(async move {
             let next = match future.await {
                 Ok(value) => AsyncState::Ready(value),
                 Err(error) => AsyncState::Failed(error.to_string().into()),

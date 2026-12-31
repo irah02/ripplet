@@ -90,7 +90,7 @@ fn spawn_tokio_results_can_be_awaited_from_ui_code(cx: &mut TestAppContext) {
     let cx = mount(cx, || {
         component(|| {
             let answer = signal(0u64);
-            spawn_ui(async move {
+            spawn_local(async move {
                 let n = spawn_tokio(async {
                     // Needs a tokio runtime: tokio's own timer.
                     tokio_sleep().await;

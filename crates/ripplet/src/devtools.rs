@@ -1,12 +1,12 @@
 //! Devtools: live reactive-node counts, per-component render stats, a frame
 //! time HUD and a Performance tab.
 //!
-//! Turn it on with [`RippletApp::devtools`](crate::RippletApp::devtools) or by running
+//! Turn it on with [`App::devtools`](crate::App::devtools) or by running
 //! the app with `RIPPLET_DEVTOOLS=1`, then press Ctrl+Shift+D (Cmd+Shift+D
 //! on macOS) to show the panel. `RIPPLET_DEVTOOLS=open` starts with it shown,
 //! `RIPPLET_DEVTOOLS=graph` on its Graph tab, and `RIPPLET_DEVTOOLS=perf` with
 //! the performance HUD on. The HUD can also be turned on with
-//! [`RippletApp::perf_hud`](crate::RippletApp::perf_hud), the `devtools.perf_hud` command
+//! [`App::perf_hud`](crate::App::perf_hud), the `devtools.perf_hud` command
 //! (Ctrl+Shift+H / Cmd+Shift+H on macOS) or [`perf_hud`]. While devtools are
 //! off, the hooks cost one flag check.
 //!
@@ -49,7 +49,7 @@ use crate::tree::{TreeItem, tree_view};
 
 use crate::command::{self, Command};
 use crate::component::{Component, component};
-use crate::scheduler::{sleep, spawn_ui};
+use crate::scheduler::{sleep, spawn_local};
 use crate::ui::{Theme, use_theme};
 
 mod perf;
@@ -81,7 +81,7 @@ thread_local! {
     static PERF_HUD_CONFIGURED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Starts collecting stats on this thread. [`RippletApp::devtools`](crate::RippletApp::devtools)
+/// Starts collecting stats on this thread. [`App::devtools`](crate::App::devtools)
 /// calls it; call it yourself in tests.
 pub fn enable() {
     ENABLED.with(|e| e.set(true));
@@ -103,7 +103,7 @@ fn hud_signal() -> Signal<bool> {
 }
 
 /// Shows or hides the performance HUD on this thread. Turning it on also
-/// enables devtools. [`RippletApp::perf_hud`](crate::RippletApp::perf_hud) calls this;
+/// enables devtools. [`App::perf_hud`](crate::App::perf_hud) calls this;
 /// `RIPPLET_DEVTOOLS=perf` and the `devtools.perf_hud` command toggle it too.
 pub fn perf_hud(on: bool) {
     if on {
@@ -784,7 +784,7 @@ pub(crate) fn panel() -> Component {
         );
         // Refresh twice a second while the panel or HUD is showing. Dropping
         // the task stops it.
-        let task = spawn_ui(async move {
+        let task = spawn_local(async move {
             loop {
                 sleep(Duration::from_millis(500)).await;
                 if open.get_untracked() || hud_signal().get_untracked() {

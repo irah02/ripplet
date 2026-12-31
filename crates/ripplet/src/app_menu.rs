@@ -202,7 +202,7 @@ fn bind_shown_keys(actions: &[(Action, Option<SharedString>)], cx: &mut gpui::Ap
 /// whenever items should change (labels, `disabled`): the native menu bar
 /// doesn't track signals by itself.
 ///
-/// On macOS an app with [`quit_on_close(false)`](crate::RippletApp::quit_on_close)
+/// On macOS an app with [`quit_on_close(false)`](crate::App::quit_on_close)
 /// keeps its menus when its last window is closed. Items work there too, but
 /// signals made in that window are gone: use only state made outside it.
 pub fn app_menus_once(cx: &mut gpui::App, menus: Vec<AppMenu>) {
@@ -278,7 +278,7 @@ pub fn app_menus(cx: &mut gpui::App, build: impl Fn() -> Vec<AppMenu> + 'static)
         // Not inside whatever update triggered this effect: GPUI's app is
         // borrowed there.
         let app = app.clone();
-        crate::spawn_ui(async move { app.update(|cx| app_menus_once(cx, menus)) }).detach();
+        crate::spawn_local(async move { app.update(|cx| app_menus_once(cx, menus)) }).detach();
     });
 }
 

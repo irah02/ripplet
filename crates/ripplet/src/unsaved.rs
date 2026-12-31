@@ -30,7 +30,7 @@
 //!     }
 //!     fn save(&self, id: &u32) -> Task<Saved> {
 //!         let (notes, id, text) = (*self, *id, self.open.get(id));
-//!         spawn_ui(async move {
+//!         spawn_local(async move {
 //!             let Some(path) = ripplet::dialogs::save(PathBuf::from("."), None).await else {
 //!                 return Saved::Cancelled;
 //!             };
@@ -61,7 +61,7 @@
 //!
 //! It can't ask when the system ends the app without asking: quitting from
 //! the Mac's Dock, logging out, or a signal. Keep backups for those with
-//! [`crash_recovery`](crate::crash_recovery), which writes a last one on the way out.
+//! [`recovery`](crate::recovery), which writes a last one on the way out.
 
 use std::rc::Rc;
 
@@ -70,7 +70,7 @@ use gpui::{App, FontWeight, Task, Window, div, px};
 
 use crate::scheduler::with_app_later;
 use crate::ui::{Variant, button, use_theme};
-use crate::{Component, Signal, batch, modal, signal, spawn_ui, toast, untrack};
+use crate::{Component, Signal, batch, modal, signal, spawn_local, toast, untrack};
 
 /// How saving went.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,7 +99,7 @@ pub trait Documents: 'static {
     fn is_unsaved(&self, id: &Self::Id) -> bool;
 
     /// Saves it, asking where if need be. `Task::ready` if that is done at
-    /// once, or a [`spawn_ui`].
+    /// once, or a [`spawn_local`].
     fn save(&self, id: &Self::Id) -> Task<Saved>;
 
     /// Closes it, whatever is unsaved in it: the user has decided.
@@ -116,7 +116,7 @@ pub trait Documents: 'static {
     }
 
     /// The user chose "Don't save", and it is final: the document closes or
-    /// the app quits now. A backup made by [`crash_recovery`](crate::crash_recovery) is
+    /// the app quits now. A backup made by [`recovery`](crate::recovery) is
     /// deleted without this.
     fn discarded(&self, _id: &Self::Id) {}
 
@@ -174,7 +174,7 @@ pub fn guard<D: Documents>(documents: D) -> Guard<D> {
 
 fn gave_up<D: Documents>(docs: &D, id: &D::Id) {
     docs.discarded(id);
-    crate::crash_recovery::gave_up::<D>(id);
+    crate::recovery::gave_up::<D>(id);
 }
 
 /// Asks before unsaved work is lost; made by [`guard`]. `Copy`.
@@ -267,7 +267,7 @@ impl<D: Documents> Guard<D> {
         let round = self.round.get_untracked();
         let saving = untrack(|| self.docs().save(&q.about));
         self.saving.set(true);
-        spawn_ui(async move {
+        spawn_local(async move {
             let saved = saving.await;
             if !guard.is_current(round) {
                 return;
@@ -386,7 +386,7 @@ impl<D: Documents> Guard<D> {
         self.next_round();
         let Some(busy) = untrack(|| self.docs().busy()) else { return self.go_on(goal) };
         let (guard, round) = (*self, self.round.get_untracked());
-        spawn_ui(async move {
+        spawn_local(async move {
             busy.await;
             // Unless something else was asked for meanwhile.
             if guard.round.is_alive() && guard.round.get_untracked() == round {

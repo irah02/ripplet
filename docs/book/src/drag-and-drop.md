@@ -45,7 +45,7 @@ is async:
 clipboard::write_text("Hello");
 clipboard::write_image(clipboard::ImageFormat::Png, png_bytes);
 
-spawn_ui(async move {
+spawn_local(async move {
     if let Some(image) = clipboard::read_image().await {
         insert(image.bytes);
     }
