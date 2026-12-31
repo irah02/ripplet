@@ -77,6 +77,7 @@ one.
 
 ### Fixed
 
+- A long toast wraps inside its box. It ran out of the window on one line.
 - Text replaced while someone selects in it with the mouse could end the app, if it had letters such as "é".
 - ↑ and ↓ work in a `number_field`, with Shift for ten times as much. They only moved the cursor before.
 - An edit in a `DataGrid` stays with its row when rows are added or removed meanwhile. It could change another record.

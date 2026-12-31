@@ -200,8 +200,14 @@ pub fn toaster() -> Component {
                         .text_sm()
                         .cursor_pointer()
                         .on_click(move |_, _, _| toast::dismiss(id))
-                        .child(div().size(px(8.)).rounded_full().bg(accent))
-                        .child(toast.message)
+                        .child(div().flex_none().size(px(8.)).rounded_full().bg(accent))
+                        // May be narrower than its text, so a long message wraps.
+                        .child(
+                            div()
+                                .debug_selector(move || format!("toast-text-{id}"))
+                                .min_w_0()
+                                .child(toast.message),
+                        )
                 }),
             )
         }

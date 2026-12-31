@@ -213,3 +213,16 @@ fn a_form_cleared_and_reset_at_once_shows_no_errors(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(shown.get_untracked(), None);
 }
+
+#[gpui::test]
+fn a_long_toast_stays_in_the_window(cx: &mut TestAppContext) {
+    let cx = mount_app(cx, || component(|| |_, _| sized(div())));
+    let long = "Couldn't read /home/someone/a/rather/long/folder/name/and/then/the/file.pdf: No such file or directory";
+    let text = |id| -> &'static str { format!("toast-text-{id}").leak() };
+    let (short, long) = (text(toast::info("Saved")), text(toast::error(long)));
+    settle(cx);
+    let (line, wrapped) = (cx.debug_bounds(short).unwrap(), cx.debug_bounds(long).unwrap());
+    let right = cx.update(|window, _| window.viewport_size().width);
+    assert!(wrapped.right() < right && wrapped.size.width < px(380.), "{wrapped:?} in {right:?}");
+    assert!(wrapped.size.height >= line.size.height * 2., "{wrapped:?} beside {line:?}");
+}
