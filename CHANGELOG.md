@@ -166,6 +166,8 @@ one.
 - `AsyncImages` keeps pictures that were asked for ahead of time. Beyond its budget it loaded them again without end.
 - A number in an inspector that its type can't hold (-1 in a `u8`) no longer goes on being shown, and a `step` of 0.001
   shows three decimals.
+- A field with `autofocus` that appears in a cached view takes the focus after the frame is drawn. With a screen reader
+  on, a debug build could end there, as when the command palette opened.
 - A click on a clip of a `timeline` with an unsteady hand no longer moves it.
 - Pressing another mouse button over another `drag_area` no longer ends a drag without telling it.
 - In a `viewport` without rulers, a click on a guide near the edge no longer removes it.

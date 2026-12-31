@@ -596,7 +596,10 @@ fn editor(
         let give_back = crate::focus::GiveBack::new(&focus_handle, window);
         if autofocus {
             give_back.remember(window, cx);
-            window.focus(&focus_handle, cx);
+            // Not in the middle of drawing: what had the focus may be drawn
+            // already, and a screen reader would be told of two.
+            let focus_handle = focus_handle.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus_handle, cx));
         }
         let blur = on_blur.map(|on_blur| {
             state.update(cx, |_, cx| {

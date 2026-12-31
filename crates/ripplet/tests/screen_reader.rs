@@ -1,5 +1,8 @@
 //! What a screen reader is told.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::TestAppContext;
 use ripplet::command;
 use ripplet::prelude::*;
@@ -148,4 +151,35 @@ fn editors_have_names_for_what_can_be_clicked(cx: &mut TestAppContext) {
     }
     let unnamed: Vec<_> = all.iter().filter(|s| s.clickable && s.name.is_empty()).collect();
     assert!(unnamed.is_empty(), "{unnamed:#?}");
+}
+
+/// A field that takes the focus as it appears, while something drawn before it has it: a screen
+/// reader is told of one of them. In a debug build GPUI panics about two.
+#[gpui::test]
+fn a_new_field_takes_the_focus_between_two_frames(cx: &mut TestAppContext) {
+    let slot = Rc::new(Cell::new(None));
+    let give = slot.clone();
+    let cx = mount_app(cx, move || {
+        component(move || {
+            let (first, second) = (signal(String::new()), signal(String::new()));
+            let more = signal(false);
+            give.set(Some((second, more)));
+            move |_, _| {
+                div().child(text_input(first).autofocus()).child(
+                    // Made only when it is its turn to be drawn, after the first.
+                    component(move || {
+                        move |_, _| div().when(more.get(), |d| d.child(text_input(second).autofocus()))
+                    })
+                    .cached(StyleRefinement::default().w_full().h(px(60.))),
+                )
+            }
+        })
+    });
+    screen_reader(cx);
+    let (second, more) = slot.get().unwrap();
+    more.set(true);
+    settle(cx);
+    screen_reader(cx);
+    type_text(cx, "here");
+    assert_eq!(second.get_untracked(), "here");
 }
