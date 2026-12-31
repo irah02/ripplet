@@ -1049,3 +1049,43 @@ fn a_row_removed_in_a_batch_can_be_read_until_it_ends() {
     assert_eq!(runs.get(), 2);
     assert!(map.is_empty());
 }
+
+#[test]
+fn writing_a_map_that_is_gone_does_nothing() {
+    let (root, map) = Root::new(|| SignalMap::from_iter_untracked([(1, 'a')]));
+    drop(root);
+    assert!(!map.insert(2, 'b'));
+    assert!(!map.update(&1, |v| *v = 'c'));
+    map.upsert(1, || 'd', |_| ());
+    assert!(!map.remove(&1));
+    map.clear();
+    map.retain(|_, _| false);
+}
+
+#[test]
+fn a_memo_that_panics_makes_its_render_run_again() {
+    let (_root, _) = Root::new(|| {
+        let items = signal(vec![7]);
+        let first = derived(move || items.with(|i| i[0]));
+        let (asked, bump) = counter();
+        let observer = Observer::new(bump);
+        observer.track(|| assert_eq!(first.get(), 7));
+        items.set(vec![]); // the writer has nothing to do with it
+        assert_eq!(asked.get(), 1);
+        assert!(!panic_of(|| observer.track(|| _ = first.get())).is_empty());
+        items.set(vec![8]);
+        assert_eq!(asked.get(), 2, "and again once it can work");
+        observer.track(|| assert_eq!(first.get(), 8));
+    });
+}
+
+#[test]
+fn writing_what_a_memo_reads_inside_its_with_says_so() {
+    let (_root, _) = Root::new(|| {
+        let n = signal(1);
+        let double = derived(move || n.get() * 2);
+        effect(move || _ = double.get());
+        let said = panic_of(|| double.with(|_| n.set(2)));
+        assert!(said.contains("inside that memo's own `with`") && said.contains("tests.rs"), "{said}");
+    });
+}

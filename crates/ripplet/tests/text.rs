@@ -243,3 +243,117 @@ fn is_as_tall_as_its_lines_in_a_line_height_of_its_own(cx: &mut TestAppContext) 
     slot.get().unwrap().set("a\nb\nc".into());
     assert_eq!(height(cx) - one, 100.);
 }
+
+#[gpui::test]
+fn the_keys_that_everyone_knows(cx: &mut TestAppContext) {
+    let (cx, f) = mount_area(cx, |a| a.rows(1, 3));
+    type_text(cx, "ab");
+    press(cx, "shift-backspace");
+    assert_eq!(f.value.get_untracked(), "a", "Shift may still be down");
+    f.value.set("one\ntwo\nthree\nfour\nfive".into());
+    settle(cx);
+    press(cx, &format!("{MOD}-home"));
+    press(cx, "pagedown");
+    type_text(cx, "X");
+    assert_eq!(f.value.get_untracked(), "one\ntwo\nXthree\nfour\nfive", "a page of three rows, less one");
+    press(cx, if cfg!(target_os = "macos") { "cmd-shift-down" } else { "ctrl-shift-end" });
+    press(cx, "delete");
+    assert_eq!(f.value.get_untracked(), "one\ntwo\nX");
+}
+
+#[gpui::test]
+fn home_and_end_stay_in_a_wrapped_row(cx: &mut TestAppContext) {
+    let (cx, f) = mount_area(cx, |a| a.rows(1, 9));
+    let text = "word ".repeat(30);
+    f.value.set(text.clone());
+    settle(cx);
+    press(cx, &format!("{MOD}-home"));
+    press(cx, "end");
+    type_text(cx, "|");
+    let end = f.value.get_untracked().find('|').unwrap();
+    assert!(end > 5 && end < text.len() - 5, "the end of the row, not of the text: {end}");
+    press(cx, "down");
+    press(cx, "home");
+    type_text(cx, "<");
+    let start = f.value.get_untracked().find('<').unwrap();
+    assert!(start > end && start < text.len(), "the start of the second row: {start}");
+}
+
+#[gpui::test]
+fn the_cursor_stays_when_the_app_changes_the_text(cx: &mut TestAppContext) {
+    let (cx, f) = mount_area(cx, |a| a);
+    type_text(cx, "hello");
+    press(cx, "left");
+    press(cx, "left");
+    f.value.set("HELLO".into());
+    settle(cx);
+    type_text(cx, "-");
+    assert_eq!(f.value.get_untracked(), "HEL-LO");
+    f.value.set("another text".into());
+    settle(cx);
+    f.value.set(String::new());
+    settle(cx);
+    type_text(cx, "x");
+    assert_eq!(f.value.get_untracked(), "x");
+}
+
+#[gpui::test]
+fn the_mouse_selects_words_and_lines_and_goes_on_outside(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, point, px};
+    let (cx, f) = mount_area(cx, |a| a.rows(3, 3));
+    f.value.set("alpha beta gamma\nsecond line".into());
+    settle(cx);
+    let area = cx.debug_bounds("area").unwrap();
+    let at = area.origin + point(px(20.), px(18.));
+    let down = |cx: &mut VisualTestContext, click_count| {
+        cx.simulate_event(MouseDownEvent { position: at, click_count, ..Default::default() });
+        settle(cx);
+    };
+    let to = |cx: &mut VisualTestContext, position, held: bool| {
+        let pressed_button = held.then_some(MouseButton::Left);
+        cx.simulate_event(MouseMoveEvent { position, pressed_button, modifiers: Modifiers::default() });
+        settle(cx);
+    };
+    let up = |cx: &mut VisualTestContext, position| {
+        cx.simulate_event(MouseUpEvent { position, click_count: 1, ..Default::default() });
+        settle(cx);
+    };
+    let typed = |cx: &mut VisualTestContext| {
+        type_text(cx, "_");
+        let text = f.value.get_untracked();
+        press(cx, &format!("{MOD}-z"));
+        text
+    };
+    down(cx, 2);
+    up(cx, at);
+    assert_eq!(typed(cx), "_ beta gamma\nsecond line", "a word");
+    down(cx, 3);
+    up(cx, at);
+    assert_eq!(typed(cx), "_\nsecond line", "a line");
+    // Far below the field, with the button down.
+    down(cx, 2);
+    to(cx, area.bottom_right() + point(px(200.), px(200.)), true);
+    up(cx, area.bottom_right() + point(px(200.), px(200.)));
+    assert_eq!(typed(cx), "_", "from the word to the end");
+    // The button came up where nobody saw it.
+    down(cx, 2);
+    to(cx, area.bottom_right(), false);
+    assert_eq!(typed(cx), "_ beta gamma\nsecond line");
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn the_middle_button_pastes_what_is_selected(cx: &mut TestAppContext) {
+    use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, point, px};
+    let (cx, f) = mount_area(cx, |a| a);
+    f.value.set("copy me".into());
+    settle(cx);
+    let at = cx.debug_bounds("area").unwrap().origin + point(px(14.), px(18.));
+    cx.simulate_event(MouseDownEvent { position: at, click_count: 2, ..Default::default() });
+    cx.simulate_event(MouseUpEvent { position: at, click_count: 2, ..Default::default() });
+    settle(cx);
+    let button = MouseButton::Middle;
+    cx.simulate_event(MouseDownEvent { position: at, button, click_count: 1, ..Default::default() });
+    settle(cx);
+    assert_eq!(f.value.get_untracked(), "copycopy me");
+}

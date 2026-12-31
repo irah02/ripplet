@@ -124,6 +124,9 @@ pub fn press(cx: &mut VisualTestContext, keys: &str) {
 pub fn settle(cx: &mut VisualTestContext) {
     let _step = crate::trace::step(|| "settle".to_string());
     cx.run_until_parked();
+    // The test platform draws a window that needs it at the next update.
+    cx.update(|_, _| {});
+    cx.run_until_parked();
 }
 
 /// Records what this thread does from now until the returned [`Trace`] is

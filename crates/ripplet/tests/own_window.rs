@@ -107,3 +107,70 @@ fn notifications_work_without_a_window(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(*log.borrow(), ["window: false"]);
 }
+
+#[gpui::test]
+fn a_toast_is_shown_in_the_window_it_is_about(cx: &mut TestAppContext) {
+    cx.update(ripplet::init);
+    let log = Log::default();
+    let (first, second) = (open(cx, "first", &log), open(cx, "second", &log));
+    first.update(cx, |_, window, _| window.activate_window()).unwrap();
+    cx.run_until_parked();
+    let toast: &'static str = format!("toast-{}", toast::info("Saved")).leak();
+    cx.run_until_parked();
+    let shows = |cx: &mut TestAppContext, window: AnyWindowHandle| {
+        let mut cx = VisualTestContext::from_window(window, cx);
+        settle(&mut cx);
+        ripplet::testing::exists(&mut cx, toast)
+    };
+    assert!(shows(cx, first));
+    assert!(!shows(cx, second));
+    first.update(cx, |_, window, _| window.remove_window()).unwrap();
+    cx.run_until_parked();
+    let mut cx = VisualTestContext::from_window(second, cx);
+    cx.update(|window, _| window.refresh());
+    settle(&mut cx);
+    assert!(ripplet::testing::exists(&mut cx, toast), "its window is gone: the others show it");
+}
+
+#[gpui::test]
+fn a_drag_belongs_to_the_window_it_started_in(cx: &mut TestAppContext) {
+    cx.update(ripplet::init);
+    let log = Log::default();
+    let drags = |cx: &mut TestAppContext, name: &'static str| {
+        let (log, got) = (log.clone(), Rc::new(RefCell::new(None)));
+        let into = got.clone();
+        cx.update(|cx| {
+            let opening = open_window(cx, NewWindow::new(name), move || {
+                component(move || {
+                    let ticks = signal(0);
+                    move |_, _| {
+                        let _ = ticks.get();
+                        let log = log.clone();
+                        drag_area("canvas", move |e, _, _| {
+                            log.borrow_mut().push(format!("{name} {:?}", e.phase));
+                            ticks.update(|t| *t += 1);
+                        })
+                        .size_full()
+                    }
+                })
+            });
+            cx.spawn(async move |_| *into.borrow_mut() = Some(opening.await.expect("opens"))).detach();
+        });
+        cx.run_until_parked();
+        let window: Option<AnyWindowHandle> = got.borrow_mut().take();
+        window.expect("the window is given back")
+    };
+    let (one, two) = (drags(cx, "one"), drags(cx, "two"));
+    let at = |x: f32| gpui::point(px(x), px(60.));
+    let mut first = VisualTestContext::from_window(one, cx);
+    first.simulate_mouse_down(at(50.), gpui::MouseButton::Left, Default::default());
+    settle(&mut first);
+    // The other window draws an area of the same name meanwhile.
+    let mut second = VisualTestContext::from_window(two, cx);
+    second.update(|window, _| window.refresh());
+    settle(&mut second);
+    first.simulate_mouse_move(at(70.), gpui::MouseButton::Left, Default::default());
+    first.simulate_mouse_up(at(70.), gpui::MouseButton::Left, Default::default());
+    settle(&mut first);
+    assert_eq!(*log.borrow(), ["one Start", "one Move", "one End"]);
+}

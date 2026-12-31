@@ -136,6 +136,18 @@ impl Viewport {
         self.content.set((width, height));
     }
 
+    /// The view's size, from the frame that is drawn.
+    fn measured(&self, view: (f32, f32)) {
+        // Moved before it was ever drawn: that was about the middle of the view.
+        if self.view.get_untracked() == (0., 0.)
+            && let Some((zoom, (x, y))) = self.placed.get_untracked()
+        {
+            self.view.set(view);
+            return self.place(zoom, (x + view.0 / 2., y + view.1 / 2.));
+        }
+        self.view.set(view);
+    }
+
     /// The current mapping (tracked).
     pub fn map(&self) -> ViewportMap {
         let view = self.view.get();
@@ -400,7 +412,7 @@ impl RenderOnce for ViewportView {
             move |b, window, _| {
                 corner.set(b.origin);
                 if state.view.is_alive() {
-                    state.view.set((b.size.width.into(), b.size.height.into()));
+                    state.measured((b.size.width.into(), b.size.height.into()));
                 }
                 window.insert_hitbox(b, HitboxBehavior::Normal)
             },

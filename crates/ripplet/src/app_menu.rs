@@ -30,6 +30,7 @@
 //! ```
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 
 use gpui::{
     InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div,
@@ -45,12 +46,23 @@ use crate::ui::use_theme;
 pub struct AppMenu {
     name: SharedString,
     items: Vec<MenuItem>,
+    application: bool,
 }
 
 impl AppMenu {
     /// A menu titled `name` with `items`, in order.
     pub fn new(name: impl Into<SharedString>, items: Vec<MenuItem>) -> Self {
-        AppMenu { name: name.into(), items }
+        AppMenu { name: name.into(), items, application: false }
+    }
+
+    /// The first menu on macOS, which the system shows under the app's name:
+    /// About, Preferences, Quit. It isn't shown elsewhere.
+    ///
+    /// Without one, Ripplet makes it, of what every Mac app has there: Hide,
+    /// Hide Others, Show All and Quit. That Quit is your own menu item of
+    /// that name, moved there, or else ends the app.
+    pub fn application(items: Vec<MenuItem>) -> Self {
+        AppMenu { name: SharedString::default(), items, application: true }
     }
 }
 
@@ -60,11 +72,19 @@ impl AppMenu {
 #[action(namespace = ripplet, no_json)]
 pub(crate) struct RunMenuItem {
     id: usize,
+    /// Its shortcut. macOS shows the one that is bound to an equal action.
+    keys: Option<SharedString>,
+}
+
+/// A native item's own shortcuts are GPUI key bindings, which stay for good.
+/// One of a menu that has changed since must not run what is now in its place.
+fn action_of(item: &RunMenuItem) -> Option<Action> {
+    with_registry(|r| r.actions.get(item.id).filter(|(_, keys)| *keys == item.keys).map(|(a, _)| a.clone()))
 }
 
 struct Registry {
     menus: Vec<AppMenu>,
-    actions: Vec<Action>,
+    actions: Vec<(Action, Option<SharedString>)>,
     /// Bumped on every `set_app_menus`, so `menu_bar` re-renders.
     revision: Signal<u64>,
 }
@@ -97,7 +117,10 @@ fn app_signal() -> Signal<u64> {
 }
 
 /// `items` for the native menu bar; what they run goes to `actions`.
-fn native_items(items: &[MenuItem], actions: &mut Vec<Action>) -> Vec<gpui::MenuItem> {
+fn native_items(
+    items: &[MenuItem],
+    actions: &mut Vec<(Action, Option<SharedString>)>,
+) -> Vec<gpui::MenuItem> {
     let native = |item: &MenuItem| {
         if item.is_submenu() {
             let menu = gpui::Menu::new(item.label.clone())
@@ -107,16 +130,72 @@ fn native_items(items: &[MenuItem], actions: &mut Vec<Action>) -> Vec<gpui::Menu
         }
         let Some(action) = item.action.clone() else { return gpui::MenuItem::separator() };
         let id = actions.len();
-        actions.push(action);
+        let keys = item.keys.clone().filter(|_| !item.disabled);
+        actions.push((action, keys.clone()));
         gpui::MenuItem::Action {
             name: item.label.clone(),
-            action: Box::new(RunMenuItem { id }),
+            action: Box::new(RunMenuItem { id, keys }),
             os_action: None,
             checked: false,
             disabled: item.disabled,
         }
     };
     items.iter().map(native).collect()
+}
+
+/// The menus as macOS wants them: the application's own first.
+fn mac_menus(mut menus: Vec<AppMenu>) -> Vec<AppMenu> {
+    if let Some(i) = menus.iter().position(|m| m.application) {
+        let own = menus.remove(i);
+        menus.insert(0, own);
+        return menus;
+    }
+    let is_quit = |i: &MenuItem| i.action.is_some() && i.label == "Quit";
+    let quit = menus.iter_mut().find_map(|m| {
+        let i = m.items.iter().position(is_quit)?;
+        let quit = m.items.remove(i);
+        // Nor the line that set it apart.
+        if i == m.items.len() && m.items.last().is_some_and(MenuItem::is_separator) {
+            m.items.pop();
+        }
+        Some(quit)
+    });
+    menus.retain(|m| !m.items.is_empty());
+    let quit = quit.unwrap_or_else(|| MenuItem::with_app("Quit", |_, cx| cx.quit()).keys("cmd-q"));
+    let items = vec![
+        MenuItem::with_app("Hide", |_, cx| cx.hide()).keys("cmd-h"),
+        MenuItem::with_app("Hide Others", |_, cx| cx.hide_other_apps()).keys("cmd-alt-h"),
+        MenuItem::with_app("Show All", |_, cx| cx.unhide_other_apps()),
+        MenuItem::separator(),
+        quit,
+    ];
+    menus.insert(0, AppMenu::application(items));
+    menus
+}
+
+/// Has the native menus show the shortcuts of `actions`. The keys reach the
+/// app's own shortcuts before these bindings.
+fn bind_shown_keys(actions: &[(Action, Option<SharedString>)], cx: &mut gpui::App) {
+    thread_local! {
+        static BOUND: RefCell<HashSet<(usize, SharedString)>> = RefCell::default();
+    }
+    let new = actions.iter().enumerate().filter_map(|(id, (_, keys))| {
+        let keys = keys.clone()?;
+        // One that types text stays with the text fields.
+        if !["mod-", "cmd-", "ctrl-"].iter().any(|m| keys.to_lowercase().contains(m)) {
+            return None;
+        }
+        BOUND.with_borrow_mut(|b| b.insert((id, keys.clone()))).then_some((id, keys))
+    });
+    let bindings: Vec<_> = new
+        .map(|(id, keys)| {
+            let native = keys.to_lowercase().replace("mod-", "cmd-").replace("option-", "alt-");
+            let outside_text = Some("!RippletInput");
+            // Each is bound once, so little is kept.
+            gpui::KeyBinding::new(native.leak(), RunMenuItem { id, keys: Some(keys) }, outside_text)
+        })
+        .collect();
+    cx.bind_keys(bindings);
 }
 
 /// Sets the application's menus, replacing any set before. Call it again
@@ -127,9 +206,11 @@ fn native_items(items: &[MenuItem], actions: &mut Vec<Action>) -> Vec<gpui::Menu
 /// keeps its menus when its last window is closed. Items work there too, but
 /// signals made in that window are gone: use only state made outside it.
 pub fn set_app_menus(cx: &mut gpui::App, menus: Vec<AppMenu>) {
+    let mac = cfg!(target_os = "macos");
+    let shown = if mac { mac_menus(menus.clone()) } else { menus.clone() };
     let (native, revision) = with_registry(|r| {
         r.actions.clear();
-        let native: Vec<gpui::Menu> = menus
+        let native: Vec<gpui::Menu> = shown
             .iter()
             .map(|m| gpui::Menu::new(m.name.clone()).items(native_items(&m.items, &mut r.actions)))
             .collect();
@@ -138,6 +219,10 @@ pub fn set_app_menus(cx: &mut gpui::App, menus: Vec<AppMenu>) {
     });
     // Outside the registry's borrow: this may run effects that read the menus.
     revision.update(|n| *n += 1);
+    if mac {
+        let actions = with_registry(|r| r.actions.clone());
+        bind_shown_keys(&actions, cx);
+    }
     cx.set_menus(native);
 }
 
@@ -211,7 +296,7 @@ pub(crate) fn install(cx: &mut gpui::App) {
                 }
                 // On macOS the menus stay when every window is closed.
                 None => {
-                    if let Some(action) = with_registry(|r| r.actions.get(item.id).cloned()) {
+                    if let Some(action) = action_of(&item) {
                         action(None, cx);
                     }
                 }
@@ -222,8 +307,45 @@ pub(crate) fn install(cx: &mut gpui::App) {
 
 /// Handler for [`RunMenuItem`], installed on every window's root.
 pub(crate) fn run_menu_item(item: &RunMenuItem, window: &mut gpui::Window, cx: &mut gpui::App) {
-    if let Some(action) = with_registry(|r| r.actions.get(item.id).cloned()) {
+    if let Some(action) = action_of(item) {
         crate::menu::run_action(&action, window, cx);
+    }
+}
+
+/// The keys of a menu bar you draw yourself, for the menus whose `open`
+/// signals `menus` gives, from left to right: F10 opens the first, Left and
+/// Right go from an open one to the next. [`menu_bar`] has them. Call it once
+/// in the bar's setup.
+pub fn menu_bar_keys(menus: impl Fn() -> Vec<Signal<bool>> + 'static) {
+    let menus = std::rc::Rc::new(menus);
+    let any = |menus: &[Signal<bool>]| menus.iter().position(|o| o.get_untracked());
+    let all = menus.clone();
+    crate::shortcut::library_shortcut(
+        "f10",
+        || true,
+        move |_, _| {
+            let all = all();
+            match any(&all) {
+                Some(open) => all[open].set(false),
+                None => all.first().into_iter().for_each(|o| o.set(true)),
+            }
+        },
+    );
+    for (keys, step) in [("right", 1), ("left", usize::MAX)] {
+        let (all, there) = (menus.clone(), menus.clone());
+        crate::menu::menu_key(
+            keys,
+            move || any(&there()).is_some(),
+            move |_, _| {
+                let all = all();
+                let Some(open) = any(&all) else { return };
+                let next = open.wrapping_add(step).wrapping_add(all.len()) % all.len();
+                ripplet_reactive::batch(|| {
+                    all[open].set(false);
+                    all[next].set(true);
+                });
+            },
+        );
     }
 }
 
@@ -236,6 +358,10 @@ pub fn menu_bar() -> Component {
         // Signals made while rendering would belong to that render and be
         // disposed by the next one: make them the component's.
         let owner = current_owner();
+        let shown = signal(Vec::new());
+        if !cfg!(target_os = "macos") {
+            menu_bar_keys(move || shown.get_untracked());
+        }
         move |_, _| {
             if cfg!(target_os = "macos") {
                 return div().into_any_element();
@@ -243,13 +369,15 @@ pub fn menu_bar() -> Component {
             let t = use_theme();
             let menus = with_registry(|r| {
                 r.revision.track();
-                r.menus.clone()
+                r.menus.iter().filter(|m| !m.application).cloned().collect::<Vec<_>>()
             });
             let mut opens = opens.borrow_mut();
             while opens.len() < menus.len() {
                 opens.push(with_owner(owner, || signal(false)));
             }
             let all = opens.clone();
+            // Read by the keys alone, never while rendering.
+            shown.set(all[..menus.len()].to_vec());
             div()
                 .w_full()
                 .h(use_theme().scaled(30.))
@@ -324,9 +452,56 @@ mod tests {
             let item =
                 MenuItem::with_app("New window", move |window, _| into.borrow_mut().push(window.is_some()));
             set_app_menus(cx, vec![AppMenu::new("File", vec![item])]);
-            cx.dispatch_action(&RunMenuItem { id: 0 });
+            cx.dispatch_action(&RunMenuItem { id: 0, keys: None });
         });
         cx.run_until_parked();
         assert_eq!(*ran.borrow(), [false]);
+    }
+
+    fn labels(menu: &AppMenu) -> Vec<String> {
+        menu.items.iter().map(|i| i.label.to_string()).collect()
+    }
+
+    #[test]
+    fn a_mac_gets_a_menu_of_the_application_itself() {
+        let item = |label: &'static str| MenuItem::new(label, || {});
+        let file = || AppMenu::new("File", vec![item("New"), MenuItem::separator(), item("Quit")]);
+        let menus = mac_menus(vec![file(), AppMenu::new("Edit", vec![item("Undo")])]);
+        assert_eq!(labels(&menus[0]), ["Hide", "Hide Others", "Show All", "", "Quit"]);
+        assert_eq!(labels(&menus[1]), ["New"], "the Quit has moved, and its line is gone");
+        assert_eq!(menus.len(), 3);
+
+        // Only a Quit in it: no empty menu stays.
+        assert_eq!(mac_menus(vec![AppMenu::new("File", vec![item("Quit")])]).len(), 1);
+
+        // An app with its own keeps everything as it is.
+        let own = AppMenu::application(vec![item("About")]);
+        let menus = mac_menus(vec![file(), own]);
+        assert_eq!((labels(&menus[0]), labels(&menus[1]).len()), (vec!["About".to_string()], 3));
+    }
+
+    #[gpui::test]
+    fn native_items_show_their_keys_and_run_only_themselves(cx: &mut gpui::TestAppContext) {
+        let ran: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+        let item = |label: &'static str| {
+            let ran = ran.clone();
+            MenuItem::new(label, move || ran.borrow_mut().push(label))
+        };
+        cx.update(|cx| {
+            crate::init(cx);
+            set_app_menus(cx, vec![AppMenu::new("File", vec![item("Save").keys("cmd-s")])]);
+            let actions = with_registry(|r| r.actions.clone());
+            bind_shown_keys(&actions, cx);
+            let save = RunMenuItem { id: 0, keys: Some("cmd-s".into()) };
+            let keymap = cx.key_bindings();
+            assert_eq!(keymap.borrow().bindings_for_action(&save).count(), 1);
+            cx.dispatch_action(&save);
+            // Another item is in its place now: the old keys must not run it.
+            set_app_menus(cx, vec![AppMenu::new("File", vec![item("Delete").keys("cmd-d")])]);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| cx.dispatch_action(&RunMenuItem { id: 0, keys: Some("cmd-s".into()) }));
+        cx.run_until_parked();
+        assert_eq!(*ran.borrow(), [] as [&str; 0], "Save ran after the menus had changed");
     }
 }

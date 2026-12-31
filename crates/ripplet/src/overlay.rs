@@ -57,6 +57,8 @@ pub struct Toast {
     pub kind: ToastKind,
     /// The text shown.
     pub message: SharedString,
+    /// The window it is shown in; none is every window.
+    window: Option<gpui::WindowId>,
 }
 
 thread_local! {
@@ -84,15 +86,17 @@ pub mod toast {
     /// How long a toast stays up.
     pub const DURATION: Duration = Duration::from_millis(4000);
 
-    /// Shows a toast; it dismisses itself after [`DURATION`]. Returns its id.
+    /// Shows a toast in the window the user is in, or that the running code
+    /// belongs to. It dismisses itself after [`DURATION`]. Returns its id.
     pub fn show(kind: ToastKind, message: impl Into<SharedString>) -> u64 {
         let id = NEXT.with(|n| {
             n.set(n.get() + 1);
             n.get()
         });
+        let window = crate::here::current();
         let list = toasts();
         list.update(|l| {
-            l.push(Toast { id, kind, message: message.into() });
+            l.push(Toast { id, kind, message: message.into(), window });
             // Keep the stack short.
             if l.len() > 5 {
                 l.remove(0);
@@ -153,9 +157,14 @@ pub(crate) fn fill_overlay() -> gpui::StyleRefinement {
 /// The toast stack, bottom-right. Click a toast to dismiss it.
 pub fn toaster() -> Component {
     let toaster = component(|| {
-        move |_: &mut Window, _: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let t = use_theme();
-            let list = toasts().get();
+            let here = window.window_handle().window_id();
+            let windows: Vec<_> = cx.windows().iter().map(|w| w.window_id()).collect();
+            // One whose window is closed is shown by the others: it may say
+            // that the document of that window was saved.
+            let shown = |toast: &Toast| toast.window.is_none_or(|w| w == here || !windows.contains(&w));
+            let list: Vec<Toast> = toasts().with(|l| l.iter().filter(|t| shown(t)).cloned().collect());
             div().absolute().bottom_4().right_4().flex().flex_col().gap_2().items_end().children(
                 list.into_iter().map(|toast| {
                     let accent = match toast.kind {

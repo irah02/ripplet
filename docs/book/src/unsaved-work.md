@@ -115,6 +115,9 @@ without saving them, the next start offers to restore them.
 
 * A backup is deleted as soon as its document is saved or closed, or given up
   on in the guard's question.
+* The app makes one more backup as it quits. macOS doesn't let an app ask when it
+  is quit from the Dock or by logging out, and Ctrl+C or a shutdown doesn't wait
+  for an answer either: what was unsaved is offered at the next start.
 * Several copies of the app can run at once: each keeps its own backups, and a
   new one is only offered those of copies that are gone.
 * A restored document is backed up again before its old backup is deleted, so

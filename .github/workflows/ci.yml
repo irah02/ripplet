@@ -117,9 +117,9 @@ jobs:
       # follow GPUI main once gpui-component does: leave it out.
       - name: Use GPUI's main branch
         run: |
-          sed -i -e 's/, "crates\/ripplet-gpui-component"\]/]/' \
+          sed -i -e 's/ "crates\/ripplet-gpui-component",//' \
             -e '/^gpui = /s/"[0-9.]*"/{ git = "https:\/\/github.com\/zed-industries\/gpui", branch = "main" }/' \
-            -e '/^gpui_platform = /s/version = "[0-9.]*"/git = "https:\/\/github.com\/zed-industries\/gpui", branch = "main"/' \
+            -e '/^gpui_platform\(_apple\)\? = /s/version = "[0-9.]*"/git = "https:\/\/github.com\/zed-industries\/gpui", branch = "main"/' \
             Cargo.toml
           cargo tree --workspace --prefix none --format '{p}' | sed 's, (\*)$,,' | grep -E '^gpui(_platform)? ' | sort -u | tee gpui.txt
           # Fail rather than test the released GPUI again without saying so.

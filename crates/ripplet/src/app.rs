@@ -350,6 +350,8 @@ impl App {
             })
             .detach();
             cx.activate(true);
+            #[cfg(unix)]
+            crate::exit::on_signals(cx);
             if let Some((f, mut receive)) = opened {
                 cx.spawn(async move |_| {
                     while let Some(urls) = receive.next().await {
@@ -410,6 +412,32 @@ struct WindowDefaults {
 
 thread_local! {
     static WINDOW_DEFAULTS: std::cell::RefCell<Option<WindowDefaults>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Set when Ripplet chose the graphics card through the environment.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+static GPU_CHOSEN: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// A command that starts another program, like [`std::process::Command::new`].
+///
+/// Use it for programs that show windows, such as `xdg-open`. On Linux,
+/// Ripplet tells its own process which graphics card to use, through the
+/// environment, and programs started otherwise inherit that.
+///
+/// ```no_run
+/// # fn main() -> std::io::Result<()> {
+/// ripplet::program("xdg-open").arg("report.pdf").spawn()?;
+/// # Ok(())
+/// # }
+/// ```
+pub fn program(name: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut command = std::process::Command::new(name);
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    if GPU_CHOSEN.get().is_some() {
+        command.env_remove("VK_LOADER_DRIVERS_SELECT").env_remove("GPUI_DEVICE_ID");
+    }
+    command
 }
 
 /// A window to open with [`open_window`].
@@ -851,6 +879,7 @@ fn prefer_display_gpu() {
         std::env::set_var("VK_LOADER_DRIVERS_SELECT", choice.driver_glob);
         std::env::set_var("GPUI_DEVICE_ID", format!("{:#06x}", choice.device));
     }
+    let _ = GPU_CHOSEN.set(());
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd", test))]

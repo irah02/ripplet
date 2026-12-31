@@ -34,13 +34,18 @@ thread_local! {
     static SCHEDULER: RefCell<Option<Scheduler>> = const { RefCell::new(None) };
 }
 
+struct Installed;
+impl gpui::Global for Installed {}
+
 /// Installs Ripplet into a GPUI app. [`crate::App::run`] does this for you;
 /// call it yourself only when embedding Ripplet components in an existing
 /// GPUI application.
 pub fn init(cx: &mut App) {
-    if SCHEDULER.with(|s| s.borrow().is_some()) {
+    // Per app, not per thread: tests start several on one.
+    if cx.has_global::<Installed>() {
         return;
     }
+    cx.set_global(Installed);
     crate::input::bind_keys(cx);
     crate::shortcut::install(cx);
     crate::focus::install(cx);
@@ -48,8 +53,13 @@ pub fn init(cx: &mut App) {
     crate::motion::install(cx);
     crate::notify::install(cx);
     cx.on_app_quit(|_| {
+        #[cfg(feature = "persist")]
+        let backups = crate::recovery::quit();
         crate::exit::quit();
-        async {}
+        async move {
+            #[cfg(feature = "persist")]
+            backups.await;
+        }
     })
     .detach();
     let (wake, mut woken) = unbounded::<()>();
@@ -135,6 +145,15 @@ pub(crate) fn with_app_later(f: impl FnOnce(&mut App) + 'static) {
 #[cfg(feature = "test-support")]
 pub(crate) fn images_freed() -> usize {
     IMAGES_FREED.with(|n| n.get())
+}
+
+/// `id` is being drawn, with everything that changed so far.
+pub(crate) fn rendered(id: EntityId) {
+    SCHEDULER.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.dirty.remove(&id);
+        }
+    });
 }
 
 pub(crate) fn invalidate(id: EntityId) {

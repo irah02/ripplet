@@ -557,3 +557,47 @@ fn the_innermost_context_menu_opens(cx: &mut TestAppContext) {
     }
     assert_eq!(*log.borrow(), ["rename", "rename"]);
 }
+
+#[gpui::test]
+fn a_menu_bar_works_by_keyboard(cx: &mut TestAppContext) {
+    let chosen: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+    let into = chosen.clone();
+    let cx = mount(cx, move || {
+        component_with(move |_, cx| {
+            let item = |label: &'static str| {
+                let into = into.clone();
+                MenuItem::new(label, move || into.borrow_mut().push(label))
+            };
+            let more = MenuItem::submenu("More", vec![item("Deep")]);
+            set_app_menus(
+                cx,
+                vec![AppMenu::new("File", vec![more, item("New")]), AppMenu::new("Edit", vec![item("Undo")])],
+            );
+            |_, _| div().size_full().child(menu_bar())
+        })
+    });
+    settle(cx);
+    let shown = |cx: &mut gpui::VisualTestContext| {
+        let list = ripplet::testing::screen_reader(cx);
+        ["New", "Undo"]
+            .into_iter()
+            .filter(|l| list.iter().any(|n| format!("{n:?}").contains(*l)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(cx), [] as [&str; 0]);
+    press(cx, "f10");
+    assert_eq!(shown(cx), ["New"]);
+    press(cx, "right");
+    assert_eq!(shown(cx), ["Undo"], "to the next menu");
+    press(cx, "right");
+    assert_eq!(shown(cx), ["New"], "and round");
+    press(cx, "down");
+    press(cx, "right");
+    press(cx, "enter");
+    assert_eq!(*chosen.borrow(), ["Deep"], "but into a submenu first");
+    press(cx, "f10");
+    press(cx, "left");
+    press(cx, "down");
+    press(cx, "enter");
+    assert_eq!(*chosen.borrow(), ["Deep", "Undo"]);
+}

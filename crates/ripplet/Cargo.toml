@@ -32,6 +32,10 @@ ripplet-reactive.workspace = true
 ripplet-macros.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time"], optional = true }
 
+# Ctrl+C and SIGTERM quit the app properly.
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.3"
+
 # The system's reduced-motion setting. The versions GPUI's platforms use.
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
@@ -45,7 +49,7 @@ features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"]
 
 # Its text system, for picture tests: the platform's needs the main thread.
 [target.'cfg(target_os = "macos")'.dependencies]
-gpui_platform_apple = { version = "0.3.0", features = ["font-kit"], optional = true }
+gpui_platform_apple = { workspace = true, optional = true }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

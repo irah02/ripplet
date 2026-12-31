@@ -349,6 +349,7 @@ impl<T> Copy for Memo<T> {}
 /// A memo that receives its previous value (Solid's `createMemo(prev => ...)`).
 #[track_caller]
 pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Memo<T> {
+    let made = std::panic::Location::caller();
     let recompute: runtime::Recompute = Rc::new(move |cell: &RefCell<Box<dyn Any>>| {
         let mismatch = "ripplet: memo type mismatch";
         let (next, changed) = {
@@ -358,7 +359,14 @@ pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Me
             let changed = previous != Some(&next);
             (next, changed)
         };
-        let old = cell.borrow_mut().downcast_mut::<Option<T>>().expect(mismatch).replace(next);
+        let mut slot = cell.try_borrow_mut().unwrap_or_else(|_| {
+            panic!(
+                "ripplet: wrote a signal that the memo made at {made} reads, inside that memo's own `with` \
+                 closure. Write it after the closure has returned"
+            )
+        });
+        let old = slot.downcast_mut::<Option<T>>().expect(mismatch).replace(next);
+        drop(slot);
         drop(old);
         changed
     });
@@ -725,6 +733,7 @@ pub struct TraceNode {
 #[non_exhaustive]
 pub enum TraceEvent {
     /// A signal was written and its readers were notified.
+    #[non_exhaustive]
     Written {
         /// The signal.
         node: TraceNode,
@@ -735,6 +744,7 @@ pub enum TraceEvent {
     /// happens inside it.
     Started(TraceNode),
     /// The innermost memo or effect running has finished, or panicked.
+    #[non_exhaustive]
     Finished {
         /// What ran.
         node: TraceNode,

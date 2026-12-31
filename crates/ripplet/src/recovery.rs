@@ -49,6 +49,11 @@
 //! in the guard's question. Several running copies of the app keep theirs
 //! apart, and one that is started doesn't offer those of one still running.
 //!
+//! The last one is made as the app quits, for when nobody was asked about
+//! unsaved work: macOS doesn't let the app ask when it is quit from the Dock
+//! or the user logs out. Only what [`snapshot`](Recoverable::snapshot) gives
+//! within about 0.2 seconds is in it.
+//!
 //! Backups are as readable as the documents: they are in the `recovery`
 //! folder of [`app_data_dir`](crate::app_data_dir), on Unix for the user
 //! alone. If a document is encrypted, encrypt its [`Snapshot`] too.
@@ -64,6 +69,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use futures::future::LocalBoxFuture;
 use gpui::prelude::*;
 use gpui::{FontWeight, Task, div, px};
 use serde::{Deserialize, Serialize};
@@ -158,6 +164,7 @@ fn start_at<D: Recoverable>(root: Option<PathBuf>, documents: D) -> Recovery<D> 
             documents,
             store: root.map(|root| Arc::new(Store::new(root))),
             kept: RefCell::default(),
+            given_up: RefCell::default(),
             busy: Cell::default(),
             claimed: RefCell::new(claimed),
         })),
@@ -171,6 +178,7 @@ fn start_at<D: Recoverable>(root: Option<PathBuf>, documents: D) -> Recovery<D> 
     let gave_up: GaveUp = Rc::new(move |id| {
         if let Some(id) = id.downcast_ref::<D::Id>() {
             state.forget(id);
+            state.given_up.borrow_mut().push(id.clone());
         }
     });
     let mine = Rc::downgrade(&gave_up);
@@ -179,6 +187,14 @@ fn start_at<D: Recoverable>(root: Option<PathBuf>, documents: D) -> Recovery<D> 
         let _ = GAVE_UP.try_with(|all| {
             all.borrow_mut().retain(|(_, f)| !std::ptr::addr_eq(Rc::as_ptr(f), mine.as_ptr()))
         });
+    });
+    let state = recovery.state.get_untracked();
+    let last: LastRound = Rc::new(move || state.clone().last_round());
+    let mine = Rc::downgrade(&last);
+    LAST_ROUNDS.with_borrow_mut(|all| all.push(last));
+    on_cleanup(move || {
+        let _ = LAST_ROUNDS
+            .try_with(|all| all.borrow_mut().retain(|f| !std::ptr::addr_eq(Rc::as_ptr(f), mine.as_ptr())));
     });
     // Saved and closed documents lose their backup at once, if the app keeps
     // them in signals, and at the next round otherwise.
@@ -209,6 +225,24 @@ fn start_at<D: Recoverable>(root: Option<PathBuf>, documents: D) -> Recovery<D> 
 }
 
 type GaveUp = Rc<dyn Fn(&dyn Any)>;
+type LastRound = Rc<dyn Fn() -> LocalBoxFuture<'static, ()>>;
+
+thread_local! {
+    static LAST_ROUNDS: RefCell<Vec<LastRound>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The app quits, maybe without having asked: the system can end it, as from
+/// the Dock on a Mac. Takes the snapshots at once, while the documents are
+/// there; what is returned writes them.
+pub(crate) fn quit() -> impl Future<Output = ()> + 'static {
+    let all = LAST_ROUNDS.with_borrow(Clone::clone);
+    let rounds: Vec<_> = all
+        .iter()
+        // One that panics must not cost the others their backup.
+        .filter_map(|f| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f())).ok())
+        .collect();
+    async move { _ = futures::future::join_all(rounds).await }
+}
 
 thread_local! {
     static GAVE_UP: RefCell<Vec<(TypeId, GaveUp)>> = const { RefCell::new(Vec::new()) };
@@ -250,6 +284,8 @@ struct State<D: Recoverable> {
     store: Option<Arc<Store>>,
     /// The documents backed up now.
     kept: RefCell<Vec<(D::Id, Kept)>>,
+    /// Given up on in the question, so not to be backed up as the app quits.
+    given_up: RefCell<Vec<D::Id>>,
     /// A round is running.
     busy: Cell<bool>,
     /// Earlier runs' folders, while something in them is on offer.
@@ -281,6 +317,40 @@ impl<D: Recoverable> State<D> {
     fn forget_finished(&self) {
         let ids: Vec<_> = self.kept.borrow().iter().map(|(id, _)| id.clone()).collect();
         ids.iter().filter(|id| !self.is_unsaved(id)).for_each(|id| self.forget(id));
+    }
+
+    fn last_round(self: Rc<Self>) -> LocalBoxFuture<'static, ()> {
+        let Some(store) = self.store.clone() else { return Box::pin(async {}) };
+        // The round that is running is as new.
+        if self.busy.get() {
+            return Box::pin(async {});
+        }
+        let snapshots: Vec<_> = untrack(|| {
+            self.forget_finished();
+            let given_up = self.given_up.borrow();
+            self.documents
+                .open()
+                .into_iter()
+                .filter(|id| self.documents.is_unsaved(id) && !given_up.contains(id))
+                .map(|id| {
+                    let kept =
+                        self.kept.borrow().iter().find(|(k, _)| *k == id).map(|(_, kept)| kept.clone());
+                    let kept = kept.unwrap_or_else(|| Kept { file: store.new_file(), written: None });
+                    (self.documents.name(&id), kept, self.documents.snapshot(&id))
+                })
+                .collect()
+        });
+        Box::pin(async move {
+            let write = async |(name, kept, snapshot): (String, Kept, Task<Option<Snapshot>>)| {
+                let Some(Snapshot { bytes, note }) = snapshot.await else { return };
+                let description = Description { name: name.clone(), note, at: 0 };
+                if let Err(why) = store.write(kept.file, kept.written, description, &bytes) {
+                    eprintln!("{name} couldn't be backed up: {why}");
+                }
+            };
+            // Together: a slow one must not keep the others from being written.
+            futures::future::join_all(snapshots.into_iter().map(write)).await;
+        })
     }
 
     /// Backs up one document, if it has changed since.
@@ -337,6 +407,8 @@ impl<D: Recoverable> Recovery<D> {
                 sleep(Duration::from_millis(20)).await;
             }
             let _done = Done(state.clone());
+            // The app went on, so these are documents like any other.
+            state.given_up.borrow_mut().clear();
             untrack(|| state.forget_finished());
             let mut errors = Vec::new();
             for id in untrack(|| state.documents.open()) {

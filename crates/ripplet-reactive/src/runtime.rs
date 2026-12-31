@@ -716,13 +716,32 @@ impl Runtime {
             // If a node panics (an error boundary may catch it), the others
             // still run: they have nothing to do with it.
             for id in batch {
-                caught.step(|| self.update_if_necessary(id));
+                let Some(redraw) = self.observer_of(id) else {
+                    caught.step(|| self.update_if_necessary(id));
+                    continue;
+                };
+                // A memo this render reads panicked. It is out of date now, so
+                // rendering again runs it again, where an error boundary can
+                // catch the panic; here it would end up with whoever wrote the
+                // signal.
+                if catch_unwind(AssertUnwindSafe(|| self.update_if_necessary(id))).is_err() {
+                    caught.step(|| redraw());
+                }
             }
         }
         drop(done);
         let leaving = std::mem::take(&mut *self.leaving.borrow_mut());
         drop(leaving);
         caught.raise();
+    }
+
+    /// What `id` calls when it is out of date, if it is an observer.
+    fn observer_of(&self, id: NodeId) -> Option<Rc<dyn Fn()>> {
+        self.with_node(id, |n| match &n.kind {
+            Kind::Observer(on_invalidate) => Some(on_invalidate.clone()),
+            _ => None,
+        })
+        .flatten()
     }
 
     /// Disposes `roots`, after the current batch or flush if there is one.

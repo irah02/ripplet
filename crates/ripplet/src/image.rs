@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use image::ImageDecoder as _;
+
 use gpui::{
     App, ElementId, ImageSource, InteractiveElement, IntoElement, ObjectFit, ParentElement, RenderImage,
     SharedString, Styled, StyledImage, Window, div, img,
@@ -77,6 +79,8 @@ enum Loaded {
 /// Shows an image decoded in the background. While it loads, and if it
 /// fails, it shows a neutral placeholder filling the same box. It fills its
 /// parent and keeps its aspect ratio (see [`Image::fit`]); size the parent.
+/// Photos are turned the way up they were taken; of an animated picture, the
+/// first frame is shown.
 #[track_caller]
 pub fn image(data: impl Into<ImageData>) -> Image {
     Image { data: data.into(), fit: ObjectFit::Contain, location: Location::caller(), key: None }
@@ -196,11 +200,36 @@ fn decode(data: &ImageData) -> Result<Arc<RenderImage>, String> {
             std::fs::read(path).map_err(|e| format!("can't read {}: {e}", path.display()))?.into()
         }
     };
-    let rgba = image::load_from_memory(&bytes).map_err(|e| format!("can't decode image: {e}"))?.into_rgba8();
+    let rgba = upright(&bytes).map_err(|e| format!("can't decode image: {e}"))?.into_rgba8();
+    let rgba = fit_texture(rgba);
     let (w, h) = rgba.dimensions();
     PixelBuffer::from_rgba(w, h, rgba.into_raw())
         .map(PixelBuffer::into_image)
         .ok_or_else(|| "image has no pixels".to_string())
+}
+
+/// Decodes the picture the way up its camera was held.
+fn upright(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    let mut decoder =
+        image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?.into_decoder()?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut picture = image::DynamicImage::from_decoder(decoder)?;
+    picture.apply_orientation(orientation);
+    Ok(picture)
+}
+
+/// The longest side every graphics card takes. GPUI shows nothing of a longer
+/// picture.
+const LONGEST: u32 = 8192;
+
+fn fit_texture(picture: image::RgbaImage) -> image::RgbaImage {
+    let (w, h) = picture.dimensions();
+    if w.max(h) <= LONGEST {
+        return picture;
+    }
+    let scale = f64::from(LONGEST) / f64::from(w.max(h));
+    let part = |side: u32| ((f64::from(side) * scale).round() as u32).clamp(1, LONGEST);
+    image::imageops::thumbnail(&picture, part(w), part(h))
 }
 
 /// `ObjectFit` isn't `Clone`; rebuild it for each render.
@@ -211,5 +240,43 @@ fn copy_fit(fit: &ObjectFit) -> ObjectFit {
         ObjectFit::Cover => ObjectFit::Cover,
         ObjectFit::ScaleDown => ObjectFit::ScaleDown,
         ObjectFit::None => ObjectFit::None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    /// A JPEG that says which way up its camera was held.
+    fn turned(width: u32, height: u32, orientation: u8) -> Vec<u8> {
+        let mut jpeg = Vec::new();
+        image::RgbImage::from_pixel(width, height, image::Rgb([200, 30, 30]))
+            .write_to(&mut Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+            .unwrap();
+        let mut exif = b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".to_vec();
+        exif.extend([orientation, 0, 0, 0, 0, 0, 0]);
+        let mut out = jpeg[..2].to_vec();
+        out.extend([0xff, 0xe1]);
+        out.extend((exif.len() as u16 + 2).to_be_bytes());
+        out.extend(exif);
+        out.extend(&jpeg[2..]);
+        out
+    }
+
+    #[test]
+    fn photos_are_shown_upright() {
+        let size = |orientation| {
+            let size = decode(&turned(20, 10, orientation).into()).unwrap().size(0);
+            (size.width.0, size.height.0)
+        };
+        assert_eq!((size(1), size(6)), ((20, 10), (10, 20)));
+    }
+
+    #[test]
+    fn a_picture_too_long_for_the_graphics_card_is_made_smaller() {
+        let long = fit_texture(image::RgbaImage::new(20_000, 10));
+        assert_eq!(long.dimensions(), (8192, 4));
     }
 }

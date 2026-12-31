@@ -271,7 +271,7 @@ pub fn start() {
     trace::listen(
         trace::Listener::FlightRecorder,
         Some(Rc::new(|event| {
-            if let TraceEvent::Written { node, at } = event
+            if let TraceEvent::Written { node, at, .. } = event
                 && TRACKED.with(|t| t.borrow().iter().any(|t| t.node == node.id))
             {
                 with_log(|log| _ = log.writers.insert(node.id, at));

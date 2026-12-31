@@ -20,7 +20,7 @@ fn app() -> Component {
             vec![
                 AppMenu::new(
                     "File",
-                    vec![MenuItem::with_app("Quit", |_, cx| cx.quit()).hint("Ctrl+Q")],
+                    vec![MenuItem::with_app("Quit", |_, cx| cx.quit()).keys("mod-q")],
                 ),
                 AppMenu::new(
                     "Edit",

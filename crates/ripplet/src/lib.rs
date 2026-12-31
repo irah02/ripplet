@@ -104,8 +104,8 @@ pub mod unsaved;
 pub mod viewport;
 pub mod widgets;
 
-pub use app::{App, NewWindow, OpeningWindow, app_data_dir, data_dir_for, open_window, window_size};
-pub use app_menu::{AppMenu, app_menus, menu_bar, set_app_menus};
+pub use app::{App, NewWindow, OpeningWindow, app_data_dir, data_dir_for, open_window, program, window_size};
+pub use app_menu::{AppMenu, app_menus, menu_bar, menu_bar_keys, set_app_menus};
 pub use boundary::{ErrorReset, error_boundary, suspense};
 pub use bridge::{Sender, channel, listen};
 #[cfg(feature = "tokio")]

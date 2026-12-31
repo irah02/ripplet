@@ -13,7 +13,8 @@ thread_local! {
 }
 
 /// Runs `f` once when this scope ends: its window is closed, by a button or
-/// by the system, or the app quits with the window still open. All that the
+/// by the system, or the app quits with the window still open, on Linux and
+/// macOS also when it gets Ctrl+C or SIGTERM. All that the
 /// scope holds can still be read and written, and what `f` changes in
 /// [`persisted`](crate::persist::persisted) signals is saved.
 ///
@@ -54,6 +55,47 @@ fn run(work: &Work) {
     if let Some(f) = f {
         untrack(f);
     }
+}
+
+/// Quits the app properly when the system asks it to end (SIGTERM), on Ctrl+C
+/// in its terminal, or as that terminal closes. The second time, it ends at
+/// once: it may be stuck.
+#[cfg(unix)]
+pub(crate) fn on_signals(cx: &mut gpui::App) {
+    use futures::StreamExt as _;
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+
+    let ignored = ignored_signals();
+    let handled = [SIGTERM, SIGINT, SIGHUP].into_iter().filter(|s| ignored & (1 << (s - 1)) == 0);
+    let Ok(mut signals) = signal_hook::iterator::Signals::new(handled) else { return };
+    let (quit, mut quitting) = futures::channel::mpsc::unbounded();
+    let waiting = std::thread::Builder::new().name("signals".into()).spawn(move || {
+        let mut asked = false;
+        for signal in signals.forever() {
+            if std::mem::replace(&mut asked, true) {
+                let _ = signal_hook::low_level::emulate_default_handler(signal);
+            }
+            let _ = quit.unbounded_send(());
+        }
+    });
+    if waiting.is_err() {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        if quitting.next().await.is_some() {
+            cx.update(|cx| cx.quit());
+        }
+    })
+    .detach();
+}
+
+/// The signals the app was started to ignore, as `nohup` does, one bit each.
+/// Only Linux says; elsewhere none are taken to be.
+#[cfg(unix)]
+fn ignored_signals() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let mask = status.lines().find_map(|l| l.strip_prefix("SigIgn:"));
+    mask.and_then(|m| u64::from_str_radix(m.trim(), 16).ok()).unwrap_or(0)
 }
 
 /// The app quits: runs what no closed window has run.

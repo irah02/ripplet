@@ -217,18 +217,20 @@ impl<T: ParentElement> WhenOpen for T {}
 // Menus
 // ===========================================================================
 
+pub(crate) type Action = Rc<dyn Fn(Option<&mut Window>, &mut App)>;
+
 /// Runs what was chosen in `window`.
 pub(crate) fn run_action(action: &Action, window: &mut Window, cx: &mut App) {
     crate::here::acting_in(window.window_handle().window_id(), || action(Some(window), cx));
 }
-
-pub(crate) type Action = Rc<dyn Fn(Option<&mut Window>, &mut App)>;
 
 /// One entry of a [`menu`] or [`context_menu`].
 #[derive(Clone)]
 pub struct MenuItem {
     pub(crate) label: SharedString,
     pub(crate) hint: Option<SharedString>,
+    /// The shortcut that does the same, for the native menu bar on macOS.
+    pub(crate) keys: Option<SharedString>,
     pub(crate) action: Option<Action>,
     pub(crate) disabled: bool,
     pub(crate) danger: bool,
@@ -261,6 +263,7 @@ impl MenuItem {
         MenuItem {
             label: label.into(),
             hint: None,
+            keys: None,
             action: Some(Rc::new(action)),
             disabled: false,
             danger: false,
@@ -285,6 +288,7 @@ impl MenuItem {
         MenuItem {
             label: label.into(),
             hint: None,
+            keys: None,
             action: None,
             disabled: !items.iter().any(MenuItem::selectable),
             danger: false,
@@ -297,6 +301,7 @@ impl MenuItem {
         MenuItem {
             label: SharedString::default(),
             hint: None,
+            keys: None,
             action: None,
             disabled: true,
             danger: false,
@@ -308,6 +313,16 @@ impl MenuItem {
     /// that says what it would undo.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = label.into();
+        self
+    }
+
+    /// Shows the shortcut `keys` (`"mod-n"`) beside the item, here and in the
+    /// menu bar of macOS. It doesn't make the shortcut: that is
+    /// [`shortcut`](crate::shortcut), or a [`Command`](crate::Command)'s.
+    pub fn keys(mut self, keys: impl Into<SharedString>) -> Self {
+        let keys = keys.into();
+        self.hint = Some(crate::command::format_keys(&keys).into());
+        self.keys = Some(keys);
         self
     }
 
@@ -575,9 +590,9 @@ impl PartialEq for Target {
     }
 }
 
-/// A key of an open menu. It goes to the menu even with the focus in a text
+/// A key of an open menu, or of a menu bar with one open. It goes to the menu even with the focus in a text
 /// field, which the menu may be about.
-fn menu_key(
+pub(crate) fn menu_key(
     keys: &str,
     open: impl Fn() -> bool + 'static,
     handler: impl Fn(&mut Window, &mut App) + 'static,
@@ -678,6 +693,11 @@ impl MenuHighlight {
         .detach();
     }
 
+    fn can_enter(&self, items: &[MenuItem]) -> bool {
+        let rows = self.rows.get();
+        items_at(items, &rows, rows.len()).is_some_and(|c| !rows.is_empty() && !c.is_empty())
+    }
+
     /// Opens the submenu of the highlighted row and goes to its first item.
     fn enter(&self, items: &[MenuItem]) -> bool {
         let mut rows = self.rows.get_untracked();
@@ -715,15 +735,19 @@ impl MenuHighlight {
         menu_key("up", move || open.get(), move |_, _| up(false));
         let list = items.clone();
         menu_key(
+            // Otherwise it is for the menu bar this menu may be in.
             "right",
-            move || open.get(),
+            {
+                let list = list.clone();
+                move || open.get() && self.can_enter(&list())
+            },
             move |_, _| {
                 self.enter(&list());
             },
         );
         menu_key(
             "left",
-            move || open.get(),
+            move || open.get() && self.rows.with(|r| r.len() > 1),
             move |_, _| {
                 let mut rows = self.rows.get_untracked();
                 if rows.len() > 1 {

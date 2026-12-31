@@ -147,6 +147,8 @@ It needs no `cx`, so it can be called from channel handlers and effects.
 The notification is shown under your app's name: set
 `App::app_id(..)` and give the app a title. It's a no-op where the
 platform has no notification service or the user turned notifications off.
-`dismiss_notification(tag)` removes one.
+`dismiss_notification(tag)` removes one. On Linux, GPUI can neither remove a
+notification nor replace one that has the same tag: both stay until the desktop
+or the user removes them.
 
 GPUI has no system tray (status icon) support yet, so neither does Ripplet.

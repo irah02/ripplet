@@ -81,8 +81,9 @@ impl<T: Clone + 'static> Resource<T> {
     pub fn get(&self) -> Option<T> {
         self.state.with(|s| s.ready().cloned())
     }
-    /// `true` while a load is in progress, including reloads that keep the old
-    /// value showing (tracked).
+    /// `true` during the first load, and a load for another source, when there
+    /// is nothing to show yet (tracked). While a [`refetch`](Self::refetch)
+    /// keeps the old value showing, [`refreshing`](Self::refreshing) is.
     pub fn loading(&self) -> bool {
         self.state.with(AsyncState::is_loading)
     }

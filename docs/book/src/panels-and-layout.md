@@ -124,7 +124,7 @@ tree_view("files", move || folder_items(), selected, expanded)
 
 ## Icons
 
-`icon(Icon::Brush)` draws one of 121 built-in line icons, a subset of
+`icon(Icon::Brush)` draws one of 148 built-in line icons, a subset of
 [Lucide](https://lucide.dev). Icons are sized like text and drawn in the
 surrounding text colour, so a button's hover colour recolours its icon too:
 

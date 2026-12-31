@@ -36,7 +36,7 @@
 //! ```
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use gpui::{SharedString, SystemNotification, SystemNotificationAction, SystemNotificationResponse};
 
@@ -71,7 +71,7 @@ impl Notification {
     }
 
     /// Identity: a later notification with the same tag replaces this one
-    /// (where the platform supports it), and `dismiss_notification(tag)`
+    /// on macOS and Windows (on Linux both stay), and `dismiss_notification(tag)`
     /// removes it. Defaults to a fresh tag per notification.
     pub fn tag(mut self, tag: impl Into<SharedString>) -> Self {
         self.tag = Some(tag.into());
@@ -97,6 +97,15 @@ impl Notification {
     }
 }
 
+/// How many notifications without a tag can still be clicked. The system
+/// doesn't say when one goes away unclicked.
+const REMEMBERED: usize = 200;
+
+/// On Linux GPUI can neither replace nor remove a notification, so several
+/// with one tag may be on screen. Each gets a name of its own there, or a click
+/// on an old one would do what the newest is for.
+const KEEPS_OLD: bool = cfg!(all(target_os = "linux", not(any(test, feature = "test-support"))));
+
 struct Handlers {
     on_click: Option<Action>,
     actions: HashMap<SharedString, Action>,
@@ -104,6 +113,8 @@ struct Handlers {
 
 thread_local! {
     static HANDLERS: RefCell<HashMap<SharedString, Handlers>> = RefCell::new(HashMap::new());
+    /// The tags made up for notifications without one, oldest first.
+    static UNNAMED: RefCell<VecDeque<SharedString>> = const { RefCell::new(VecDeque::new()) };
     static NEXT_TAG: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -112,10 +123,19 @@ thread_local! {
 /// no-op where the platform has no notifications or the user denied them.
 pub fn notify(notification: Notification) {
     let Notification { tag, title, body, on_click, actions } = notification;
-    let tag = tag.unwrap_or_else(|| {
+    let named = tag.is_some() && !KEEPS_OLD;
+    let tag = tag.filter(|_| named).unwrap_or_else(|| {
         let n = NEXT_TAG.with(|t| t.replace(t.get() + 1));
         format!("ripplet-{n}").into()
     });
+    if !named {
+        let old = UNNAMED.with_borrow_mut(|u| {
+            u.push_back(tag.clone());
+            if u.len() > REMEMBERED { u.pop_front() } else { None }
+        });
+        // Dropped outside the borrow: it may hold anything.
+        let _dropped = old.and_then(|old| HANDLERS.with(|h| h.borrow_mut().remove(&old)));
+    }
     let buttons = actions
         .iter()
         .enumerate()
@@ -131,7 +151,9 @@ pub fn notify(notification: Notification) {
     });
 }
 
-/// Removes the notification with `tag`, if the platform still shows it.
+/// Removes the notification with `tag`, if the platform still shows it. Does
+/// nothing on Linux, where GPUI has no way to: it stays until the user or the
+/// desktop removes it, and can still be clicked.
 pub fn dismiss_notification(tag: impl Into<SharedString>) {
     let tag = tag.into();
     HANDLERS.with(|h| h.borrow_mut().remove(&tag));

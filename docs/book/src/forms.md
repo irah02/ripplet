@@ -106,9 +106,11 @@ Both fields share one editor:
 | Ctrl/⌘+Z, Ctrl/⌘+Shift+Z (Ctrl+Y) | Undo, redo. Typing is undone a word at a time. |
 | Ctrl+←/→ (⌥ on macOS) | Move by word; add Shift to select |
 | Ctrl+Backspace/Delete (⌥ on macOS) | Delete a word |
-| Home/End | Start/end of the line; Ctrl/⌘+Home/End for the whole text |
+| Home/End | Start/end of the row; Ctrl/⌘+Home/End for the whole text; add Shift to select |
+| Page Up/Page Down | A page up or down in a `text_area` that scrolls |
 | ↑/↓ | Previous/next visual line in a `text_area`, keeping the column |
-| Double-click | Select a word |
+| Double-click, triple-click | Select a word, a line; dragging on selects more of them |
+| Middle button (Linux) | Paste what was selected last |
 
 Setting the bound signal from code (say, clearing a composer after sending)
 starts a fresh undo history.

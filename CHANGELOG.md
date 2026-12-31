@@ -22,6 +22,15 @@ the book's *Stability and versioning* chapter.
 - `App::on_open_files(f)` hears about files opened from Finder on a Mac, also the one the app is started with. They
   never come as arguments there, so an app that opens files needs it.
 - `App::version("…")`, which programs that drive the app over MCP are told. They were told Ripplet's version.
+- On a Mac, `set_app_menus` starts the menu bar with the menu every app has there, with Hide and Quit; the first of
+  your menus was shown in its place. `AppMenu::application(..)` makes your own. Items show their shortcuts:
+  `command::menu_item` has them, others get them with `MenuItem::keys("mod-n")`.
+- `menu_bar` by keyboard: F10 opens it, Left and Right go from menu to menu. `menu_bar_keys` does it for a bar you draw
+  yourself.
+- Text fields: a third click selects the line, and a drag after a double or triple click goes on by words or lines, also
+  outside the field. Page Up and Page Down, Ctrl+Shift+Home and End, Shift+Backspace, and Ctrl+Insert, Shift+Insert and
+  Shift+Delete work. On Linux, the middle button pastes what was selected last.
+- `program("xdg-open")` starts another program without the graphics settings that Ripplet makes for its own process.
 - Icons `Volume2`, `SkipBack` and `SkipForward`.
 
 ### Changed
@@ -40,6 +49,10 @@ the book's *Stability and versioning* chapter.
   when the app has no window open, as on a Mac after closing the last one; before, nothing happened then.
 - `AsyncState`, `TaskStatus`, `Prop`, `unsaved::Saved` and `recovery::Backup` are `#[non_exhaustive]`, so that they can
   grow without breaking apps: a `match` on them needs a `_ =>` arm.
+
+- A toast is shown in the window the user is in, not in all of them.
+- The variants of `reactive::TraceEvent` are `#[non_exhaustive]`: patterns on their fields need a `..`.
+- `#[inspect(min, max, step, suffix)]` on a nested field is an error. It did nothing.
 
 ### Removed
 
@@ -68,6 +81,24 @@ the book's *Stability and versioning* chapter.
 - A file dialog that can't open says so in a toast. It looked like a cancel before.
 - `--run … --then-quit` ends with exit code 1 when a command failed.
 - An app with automation no longer panics at start when it is given a file whose name isn't valid Unicode.
+- Ctrl+C in the terminal, SIGTERM and a closing terminal quit the app properly on Linux and macOS: `on_exit` runs and
+  `persisted` state is saved. They ended it at once before.
+- `recovery` makes a last backup as the app quits. On a Mac, an app that is quit from the Dock or by logging out can't
+  ask about unsaved work, and up to a minute of it was lost.
+- A memo that panics after a change shows the `error_boundary` around the component that reads it. The panic came out
+  of the line that wrote the signal, past every boundary.
+- Writing to a `SignalMap` that is gone does nothing, like writing to a signal that is gone. It panicked.
+- A component whose props change is drawn once, not twice.
+- Writing a signal inside the `with` of a memo that reads it says so. It panicked with only "already borrowed".
+- Home and End in a wrapped text field go to the ends of the row, not of the paragraph.
+- When the app changes the text of a field, to capitals say, the cursor stays where it was. It went to the end.
+- `image` shows photos the way up they were taken, and pictures longer than 8192 pixels, which stayed empty.
+- Two windows with a `drag_area` of the same name no longer both follow a drag.
+- A `Viewport` that is zoomed or centred before it is first drawn shows the right place.
+- `testing::settle` also draws a window that still has to be drawn.
+- On Linux, clicking an old notification no longer does what a newer one with the same tag is for. What notifications
+  that nobody clicks would do is no longer kept forever.
+- A second app on one thread works, as in tests with `iterations`.
 - Screen readers were told that a toast appeared, but not what it says, and nothing about the command palette, the
   value and range of a slider, or the question in the dialogs about unsaved and recovered work.
 

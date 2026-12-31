@@ -67,8 +67,11 @@ To distribute:
 * **AppImage** works too; the target system still needs a Vulkan driver.
 
 GPUI renders with Vulkan on Linux, so the machine needs a working Vulkan
-driver. On laptops with two GPUs, `prime-run` or `DRI_PRIME=1` picks the
-discrete one.
+driver. With two graphics cards, Ripplet draws on the one the screen is
+connected to: another one only adds the cost of copying each frame.
+`RIPPLET_GPU=any` leaves the choice to GPUI, and `GPUI_DEVICE_ID` names a card.
+Start other programs with `ripplet::program`, so that they don't inherit the
+choice.
 
 ## macOS
 

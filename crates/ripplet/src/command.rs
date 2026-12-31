@@ -608,7 +608,7 @@ pub fn menu_item(id: &str) -> MenuItem {
     let item = MenuItem::new(command.label.clone(), move || report(run(&id, Args::new())))
         .disabled(!command.is_enabled());
     match &command.keys {
-        Some(keys) => item.hint(format_keys(keys)),
+        Some(keys) => item.keys(keys.clone()),
         None => item,
     }
 }

@@ -121,9 +121,9 @@ there, and nothing on macOS.
 component_with(move |_, cx| {
     set_app_menus(cx, vec![
         AppMenu::new("File", vec![
-            MenuItem::new("New chat", move || state.new_chat()).hint("Ctrl+N"),
+            MenuItem::new("New chat", move || state.new_chat()).keys("mod-n"),
             MenuItem::separator(),
-            MenuItem::with_app("Quit", |_, cx| cx.quit()),
+            MenuItem::with_app("Quit", |_, cx| cx.quit()).keys("mod-q"),
         ]),
     ]);
     move |_, _| div().size_full().flex().flex_col().child(menu_bar()).child(body())
@@ -132,5 +132,15 @@ component_with(move |_, cx| {
 ```
 
 Native menus don't follow signals by themselves: call `set_app_menus`
-again when labels or `disabled` states should change. `hint` text is shown
-in `menu_bar`; it doesn't bind the key (use `shortcut` for that).
+again when labels or `disabled` states should change, or use `app_menus`,
+which does. `keys` shows a shortcut beside the item; it doesn't make it (use
+`shortcut` or a command for that).
+
+On macOS, the first menu is shown under the app's name. Ripplet puts one there
+with what every Mac app has: Hide, Hide Others, Show All, and your item called
+"Quit", moved out of its menu. To fill it yourself, with About and Preferences
+say, give a menu made with `AppMenu::application(items)`; other systems don't
+show it.
+
+`menu_bar` works by keyboard too: F10 opens it, and Left and Right go from one
+menu to the next. If you draw a bar of your own, `menu_bar_keys` adds those.

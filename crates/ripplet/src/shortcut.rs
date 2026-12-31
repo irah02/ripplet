@@ -166,6 +166,18 @@ pub fn shortcut_when(
     register(keys, Some(Rc::new(enabled)), Rc::new(handler))
 }
 
+/// Like [`shortcut_when`], for what the library itself binds: any shortcut of
+/// the app for the same keys comes first.
+pub(crate) fn library_shortcut(
+    keys: &str,
+    enabled: impl Fn() -> bool + 'static,
+    handler: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    shortcut_when(keys, enabled, handler);
+    // They are looked through from the newest: make it the oldest.
+    REGISTRY.with(|r| r.borrow_mut().rotate_right(1));
+}
+
 /// Installed by [`crate::init`].
 pub(crate) fn install(cx: &mut App) {
     cx.intercept_keystrokes(|event, window, cx| {

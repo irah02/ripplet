@@ -105,3 +105,20 @@ fn rulers_survive_content_of_any_size(cx: &mut TestAppContext) {
         });
     }
 }
+
+#[gpui::test]
+fn a_view_moved_before_it_is_drawn_is_in_place(cx: &mut TestAppContext) {
+    let slot = Rc::new(Cell::new(None));
+    let out = slot.clone();
+    let cx = mount(cx, move || {
+        component(move || {
+            let view = Viewport::new(1000., 500.);
+            view.set_zoom(2.);
+            view.center_on(500., 250.);
+            out.set(Some(view));
+            move |_, _| sized(viewport("view", view, |_| div()))
+        })
+    });
+    settle(cx);
+    assert_eq!(slot.get().unwrap().map().visible(), (350., 150., 300., 200.));
+}

@@ -314,6 +314,8 @@ impl Mounted {
 impl Render for Mounted {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let wasted = !self.changed.replace(false);
+        // New props marked it changed in this very draw: no need for another.
+        scheduler::rendered(cx.entity_id());
         let _render_timer = crate::devtools::rendered(self.location, wasted);
         let _trace = crate::trace::render(self.location, wasted, || self.observer.cause());
         let render = &mut self.render;

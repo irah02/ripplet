@@ -157,6 +157,12 @@ fn expand_inspect(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         if skip {
             continue;
         }
+        if nested && !opts.is_empty() {
+            return Err(Error::new_spanned(
+                fname,
+                "min, max, step and suffix do nothing on a nested field: put them on the fields inside it",
+            ));
+        }
         let field_id = fname.to_string();
         let label_expr = match &label {
             Some(l) => quote! { #l.to_string() },
@@ -326,6 +332,12 @@ mod tests {
                 assert!(error(expand, code).contains("only works on structs"), "{code}");
             }
         }
+    }
+
+    #[test]
+    fn options_that_would_do_nothing_say_so() {
+        let code = "struct A { #[store(nested)] #[inspect(max = 10.0)] brush: Brush }";
+        assert!(error(expand_inspect, code).contains("nested field"));
     }
 
     #[test]

@@ -16,6 +16,8 @@ on macOS, Narrator and NVDA on Windows, Orca on Linux).
 | `select` | arrows step the value while closed; Space or Enter opens; arrows move, Space or Enter picks, Escape closes | combo box, expanded or not, with its value; list options |
 | `text_input` | Tab to reach, then type | text input, with its name, placeholder and value (not for passwords) |
 | `slider` | arrows, Home and End | slider, with its value and range |
+| `menu`, `context_menu` | arrows, also into submenus and out; Enter, Escape | menu, with its items |
+| `menu_bar` | F10 opens it, Left and Right go to the next menu | menu items |
 | `command_palette` | type, arrows, Enter | dialog; each command as the arrows reach it |
 | `modal` | focus moves into it, Tab stays inside, Escape closes, focus returns to where it was | dialog, with its title |
 | `toast` | | alert, read when it appears |
