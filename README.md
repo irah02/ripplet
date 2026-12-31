@@ -72,21 +72,21 @@ Signals are `Copy`, so they move straight into handlers, effects, async tasks an
 | Lists | `<For>`, `key` | `keyed` (state kept on reorder), `virtual_list` (100k+ rows) |
 | App state | Zustand, Redux, `createStore` | `store`, `.select`, `.field`, `reducer` |
 | Forms | React Hook Form | `text_input`, `checkbox`, `switch`, `segmented`, `select`, `form` + `rules` |
-| Async | `createResource`, React Query | `resource` with cancellation and stale-while-revalidate |
+| Async | `createResource`, React Query | `resource` with cancellation and stale-while-revalidate; `job`: long work with a progress window and Cancel |
 | Routing | Next.js, React Router | `Router`, `:params`, `*rest`, layouts, `link`, `use_navigator` |
-| Overlays | | `modal` (with focus trap), `toast::success(..)` |
+| Overlays | | `modal` (traps the focus, scrolls in a small window), `close_when`, `menu`, `toast::success(..)` |
 | Accessibility | | Tab order, keyboard-operable controls, focus rings; names, roles and `announce(..)` for screen readers |
 | Commands & undo | | `Command`s with a shortcut, menu item and palette entry; undo history |
 | Shortcuts | | `shortcut("mod-k", ..)`, scoped to the component |
 | Persistence | `localStorage` | `persisted("key", default)` |
 | Fonts | `next/font` | `App::font(include_bytes!(..))` |
 | Automation | | `--run` from the command line, MCP for AI agents, both through the same commands |
-| Shipping | | Packages for Linux, macOS and Windows; signed updates with `ripplet-update` |
+| Shipping | | Packages for Linux, macOS and Windows; signed updates, and large files fetched when first needed, with `ripplet-update` |
 | Motion & pixels | | `Spring`, `Tween`, `paint::FrameImages` |
 | Panels & editors | | split panes, tabs, docking, trees, `Viewport` (zoom and pan), timeline, data grid, property inspector |
 | Drag & drop | | between elements, files from other apps, images on the clipboard |
 | Unsaved work | | `unsaved::guard` asks before closing, `recovery` restores after a crash |
-| Testing | Testing Library | `testing::{mount, click, type_text, press}` in headless windows, picture tests |
+| Testing | Testing Library | `testing::{mount, click, type_text, press}` in headless windows, picture tests, `check_layout` at any window size, `screen_reader` |
 | Tracing | | `testing::trace()`: what each step made the app do, and `trace.why(..)` |
 | Devtools | React Devtools | see components redraw and why, render counts, the signal graph |
 
