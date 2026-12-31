@@ -266,7 +266,11 @@ impl OnDemand {
             } else {
                 text.clone()
             };
-            div().text_size(t.scaled(13.)).when(i > 0, |d| d.text_color(t.muted)).child(gpui::text!(text))
+            // With an id each: a screen reader hears only one of several that share one.
+            div()
+                .text_size(t.scaled(13.))
+                .when(i > 0, |d| d.text_color(t.muted))
+                .child(gpui::text!(id = ("why", i), text))
         });
         div().w(px(440.)).max_w_full().flex().flex_col().gap_3().children(why).child(
             div()
@@ -340,6 +344,10 @@ mod tests {
 
         ask();
         assert!(exists(cx, "voice-yes") && parts.is_open());
+        // A screen reader is told all of it.
+        let heard = ripplet::testing::screen_reader(cx);
+        assert!(heard.iter().any(|s| s.value.starts_with("It reads to you.")), "{heard:#?}");
+        assert!(heard.iter().any(|s| s.value == "Offline."), "{heard:#?}");
         click(cx, "voice-no");
         assert!(!exists(cx, "voice-yes"));
         ask();

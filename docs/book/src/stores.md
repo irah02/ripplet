@@ -113,7 +113,7 @@ derive a **field-level store** instead: one signal per field.
 struct Doc {
     title: String,
     zoom: f32,
-    #[store(nested)] // Brush derives Store too
+    #[store(nested)] // Brush derives FieldStore too
     brush: Brush,
 }
 

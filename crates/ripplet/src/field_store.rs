@@ -17,7 +17,7 @@
 //!     title: String,
 //!     zoom: f32,
 //!     #[store(nested)]
-//!     brush: Brush, // Brush derives Store too: doc.brush.size is a signal
+//!     brush: Brush, // Brush derives FieldStore too: doc.brush.size is a signal
 //! }
 //! # fn main() {
 //! # let initial = Doc { title: String::new(), zoom: 1.0, brush: Brush { size: 1.0 } };
