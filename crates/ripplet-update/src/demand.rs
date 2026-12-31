@@ -210,8 +210,12 @@ impl OnDemand {
         if let Some((Need { declined: Some(declined), .. }, _)) = self.take() {
             declined();
         }
-        *self.wanted.get_untracked().borrow_mut() = Some((need, Box::new(then)));
-        self.open.set(true);
+        // A new one, not another content: the dialog may be open already and
+        // has to show the new question.
+        batch(|| {
+            self.wanted.set_always(Rc::new(RefCell::new(Some((need, Box::new(then))))));
+            self.open.set(true);
+        });
     }
 
     /// As [`need`](Self::need), for when they have asked for it already.
@@ -256,7 +260,7 @@ impl OnDemand {
 
     fn body(self) -> impl IntoElement {
         let t = use_theme();
-        let wanted = self.wanted.get_untracked();
+        let wanted = self.wanted.get();
         let wanted = wanted.borrow();
         let Some((need, _)) = wanted.as_ref() else { return div() };
         let size = need.files.missing().bytes().div_ceil(1_000_000);
@@ -376,9 +380,14 @@ mod tests {
         // A second question takes the place of the first.
         std::fs::remove_file(to.join("a.bin")).unwrap();
         ask();
-        ask();
+        settle(cx);
+        let need = Need::new("voice", "Listen", "It speaks another language.", files.clone());
+        parts.need(need, count(&used));
         settle(cx);
         assert_eq!((used.get(), declined.get()), (1, 3));
+        let heard = ripplet::testing::screen_reader(cx);
+        assert!(heard.iter().any(|s| s.value.starts_with("It speaks another language.")), "{heard:#?}");
+        assert!(!heard.iter().any(|s| s.value.starts_with("It reads to you.")), "{heard:#?}");
         click(cx, "voice-yes");
         settle(cx);
         assert_eq!((used.get(), declined.get()), (2, 3));
