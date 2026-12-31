@@ -1,7 +1,8 @@
 //! Randomised checks of the reactive core against a from-scratch reference.
 //!
 //! Each case builds a random graph: signals, memos summing random earlier
-//! nodes, and effects observing random nodes. It then applies random writes,
+//! nodes or reading one or another of them depending on a third, and effects
+//! observing random nodes. It then applies random writes,
 //! single or batched, and checks after every step that:
 //! - every memo equals the value recomputed from the signals;
 //! - every effect saw the current value, ran at most once per step, and ran
@@ -50,7 +51,16 @@ impl Node {
 /// often and the memo's equality check gets exercised.
 enum Spec {
     Signal,
-    Memo { inputs: Vec<usize>, offset: i64 },
+    Memo {
+        inputs: Vec<usize>,
+        offset: i64,
+    },
+    /// Reads `yes` or `no`, whichever `which` says: what it depends on changes.
+    Choice {
+        which: usize,
+        yes: usize,
+        no: usize,
+    },
 }
 
 fn reference(specs: &[Spec], signals: &[i64]) -> Vec<i64> {
@@ -63,6 +73,7 @@ fn reference(specs: &[Spec], signals: &[i64]) -> Vec<i64> {
                 signals[next_signal - 1]
             }
             Spec::Memo { inputs, offset } => clamp(inputs.iter().map(|&i| values[i]).sum::<i64>() + offset),
+            Spec::Choice { which, yes, no } => values[if values[*which] > 0 { *yes } else { *no }],
         };
         values.push(v);
     }
@@ -89,6 +100,11 @@ fn run_case(seed: u64) {
         specs.push(Spec::Signal);
     }
     for _ in 0..n_memos {
+        if rng.below(3) == 0 {
+            let [which, yes, no] = [0; 3].map(|_| rng.below(specs.len()));
+            specs.push(Spec::Choice { which, yes, no });
+            continue;
+        }
         let k = 1 + rng.below(3);
         let inputs = (0..k).map(|_| rng.below(specs.len())).collect();
         specs.push(Spec::Memo { inputs, offset: rng.below(3) as i64 - 1 });
@@ -105,6 +121,10 @@ fn run_case(seed: u64) {
                     let s = signal(signal_values[signals.len()]);
                     signals.push(s);
                     Node::Signal(s)
+                }
+                Spec::Choice { which, yes, no } => {
+                    let [which, yes, no] = [which, yes, no].map(|i| nodes[*i]);
+                    Node::Memo(derived(move || if which.get() > 0 { yes.get() } else { no.get() }))
                 }
                 Spec::Memo { inputs, offset } => {
                     let inputs: Vec<Node> = inputs.iter().map(|&i| nodes[i]).collect();
