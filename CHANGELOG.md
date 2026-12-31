@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). What 3.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
 
-## [3.0.0] - Unreleased
+## [3.0.0] - 2026-12-31
 
 ### Added
 
