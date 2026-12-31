@@ -18,7 +18,8 @@ component(move || {
 * When several match, the most recently registered wins, so a dialog's
   `escape` overrides the page's.
 * While a text input has focus, shortcuts without a modifier (`?`, `j`,
-  `enter`) are left to the input. `escape` still works.
+  `enter`) are left to the input. `escape` still works. `shortcut_while_typing`
+  takes one from the input: Up and Down for a list of suggestions under it.
 * Modifiers: `mod`, `cmd`/`super`, `ctrl`, `alt`/`option`, `shift`, `fn`.
   Keys use GPUI names: `enter`, `escape`, `tab`, `space`, `up`, `left`, `f1`...
 
@@ -56,6 +57,21 @@ bottom-right corner, dismiss themselves after four seconds, and close on click.
 
 ## Tooltips, popovers and menus
 
+A dialog never gets larger than its window: what doesn't fit is reached by
+scrolling, below the title.
+
+Close a dialog together with what it is about. Left open when its document is
+closed or another one comes to the front, its buttons would change something
+else:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# fn setup(active: Signal<Option<u64>>) {
+let (rename, renaming) = (signal(false), signal(None::<u64>));
+close_when(rename, move || renaming.get() != active.get());
+# }
+```
+
 `tooltip(text)` plugs into GPUI's `.tooltip(..)` on any element with an id
 and uses the current theme:
 
@@ -70,7 +86,11 @@ while `open` is true. Escape and clicks outside close it, and it stays
 inside the window. Toggle `open` yourself, usually from the trigger's click.
 
 `menu(id, open, trigger, items)` is a popover holding a list of
-`MenuItem`s. Up and Down move the highlight, skipping disabled items and
+`MenuItem`s. It opens and closes by itself when `trigger` is clicked, or when
+Enter or Space is pressed on one that has the focus, such as a `ui::button`.
+`open` is there to open it from elsewhere, or to know. A trigger that changes
+`open` in its own click handler is left to it, and one that must not open the
+menu now calls `cx.stop_propagation()` in that handler. Up and Down move the highlight, skipping disabled items and
 separators; Enter or a click chooses an item and closes the menu.
 `context_menu(id, child, items)` opens the same list at the pointer when
 `child` is right-clicked.
@@ -82,8 +102,8 @@ separators; Enter or a click chooses an item and closes the menu.
 # fn delete() {}
 # let can_archive = signal(true);
 let open = signal(false);
-let trigger = ui::button("more", "⋯", Variant::Ghost).on_click(move |_, _, _| open.update(|o| *o = !*o));
-menu("more", open, trigger, move || vec![
+let trigger = ui::button("more", "⋯", Variant::Ghost);
+menu("more-menu", open, trigger, move || vec![
     MenuItem::new("Rename", rename).hint("F2"),
     MenuItem::new("Archive", archive).disabled(!can_archive.get()),
     MenuItem::separator(),
@@ -147,6 +167,8 @@ It needs no `cx`, so it can be called from channel handlers and effects.
 The notification is shown under your app's name: set
 `App::app_id(..)` and give the app a title. It's a no-op where the
 platform has no notification service or the user turned notifications off.
-`dismiss_notification(tag)` removes one.
+`dismiss_notification(tag)` removes one. On Linux, GPUI can neither remove a
+notification nor replace one that has the same tag: both stay until the desktop
+or the user removes them.
 
 GPUI has no system tray (status icon) support yet, so neither does Ripplet.

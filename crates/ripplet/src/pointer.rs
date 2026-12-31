@@ -180,11 +180,13 @@ pub fn drag_area(
     let tracker = canvas(
         {
             let (key, handler, bounds) = (key.clone(), handler.clone(), bounds.clone());
-            move |b, _, _| {
+            move |b, window, _| {
                 bounds.set(b);
                 // The newest render's handler sees the newest state.
+                let window = window.window_handle();
                 DRAG.with(|d| {
-                    if let Some(drag) = d.borrow_mut().as_mut().filter(|d| d.key == key) {
+                    let mut d = d.borrow_mut();
+                    if let Some(drag) = d.as_mut().filter(|d| d.key == key && d.window == window) {
                         drag.bounds = b;
                         drag.handler = handler;
                         drag.owner = owner;
@@ -197,8 +199,11 @@ pub fn drag_area(
             move |_, (), window, _| {
                 let here = Rc::new(Shown(key.clone()));
                 *shown.borrow_mut() = Rc::downgrade(&here);
+                let handle = window.window_handle();
                 DRAG.with(|d| {
-                    if let Some(drag) = d.borrow_mut().as_mut().filter(|d| d.key == key) {
+                    let mut d = d.borrow_mut();
+                    // Another window may show an area of the same name.
+                    if let Some(drag) = d.as_mut().filter(|d| d.key == key && d.window == handle) {
                         drag.shown = Rc::downgrade(&here);
                     }
                 });
@@ -235,9 +240,11 @@ pub fn drag_area(
             if CLAIMED.with(|c| c.replace(true)) {
                 return;
             }
-            // Another button pressed during this area's drag doesn't replace it:
-            // the first button's release would then never be reported.
-            if DRAG.with(|d| d.borrow().as_ref().is_some_and(|d| d.key == key && d.button != e.button)) {
+            // Another button pressed during a drag doesn't replace it, here or
+            // over another area: the first button's release would then never be
+            // reported.
+            let here = window.window_handle();
+            if DRAG.with(|d| d.borrow().as_ref().is_some_and(|d| d.window == here && d.button != e.button)) {
                 return;
             }
             let b = bounds.get();
@@ -284,7 +291,8 @@ fn dispatch(
 ) {
     let found = DRAG.with(|d| {
         let mut slot = d.borrow_mut();
-        let drag = slot.as_mut().filter(|d| d.key == *key)?;
+        let here = window.window_handle();
+        let drag = slot.as_mut().filter(|d| d.key == *key && d.window == here)?;
         if released.is_some_and(|b| b != drag.button) {
             return None;
         }

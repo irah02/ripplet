@@ -7,7 +7,7 @@ use gpui::{Task, TestAppContext};
 use ripplet::prelude::*;
 use ripplet::reactive::Root;
 use ripplet::recovery::{Backup, Recoverable, Recovery, Snapshot, start_in};
-use ripplet::testing::{click, exists, mount, settle};
+use ripplet::testing::{click, exists, mount, press, settle};
 use ripplet::unsaved::{Documents, Guard, Saved, guard};
 
 #[derive(Clone, Copy)]
@@ -308,7 +308,9 @@ fn the_dialog_restores_and_the_guard_gives_up(cx: &mut TestAppContext) {
         component(move || move |_, _| div().size_full().child(asks.dialog()).child(recovery.dialog()))
     });
     assert!(exists(cx, "recovery-restore"));
-    click(cx, "recovery-restore");
+    // Without looking: Enter must not be what deletes the work.
+    settle(cx);
+    press(cx, "enter");
     cx.run_until_parked();
     settle(cx);
     assert!(!exists(cx, "recovery-restore"));
@@ -353,4 +355,39 @@ fn a_process_that_aborts_leaves_its_work(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(notes.text(100).as_deref(), Some("written before the end"));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The Dock's Quit on a Mac doesn't let the app ask.
+#[gpui::test]
+fn quitting_without_asking_backs_up_at_once(cx: &mut TestAppContext) {
+    let dir = folder("quit");
+    cx.update(ripplet::init);
+    let (root, notes, _) = run(&dir);
+    notes.write(1, "saved");
+    notes.write(2, "typed just now");
+    notes.saved(1);
+    cx.run_until_parked();
+    assert!(backups(&dir).is_empty(), "no minute has passed");
+    cx.update(|cx| cx.shutdown());
+    assert_eq!(backups(&dir), ["typed just now"]);
+    drop(root);
+}
+
+#[gpui::test]
+fn quitting_leaves_nothing_of_what_was_given_up_on(cx: &mut TestAppContext) {
+    let dir = folder("quit-given-up");
+    cx.update(ripplet::init);
+    let (root, (notes, guard)) = Root::new(|| {
+        let notes = Notes::new();
+        start_in(&dir, notes);
+        (notes, guard(notes))
+    });
+    notes.write(1, "not wanted");
+    guard.leave(|cx| cx.shutdown());
+    cx.run_until_parked();
+    assert!(guard.is_asking());
+    guard.discard();
+    cx.run_until_parked();
+    assert!(backups(&dir).is_empty());
+    drop(root);
 }

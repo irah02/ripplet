@@ -2,8 +2,177 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
-[Semantic Versioning](https://semver.org/). What 2.x promises, and how GPUI upgrades are versioned, is in
+[Semantic Versioning](https://semver.org/). What 3.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
+
+## [3.0.0] - 2026-12-31
+
+### Added
+
+- `menu` opens and closes by itself when its trigger is clicked, or by Enter and Space on a focused one. Forgetting the
+  click handler left a menu that never opened. Triggers that toggle `open` themselves work as before.
+- `job()` is a task with a window of its own: what is being done, how far it is, and Cancel. One closure works in the
+  background, another gets the result.
+- `ctx.commit()` in a task: from then on it can't be cancelled. Call it before writing the result, so that nobody is
+  told "Cancelled" about a file that is there. `TaskCtx::default()` runs the same work without a task.
+- `ripplet_update::on_demand` fetches a voice, a language or a model when it is first needed: it asks, downloads with
+  progress and Cancel, checks the files, and goes on with what the user wanted.
+- `close_when(open, gone)` closes a dialog together with what it is about, such as a document.
+- `testing::check_layout` gives the window several sizes and says what doesn't fit, and what has no name for screen
+  readers.
+- In a debug build, a warning when two components side by side have the same key and so share one state.
+- `spawn_for(signal, future)` runs a future only for as long as the signal, memo or scope lives. A file picker or
+  download that is still open when its document closes no longer panics on the document's signals.
+- `ripplet_update::Download` fetches a file you know the size and SHA-256 of, with progress and cancelling. It
+  appears in its place only when it is whole and right.
+- `on_exit(f)` runs `f` once when a component's window closes or the app quits, whichever comes first, while its
+  signals can still be read. Saving in GPUI's `on_app_quit` panicked when the window manager closed the last window,
+  as its signals were gone by then.
+- For screen readers: `announce("12 results")` says something, `labelled("Author", control)` names a control by
+  the label beside it, and text fields, `select`, sliders and number fields take `.aria_label("…")`.
+  `testing::screen_reader(cx)` returns what a screen reader is told, to check that everything has a name.
+- `App::on_open_files(f)` hears about files opened from Finder on a Mac, also the one the app is started with. They
+  never come as arguments there, so an app that opens files needs it.
+- `App::version("…")`, which programs that drive the app over MCP are told. They were told Ripplet's version.
+- On a Mac, `app_menus_once` starts the menu bar with the menu every app has there, with Hide and Quit; the first of
+  your menus was shown in its place. `AppMenu::application(..)` makes your own. Items show their shortcuts:
+  `command::menu_item` has them, others get them with `MenuItem::keys("mod-n")`.
+- `menu_bar` by keyboard: F10 opens it, Left and Right go from menu to menu. `menu_bar_keys` does it for a bar you draw
+  yourself.
+- Text fields: a third click selects the line, and a drag after a double or triple click goes on by words or lines, also
+  outside the field. Page Up and Page Down, Ctrl+Shift+Home and End, Shift+Backspace, and Ctrl+Insert, Shift+Insert and
+  Shift+Delete work. On Linux, the middle button pastes what was selected last.
+- `shortcut_while_typing` binds a plain key also while a text field has the keyboard: Up and Down for a list of
+  suggestions under it, say.
+- `program("xdg-open")` starts another program without the graphics settings that Ripplet makes for its own process.
+- Icons `Volume2`, `SkipBack` and `SkipForward`.
+- `timeline` by keyboard: Up and Down select a clip, Alt with an arrow moves it, `[` and `]` trim it to the playhead.
+
+### Changed
+
+- **Using a signal, memo or scope on another thread no longer compiles.** Before, it panicked while the app ran.
+  Send the value to the other thread instead, and set the signal back on the UI thread (`channel` and `listen`
+  do that). Code that never did this needs no change.
+- `select` returns a `Select`, which can be named, instead of a `Component`. Used as a child, nothing changes;
+  `.into_component()` gives the component where one is needed.
+- **Shortcuts and commands act in the window they are used in.** With two windows open, a shortcut ran in the one
+  opened last. One registered outside every window still works in all of them, and so does a command with the new
+  `Command::in_every_window()`: give it to Quit, say.
+- `open_window` returns an `OpeningWindow`: await it for the window's handle, or for why it couldn't be opened. Ignore
+  it, and the user is told of an error in a toast, as before.
+- `MenuItem::with_app`, `Notification::on_click` and `Notification::action` give the window as an `Option`. It is `None`
+  when the app has no window open, as on a Mac after closing the last one; before, nothing happened then.
+- `AsyncState`, `TaskStatus`, `Prop`, `unsaved::Saved` and `recovery::Backup` are `#[non_exhaustive]`, so that they can
+  grow without breaking apps: a `match` on them needs a `_ =>` arm.
+
+- A toast is shown in the window the user is in, not in all of them.
+- The variants of `reactive::TraceEvent` are `#[non_exhaustive]`: patterns on their fields need a `..`.
+- `#[inspect(min, max, step, suffix)]` on a nested field is an error. It did nothing.
+- A `slider` of ripplet-gpui-component without a `step` moves by a hundredth of its range. It moved by whole numbers, so
+  one from 0 to 1 had two places.
+
+### Renamed
+
+These names were easy to take for something else. The old ones work for all of 3.x, with a warning that names the new
+one.
+
+| Before | Now | Why |
+| --- | --- | --- |
+| `#[derive(Store)]` | `#[derive(FieldStore)]` | `store()` makes another kind of store |
+| `for_each` / `ForEach` | `keyed` / `Keyed` | it isn't the iterator's method |
+| `set_app_menus` | `app_menus_once` | `app_menus` follows signals, this doesn't |
+| `share_space` / `SharedSpace` / `SharedPane` | `fit_panes` / `PaneSpace` / `FitPane` | nothing is shared but the width |
+
+### Removed
+
+- `Signal::set_if_changed`, deprecated since 2.0: `set` does the same.
+
+### Fixed
+
+- The tabs of a `tab_bar` have names for screen readers.
+- A dialog that closed while a colour's hex field or a number field in it had the focus crashed the app.
+- `modal` and `wide_modal`: a dialog taller or wider than its window is scrolled. Its buttons were out of reach.
+- `command::commands` and the palette list the command of the window the user is in when two windows have one with the same id, as `command::run` always took it.
+- `app_menus` runs what the last build gave, also when the menus look the same as before, and shows a changed shortcut.
+- On a Mac, a second app on one thread, as in tests, has its menu shortcuts as well.
+- A point added at the very edge of `curves` stays between the two ends.
+- `selectable_text` is as wide as its text, not as wide as it could be.
+- A long toast wraps inside its box. It ran out of the window on one line.
+- Text replaced while someone selects in it with the mouse could end the app, if it had letters such as "é".
+- ↑ and ↓ work in a `number_field`, with Shift for ten times as much. They only moved the cursor before.
+- An edit in a `DataGrid` stays with its row when rows are added or removed meanwhile. It could change another record.
+- `ListHandle::remeasure` keeps the list where it is; it went to the top.
+- A message in a feed that grows while it is read keeps its place, and `on_reach_start` may scroll the feed.
+- The arrow keys go on from tab to tab in a `dock`, and Delete closes one if the dock is `closable`.
+- `curves` and `gradient_editor` can be used from the keyboard, as can sorting and column widths in a `DataGrid`, which
+  also scrolls sideways to the chosen cell.
+- `selectable_text` leaves undo, Enter and the app's single-key shortcuts to the app.
+- `number_field`, `color_picker` and `curves` follow a changed range, step, label, size or colour.
+- A colour typed as `#123456` is one step to undo, and doesn't become `#112233` on the way.
+- Pressing an empty curve no longer makes it flat.
+- A line break in the value of a `text_input` is shown as a space. It hid the text and the cursor.
+- A double click on the right half of a word's last letter selects the word.
+- An open `select` closes when Tab leaves it.
+- Screen readers are told of the error under a `field`, the rows of a `tree`, and the cells and headings of a grid.
+- Clearing a form's values and calling `reset` in one `batch` no longer shows the errors.
+- In the dialogs about unsaved and recovered work, pressing Enter at once chose "Don't save" and "Delete them", as
+  those buttons had the keyboard. It is now "Save" and "Restore".
+- A `context_menu` kept the items of its first render: after a tab was closed, "Close" on another could close the wrong
+  one. It now uses those of the latest render.
+- A component's cleanups can read signals made in the closure given to `App::run` when its window closes.
+- A command chosen in the palette keeps the focus it takes: "Find" can be typed into at once.
+- An open menu gets the arrow keys and Enter with the focus in a text field. Enter typed a line break before.
+- State saved with `persisted` is kept when its component ends inside a `batch` or an event handler.
+- Another component under the same `.key()` replaces the one before. The first one used to stay on screen.
+- An effect that holds a row of a `SignalMap` no longer panics when the row is removed inside a `batch`.
+- **Breaking:** `resource` needs a source that is `Clone + PartialEq`, and fetches again only when its value differs.
+- If the first window can't be opened, the app says why and ends. It went on running unseen before.
+- A window closed right after it was moved or resized reopens as it was left.
+- Of nested `context_menu`s, only the innermost opens.
+- A `split` pane larger than its window can be made smaller again.
+- The names in the in-window menu bar can be reached with Tab, and have a role and name for screen readers. So do the
+  close buttons of `tab_bar` and `dock`; Delete closes the current tab of a `tab_bar`.
+- Restoring backups no longer panics when the window that asked is closed meanwhile.
+- A file dialog that can't open says so in a toast. It looked like a cancel before.
+- `--run … --then-quit` ends with exit code 1 when a command failed.
+- An app with automation no longer panics at start when it is given a file whose name isn't valid Unicode.
+- Ctrl+C in the terminal, SIGTERM and a closing terminal quit the app properly on Linux and macOS: `on_exit` runs and
+  `persisted` state is saved. They ended it at once before.
+- `recovery` makes a last backup as the app quits. On a Mac, an app that is quit from the Dock or by logging out can't
+  ask about unsaved work, and up to a minute of it was lost.
+- A memo that panics after a change shows the `error_boundary` around the component that reads it. The panic came out
+  of the line that wrote the signal, past every boundary.
+- Writing to a `SignalMap` that is gone does nothing, like writing to a signal that is gone. It panicked.
+- A component whose props change is drawn once, not twice.
+- Writing a signal inside the `with` of a memo that reads it says so. It panicked with only "already borrowed".
+- Home and End in a wrapped text field go to the ends of the row, not of the paragraph.
+- When the app changes the text of a field, to capitals say, the cursor stays where it was. It went to the end.
+- `image` shows photos the way up they were taken, and pictures longer than 8192 pixels, which stayed empty.
+- Two windows with a `drag_area` of the same name no longer both follow a drag.
+- A `Viewport` that is zoomed or centred before it is first drawn shows the right place.
+- `testing::settle` also draws a window that still has to be drawn.
+- On Linux, clicking an old notification no longer does what a newer one with the same tag is for. What notifications
+  that nobody clicks would do is no longer kept forever.
+- A second app on one thread works, as in tests with `iterations`.
+- Screen readers were told that a toast appeared, but not what it says, and nothing about the command palette, the
+  value and range of a slider, or the question in the dialogs about unsaved and recovered work.
+- A `Spring` whose target is above about 250, a position in pixels say, comes to rest. It asked for frames forever.
+- In the update dialog, Enter updates. The keyboard was on "Skip This Version" before.
+- The updater looks again each day while an update waits, so it offers the newest one; "Check for Updates" answers also
+  while the daily look is under way; its badge can be reached with Tab; an issue number at the start of a line in the
+  notes is no heading.
+- On Windows, a copy of the app that is still open no longer keeps another one from updating.
+- `image` refuses a picture that would need more than 512 MB of memory. A small file could end the app.
+- `AsyncImages` keeps pictures that were asked for ahead of time. Beyond its budget it loaded them again without end.
+- A number in an inspector that its type can't hold (-1 in a `u8`) no longer goes on being shown, and a `step` of 0.001
+  shows three decimals.
+- A field with `autofocus` that appears in a cached view takes the focus after the frame is drawn. With a screen reader
+  on, a debug build could end there, as when the command palette opened.
+- A click on a clip of a `timeline` with an unsteady hand no longer moves it.
+- Pressing another mouse button over another `drag_area` no longer ends a drag without telling it.
+- In a `viewport` without rulers, a click on a guide near the edge no longer removes it.
+- With devtools open, a second window no longer stops the explanation of redraws in the first.
+- A failing picture test in a workspace writes what it drew where the message and the documentation say.
 
 ## [2.4.3] - 2026-12-30
 

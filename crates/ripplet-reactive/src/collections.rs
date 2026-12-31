@@ -114,6 +114,12 @@ where
         map
     }
 
+    /// For the methods that write: like a write to a signal that is gone, one
+    /// to a map that is gone does nothing.
+    fn find_to_write(&self, key: &K) -> Option<Signal<V>> {
+        self.entries.is_alive().then(|| self.find(key)).flatten()
+    }
+
     fn find(&self, key: &K) -> Option<Signal<V>> {
         self.entries.with_untracked(|e| e.index.get(key).map(|e| e.value))
     }
@@ -190,6 +196,9 @@ where
     /// Sets `key` to `value`. Returns true if the key is new. Replacing an
     /// existing value notifies that key's readers only.
     pub fn insert(&self, key: K, value: V) -> bool {
+        if !self.entries.is_alive() {
+            return false;
+        }
         let (existing, owner, exists) = self.entries.with_untracked(|e| {
             let exists = e.asked.borrow().keys.get(&key).map(|e| e.value);
             (e.index.get(&key).map(|e| e.value), e.owner, exists)
@@ -213,7 +222,7 @@ where
 
     /// Updates `key`'s value in place. Returns false if the key is absent.
     pub fn update(&self, key: &K, f: impl FnOnce(&mut V)) -> bool {
-        match self.find(key) {
+        match self.find_to_write(key) {
             Some(value) => {
                 value.update(f);
                 true
@@ -224,8 +233,9 @@ where
 
     /// Updates `key`'s value, inserting `default()` first if it's absent.
     pub fn upsert(&self, key: K, default: impl FnOnce() -> V, f: impl FnOnce(&mut V)) {
-        match self.find(&key) {
+        match self.find_to_write(&key) {
             Some(value) => value.update(f),
+            None if !self.entries.is_alive() => {}
             None => {
                 let mut value = default();
                 f(&mut value);
@@ -241,11 +251,17 @@ where
 
     /// Removes every entry.
     pub fn clear(&self) {
+        if !self.entries.is_alive() {
+            return;
+        }
         self.remove_all(&self.entries.with_untracked(|e| e.order.clone()));
     }
 
     /// Keeps only the entries for which `keep` returns true.
     pub fn retain(&self, mut keep: impl FnMut(&K, &V) -> bool) {
+        if !self.entries.is_alive() {
+            return;
+        }
         let doomed: Vec<K> = self.entries.with_untracked(|e| {
             e.order.iter().filter(|k| !e.index[*k].value.with_untracked(|v| keep(k, v))).cloned().collect()
         });
@@ -255,7 +271,9 @@ where
     /// Removes those of `keys` that exist, in one pass over the map. Returns
     /// whether there were any.
     fn remove_all(&self, keys: &[K]) -> bool {
-        if !self.entries.with_untracked(|e| keys.iter().any(|k| e.index.contains_key(k))) {
+        if !self.entries.is_alive()
+            || !self.entries.with_untracked(|e| keys.iter().any(|k| e.index.contains_key(k)))
+        {
             return false;
         }
         let mut removed = Vec::new();
@@ -276,8 +294,9 @@ where
                 exists.set_always(());
             }
         });
-        // Dispose the entries' signals after their readers were notified.
-        drop(removed);
+        // Dispose the entries' signals after their readers have run: inside a
+        // batch of the caller's that is when it ends.
+        with_runtime(|rt| rt.dispose_later(removed.into_iter().map(|entry| entry._root)));
         true
     }
 }

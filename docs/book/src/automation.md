@@ -54,7 +54,7 @@ error the agent can read.
 ## Batch runs
 
 `--run <command> [<json args>]` runs commands once the window is up, in
-order, printing results that aren't `null`; `--then-quit` exits afterwards:
+order, printing results that aren't `null`; `--then-quit` exits afterwards, with code 1 if one failed:
 
 ```sh
 notes --run note.new '{"title": "From cron"}' --run note.list --then-quit

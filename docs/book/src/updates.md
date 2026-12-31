@@ -5,7 +5,7 @@ what is new in it, and installs it when the user says so.
 
 ```toml
 [dependencies]
-ripplet-update = "2.4"
+ripplet-update = "3"
 ```
 
 ```rust,no_run
@@ -18,7 +18,7 @@ fn root() -> Component {
             "Notes",
             env!("CARGO_PKG_VERSION"),
             "https://github.com/you/notes/releases",
-            ripplet_update::key("cb8837cd6902cad1e51da596a8f987514cb21ae6c906282045b26cba34c94a20"),
+            ripplet_update::key("0000000000000000000000000000000000000000000000000000000000000000"),
         )
         .start(cx);
         updater.register_commands();
@@ -82,3 +82,49 @@ your `CHANGELOG.md`. Attach it and the packages to the release tagged `v1.3.0`.
 Try an update from one real release to the next on every system you ship for:
 whether a system lets an app replace itself also depends on how it was
 installed and signed.
+
+## Files fetched when they are needed
+
+A voice, a language or a model can be larger than the app itself, and many
+never use it. `on_demand` fetches such files the first time they are needed: it
+asks, downloads them with progress and Cancel, checks them, and goes on with
+what the user wanted to do.
+
+```rust,no_run
+use ripplet::prelude::*;
+use ripplet_update::{Download, Files, Need, on_demand};
+
+# fn speak() {}
+fn reader(folder: std::path::PathBuf) -> Component {
+    component(move || {
+        let job = job();
+        let parts = on_demand(job);
+        let voice = move || {
+            Files::new("Notes/1.4").file(
+                Download::new(
+                    "https://example.com/voice-1.bin",
+                    522_240,
+                    "f69d836209b78eb8c66e75e3cda491e26ea838a3674257e9d4e5703cbaf55c8b",
+                ),
+                folder.join("voice-1.bin"),
+            )
+        };
+        let read = move || {
+            // At once if the voice is here, else after the download.
+            parts.need(Need::new("voice", "Read Aloud", "Notes can read to you.", voice()), speak);
+        };
+        move |_, _| {
+            let read = read.clone();
+            div()
+                .child(ui::button("read", "Read", Variant::Primary).on_click(move |_, _, _| read()))
+                .child(parts.dialog())
+                .child(job.dialog())
+        }
+    })
+}
+# fn main() {}
+```
+
+You state each file's size and SHA-256, and nothing else is ever accepted in
+its place. In your tests, `Files::from_folder` takes them from a folder instead
+of the internet.

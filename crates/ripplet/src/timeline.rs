@@ -23,6 +23,11 @@
 //! → for a frame at a time. The wheel moves through time and, with Ctrl or
 //! ⌘, zooms. Delete removes the selected clip.
 //!
+//! By keyboard, ↑ and ↓ select the clip before and after, in order of time;
+//! Alt with an arrow moves it by a frame or a track, and \[ and \] trim its
+//! start and end to the playhead. Shift makes steps of ten frames. A screen
+//! reader is told what was selected.
+//!
 //! Clips may overlap; what that means is up to the app.
 
 use std::cell::Cell;
@@ -96,7 +101,15 @@ struct Held {
     clip: Clip,
     grip: Grip,
     from: Point<Pixels>,
+    /// Whether it went far enough to be a drag and not a click.
+    moved: bool,
 }
+
+/// How far the pointer moves before a press becomes a drag.
+const SLACK: f32 = 3.;
+
+/// Changes a clip in place.
+type Change = Box<dyn FnOnce(&mut Clip)>;
 
 /// The state of a [`timeline`]. Create it in setup. A cheap handle: copies
 /// share the same state.
@@ -375,11 +388,17 @@ impl RenderOnce for TimelineView {
                         _ => Grip::Move,
                     };
                     state.selected.set(Some(clip.id));
-                    state.held.set(Some(Held { clip: clip.clone(), grip, from: e.position }));
+                    state.held.set(Some(Held { clip: clip.clone(), grip, from: e.position, moved: false }));
                 }
                 DragPhase::Move => {
                     let Some(held) = state.held.get_untracked() else { return };
                     let moved = e.position - held.from;
+                    if !held.moved {
+                        if f32::from(moved.x).hypot(moved.y.into()) < SLACK {
+                            return;
+                        }
+                        state.held.set(Some(Held { moved: true, ..held.clone() }));
+                    }
                     let mut marks = Vec::new();
                     if !e.modifiers.alt {
                         marks.extend([0., state.playhead.get_untracked()]);
@@ -479,6 +498,7 @@ impl RenderOnce for TimelineView {
                 d.child(lanes).children(boxes).child(ruler).children((x_of(playhead) >= 0.).then_some(head))
             });
 
+        let heads = tracks.clone();
         let names = div()
             .flex_none()
             .w(px(HEADS))
@@ -497,10 +517,64 @@ impl RenderOnce for TimelineView {
             .debug_selector(move || selector.clone())
             .focusable()
             .tab_stop(true)
+            .role(gpui::Role::Group)
+            .aria_label("Timeline")
             .focus_visible(move |s| focus_ring(s, &t))
             .on_key_down(move |e: &KeyDownEvent, window, cx| {
                 let frames = if e.keystroke.modifiers.shift { 10. } else { 1. };
-                match e.keystroke.key.as_str() {
+                let key = e.keystroke.key.as_str();
+                let edit = |change: Change| {
+                    let Some(id) = state.selected.get_untracked() else { return };
+                    recorder.edit("key-clip", || {
+                        clips.update(|all| {
+                            if let Some(clip) = all.iter_mut().find(|c| c.id == id) {
+                                change(clip);
+                            }
+                        })
+                    });
+                    recorder.end();
+                };
+                match key {
+                    "left" | "right" if e.keystroke.modifiers.alt => {
+                        let by = if key == "left" { -frames } else { frames };
+                        edit(Box::new(move |c| c.start = (((c.start * fps).round() + by) / fps).max(0.)));
+                    }
+                    "up" if e.keystroke.modifiers.alt => {
+                        edit(Box::new(|c| c.track = c.track.saturating_sub(1)));
+                    }
+                    "down" if e.keystroke.modifiers.alt => {
+                        edit(Box::new(move |c| c.track = (c.track + 1).min(count.saturating_sub(1))));
+                    }
+                    "up" | "down" => {
+                        let mut all = clips.get_untracked();
+                        all.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.track.cmp(&b.track)));
+                        let at = all.iter().position(|c| Some(c.id) == state.selected.get_untracked());
+                        let next = match at {
+                            None => 0,
+                            Some(at) if key == "up" => at.saturating_sub(1),
+                            Some(at) => (at + 1).min(all.len().saturating_sub(1)),
+                        };
+                        let Some(clip) = all.get(next) else { return };
+                        state.selected.set(Some(clip.id));
+                        let track = heads.get(clip.track).cloned().unwrap_or_default();
+                        crate::announce::announce(format!(
+                            "{}, {track}, {} to {}",
+                            clip.label,
+                            clock(clip.start, 0.1),
+                            clock(clip.end(), 0.1)
+                        ));
+                    }
+                    "[" | "]" => {
+                        let to = state.playhead.get_untracked();
+                        let first = key == "[";
+                        edit(Box::new(move |c| {
+                            let (start, end) = if first { (to, c.end()) } else { (c.start, to) };
+                            // Only where something of it is left.
+                            if end - start >= 0.5 / fps {
+                                (c.start, c.length) = (start, end - start);
+                            }
+                        }));
+                    }
                     "left" => state.playhead.update(|p| *p = (((*p * fps).round() - frames) / fps).max(0.)),
                     "right" => state.playhead.update(|p| *p = ((*p * fps).round() + frames) / fps),
                     "home" => {

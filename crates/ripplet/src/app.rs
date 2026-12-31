@@ -1,8 +1,9 @@
 //! Application bootstrap (the `create-next-app` / `render(<App/>)` part).
 
-use gpui::{
-    AppContext, Bounds, SharedString, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size,
-};
+use std::path::PathBuf;
+
+use futures::StreamExt;
+use gpui::{AppContext, Bounds, SharedString, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
 use gpui::{Entity, InteractiveElement, IntoElement, ParentElement, Render, Styled, div};
 
@@ -10,6 +11,10 @@ use crate::component::{Component, Mounted};
 use crate::ui::Theme;
 
 /// Opens a window running a root component.
+///
+/// Not [`gpui::App`], which is what `cx: &mut gpui::App` is: this one says how
+/// the app starts, that one is the running app. The prelude has this one, so
+/// write GPUI's with its `gpui::`.
 ///
 /// ```no_run
 /// # use ripplet::prelude::*;
@@ -27,6 +32,7 @@ pub struct App {
     theme: Theme,
     quit_on_close: bool,
     app_id: Option<String>,
+    version: Option<String>,
     fonts: Vec<&'static [u8]>,
     font_family: Option<SharedString>,
     devtools: bool,
@@ -47,8 +53,10 @@ struct Hooks {
     on_start: Vec<OnStart>,
     wrap_windows: Option<WrapWindow>,
     extra_assets: Vec<Box<dyn gpui::AssetSource>>,
+    on_open_files: Option<OnOpenFiles>,
 }
 
+type OnOpenFiles = Box<dyn Fn(Vec<PathBuf>) + Send + Sync>;
 type OnStart = Box<dyn FnOnce(&Theme, &mut gpui::App) + Send + Sync>;
 type WrapWindow =
     std::sync::Arc<dyn Fn(gpui::AnyView, &mut gpui::Window, &mut gpui::App) -> gpui::AnyView + Send + Sync>;
@@ -65,6 +73,7 @@ impl App {
             theme: Theme::dark(),
             quit_on_close: true,
             app_id: None,
+            version: None,
             fonts: Vec::new(),
             font_family: None,
             devtools: env.as_ref().is_some_and(|v| v != "0"),
@@ -127,6 +136,34 @@ impl App {
     /// Ripplet's [icons](crate::icons) are always available as well.
     pub fn assets(mut self, source: impl gpui::AssetSource) -> Self {
         self.assets = Some(std::panic::AssertUnwindSafe(Box::new(source)));
+        self
+    }
+
+    /// Runs `f` with the files the system asks a running app to open. On
+    /// macOS that is every file opened from Finder, dropped on the Dock icon
+    /// or chosen with "Open With", also the one the app is started with: an
+    /// app that opens files needs this there. Linux and Windows start the app
+    /// again with the files as arguments (`std::env::args_os`).
+    ///
+    /// It runs once the first window is open, on the UI thread.
+    ///
+    /// ```no_run
+    /// # use ripplet::prelude::*;
+    /// # fn app_root() -> Component {
+    /// #     component(|| move |_, _| div())
+    /// # }
+    /// # fn main() {
+    /// ripplet::App::new("Viewer")
+    ///     .on_open_files(|files| {
+    ///         for file in files {
+    ///             ripplet::command::trigger("file.open", Args::new().with("path", file));
+    ///         }
+    ///     })
+    ///     .run(app_root);
+    /// # }
+    /// ```
+    pub fn on_open_files(mut self, f: impl Fn(Vec<PathBuf>) + Send + Sync + 'static) -> Self {
+        self.hooks.on_open_files = Some(Box::new(f));
         self
     }
 
@@ -209,6 +246,13 @@ impl App {
         self
     }
 
+    /// The app's version, usually `env!("CARGO_PKG_VERSION")`. Programs that
+    /// drive the app over MCP are told it.
+    pub fn version(mut self, version: impl Into<String>) -> Self {
+        self.version = Some(version.into());
+        self
+    }
+
     /// Starts GPUI, installs Ripplet and mounts `root()` in a window. Never
     /// returns on desktop platforms.
     ///
@@ -226,6 +270,7 @@ impl App {
             theme,
             quit_on_close,
             app_id,
+            version,
             fonts,
             font_family,
             devtools,
@@ -237,13 +282,14 @@ impl App {
             assets,
             hooks: std::panic::AssertUnwindSafe(hooks),
         } = self;
-        let Hooks { on_start, wrap_windows, extra_assets } = hooks;
+        let Hooks { on_start, wrap_windows, extra_assets, on_open_files } = hooks;
+        APP_VERSION.with(|v| *v.borrow_mut() = version);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         prefer_display_gpu();
         let sources: Vec<Box<dyn gpui::AssetSource>> =
             assets.map(|a| a.0).into_iter().chain(extra_assets).collect();
         let automation = match automation {
-            true => match crate::automation::Options::from_args(std::env::args().skip(1)) {
+            true => match crate::automation::Options::from_args(text_args()) {
                 Ok(options) => Some(options),
                 Err(e) => {
                     eprintln!("ripplet: {e}");
@@ -259,53 +305,104 @@ impl App {
         set_app_name(app_id.as_deref().unwrap_or(&title));
         #[cfg(feature = "persist")]
         crate::persist::set_default_location(app_id.as_deref().unwrap_or(&title));
-        gpui_platform::application().with_assets(crate::icons::Assets(sources)).run(
-            move |cx: &mut gpui::App| {
-                // Names the app in notifications (and Windows' taskbar grouping).
-                cx.set_app_identity(app_id.as_deref().unwrap_or(&title), &title);
-                crate::init(cx);
-                if !fonts.is_empty()
-                    && let Err(e) = cx
-                        .text_system()
-                        .add_fonts(fonts.into_iter().map(std::borrow::Cow::Borrowed).collect())
-                {
-                    eprintln!("ripplet: failed to load fonts: {e}");
-                }
-                #[cfg(feature = "persist")]
-                cx.on_app_quit(|_| {
-                    crate::persist::flush();
-                    async {}
+        let application = gpui_platform::application().with_assets(crate::icons::Assets(sources));
+        // They can come before there is a window: they wait here for it.
+        let opened = on_open_files.map(|f| {
+            let (send, receive) = futures::channel::mpsc::unbounded::<Vec<String>>();
+            application.on_open_urls(move |urls| {
+                let _ = send.unbounded_send(urls);
+            });
+            (f, receive)
+        });
+        application.run(move |cx: &mut gpui::App| {
+            // Names the app in notifications (and Windows' taskbar grouping).
+            cx.set_app_identity(app_id.as_deref().unwrap_or(&title), &title);
+            crate::init(cx);
+            if !fonts.is_empty()
+                && let Err(e) =
+                    cx.text_system().add_fonts(fonts.into_iter().map(std::borrow::Cow::Borrowed).collect())
+            {
+                eprintln!("ripplet: failed to load fonts: {e}");
+            }
+            if quit_on_close {
+                cx.on_window_closed(|cx, _| {
+                    if cx.windows().is_empty() {
+                        cx.quit();
+                    }
                 })
                 .detach();
-                if quit_on_close {
-                    cx.on_window_closed(|cx, _| {
-                        if cx.windows().is_empty() {
-                            cx.quit();
+            }
+            if flight_recorder {
+                crate::recorder::install();
+            }
+            for f in on_start {
+                f(&theme, cx);
+            }
+            let font_family = font_family.or_else(|| default_font_family(cx));
+            WINDOW_DEFAULTS.with(|d| {
+                *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id, wrap: wrap_windows })
+            });
+            let window = NewWindow::new(title).size(width, height);
+            #[cfg(feature = "persist")]
+            let window = if remember_window { window.remember("main") } else { window };
+            let opening = open_window(cx, window, root);
+            cx.spawn(async move |_| {
+                if opening.await.is_err() {
+                    // Nothing to see and nothing to close: don't run on unseen.
+                    std::process::exit(1);
+                }
+            })
+            .detach();
+            cx.activate(true);
+            #[cfg(unix)]
+            crate::exit::on_signals(cx);
+            if let Some((f, mut receive)) = opened {
+                cx.spawn(async move |_| {
+                    while let Some(urls) = receive.next().await {
+                        let files: Vec<PathBuf> = urls.iter().filter_map(|u| file_path(u)).collect();
+                        if !files.is_empty() {
+                            ripplet_reactive::batch(|| f(files));
                         }
-                    })
-                    .detach();
-                }
-                if flight_recorder {
-                    crate::recorder::install();
-                }
-                for f in on_start {
-                    f(&theme, cx);
-                }
-                let font_family = font_family.or_else(|| default_font_family(cx));
-                WINDOW_DEFAULTS.with(|d| {
-                    *d.borrow_mut() = Some(WindowDefaults { theme, font_family, app_id, wrap: wrap_windows })
-                });
-                let window = NewWindow::new(title).size(width, height);
-                #[cfg(feature = "persist")]
-                let window = if remember_window { window.remember("main") } else { window };
-                open_window(cx, window, root);
-                cx.activate(true);
-                if let Some(options) = automation {
-                    crate::automation::start(cx, options);
-                }
-            },
-        );
+                    }
+                })
+                .detach();
+            }
+            if let Some(options) = automation {
+                crate::automation::start(cx, options);
+            }
+        });
     }
+}
+
+/// The arguments that are text. One that isn't is a file's name, not an option.
+fn text_args() -> impl Iterator<Item = String> {
+    std::env::args_os().skip(1).filter_map(|a| a.into_string().ok())
+}
+
+/// The file a `file://` address names.
+fn file_path(url: &str) -> Option<PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let path = rest.strip_prefix("localhost").unwrap_or(rest).as_bytes();
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut i = 0;
+    while i < path.len() {
+        let hex = |at: usize| path.get(at).and_then(|b| (*b as char).to_digit(16));
+        match (path[i], hex(i + 1), hex(i + 2)) {
+            (b'%', Some(a), Some(b)) => {
+                bytes.push((a * 16 + b) as u8);
+                i += 3;
+            }
+            (b, ..) => {
+                bytes.push(b);
+                i += 1;
+            }
+        }
+    }
+    #[cfg(unix)]
+    let path = PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(bytes));
+    #[cfg(not(unix))]
+    let path = PathBuf::from(String::from_utf8(bytes).ok()?);
+    path.has_root().then_some(path)
 }
 
 /// What every window inherits from [`App`]: set once by [`App::run`].
@@ -319,6 +416,32 @@ struct WindowDefaults {
 
 thread_local! {
     static WINDOW_DEFAULTS: std::cell::RefCell<Option<WindowDefaults>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Set when Ripplet chose the graphics card through the environment.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+static GPU_CHOSEN: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// A command that starts another program, like [`std::process::Command::new`].
+///
+/// Use it for programs that show windows, such as `xdg-open`. On Linux,
+/// Ripplet tells its own process which graphics card to use, through the
+/// environment, and programs started otherwise inherit that.
+///
+/// ```no_run
+/// # fn main() -> std::io::Result<()> {
+/// ripplet::program("xdg-open").arg("report.pdf").spawn()?;
+/// # Ok(())
+/// # }
+/// ```
+pub fn program(name: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut command = std::process::Command::new(name);
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    if GPU_CHOSEN.get().is_some() {
+        command.env_remove("VK_LOADER_DRIVERS_SELECT").env_remove("GPUI_DEVICE_ID");
+    }
+    command
 }
 
 /// A window to open with [`open_window`].
@@ -402,8 +525,13 @@ impl NewWindow {
 /// does not inherit context from the component that opened it: pass the
 /// state it needs into `root` (Ripplet state is `Copy`). Closing it
 /// disposes everything it created. A component inside it can close it
-/// with `window.remove_window()`.
-pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Component + 'static) {
+/// with `window.remove_window()`, and code outside it with the handle that
+/// awaiting the result gives.
+pub fn open_window(
+    cx: &mut gpui::App,
+    new: NewWindow,
+    root: impl FnOnce() -> Component + 'static,
+) -> OpeningWindow {
     let defaults = WINDOW_DEFAULTS.with(|d| d.borrow().clone()).unwrap_or(WindowDefaults {
         theme: Theme::dark(),
         font_family: None,
@@ -433,7 +561,7 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
         app_id: defaults.app_id,
         ..Default::default()
     };
-    cx.open_window(options, move |window, cx| {
+    let opened = cx.open_window(options, move |window, cx| {
         let shell = shell(theme, font_family, root, window, cx);
         #[cfg(feature = "persist")]
         if let Some(keeper) = keeper {
@@ -444,8 +572,38 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
             None => shell.into(),
         };
         cx.new(|_| Frame(view))
+    });
+    let (tell, result) = futures::channel::oneshot::channel();
+    cx.spawn(async move |cx| {
+        let opened = opened.await.map(gpui::AnyWindowHandle::from).map_err(|why| format!("{why:#}"));
+        if let Err(why) = &opened {
+            eprintln!("The window couldn't be opened: {why}");
+        }
+        // Nobody waits for the answer: tell the user.
+        if let Err(Err(_)) = tell.send(opened) {
+            cx.update(|_| _ = crate::overlay::toast::error("The window couldn't be opened"));
+        }
     })
-    .detach_and_log_err(cx);
+    .detach();
+    OpeningWindow(result)
+}
+
+/// A window on its way, from [`open_window`]. Await it for the window, or for
+/// why it couldn't be opened; drop it to have the user told of an error in a
+/// toast. The window opens either way.
+pub struct OpeningWindow(futures::channel::oneshot::Receiver<Result<gpui::AnyWindowHandle, String>>);
+
+impl std::future::Future for OpeningWindow {
+    type Output = Result<gpui::AnyWindowHandle, String>;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context,
+    ) -> std::task::Poll<Self::Output> {
+        std::pin::Pin::new(&mut self.0)
+            .poll(cx)
+            .map(|r| r.unwrap_or_else(|_| Err("the app is quitting".into())))
+    }
 }
 
 /// A window's shell around `root()`, in a scope that provides the theme.
@@ -458,6 +616,7 @@ pub(crate) fn shell(
 ) -> Entity<Shell> {
     let (theme_root, (root, size)) = ripplet_reactive::Root::new(|| {
         ripplet_reactive::provide_context(theme);
+        crate::here::provide(window);
         let size = ripplet_reactive::signal((0., 0.));
         ripplet_reactive::provide_context(WindowSize(size));
         (root(), size)
@@ -482,6 +641,7 @@ impl Render for Frame {
 pub(crate) struct Shell {
     pub(crate) root: Entity<Mounted>,
     toaster: Entity<Mounted>,
+    announcer: Entity<Mounted>,
     devtools: Option<Entity<Mounted>>,
     /// Keeps the window's key dispatch path rooted here while nothing else
     /// has focus, so Tab and shortcuts work from the first key press.
@@ -499,10 +659,18 @@ impl Shell {
         cx: &mut gpui::Context<Self>,
     ) -> Self {
         let toaster = crate::overlay::toaster();
+        crate::here::activated(window);
+        cx.observe_window_activation(window, |_, window, _| {
+            if window.is_window_active() {
+                crate::here::activated(window);
+            }
+        })
+        .detach();
         let focus = cx.focus_handle();
         let shell = Shell {
             root: cx.new(|cx| Mounted::from_component(root, window, cx)),
             toaster: cx.new(|cx| Mounted::from_component(toaster, window, cx)),
+            announcer: cx.new(|cx| Mounted::from_component(crate::announce::announcer(), window, cx)),
             devtools: crate::devtools::is_enabled()
                 .then(|| cx.new(|cx| Mounted::from_component(crate::devtools::panel(), window, cx))),
             focus: focus.clone(),
@@ -591,6 +759,7 @@ impl Render for Shell {
             .relative()
             .child(self.root.clone())
             .child(self.toaster.clone().cached(crate::overlay::fill_overlay()))
+            .child(self.announcer.clone())
             .children(self.devtools.clone())
     }
 }
@@ -617,6 +786,7 @@ pub(crate) fn default_font_family(cx: &gpui::App) -> Option<SharedString> {
 
 thread_local! {
     static APP_NAME: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static APP_VERSION: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 thread_local! {
@@ -630,6 +800,11 @@ pub(crate) fn has_rendered() -> bool {
 
 pub(crate) fn app_name() -> Option<String> {
     APP_NAME.with(|n| n.borrow().clone())
+}
+
+/// What [`App::version`] said.
+pub(crate) fn app_version() -> Option<String> {
+    APP_VERSION.with(|v| v.borrow().clone())
 }
 
 fn set_app_name(name: &str) {
@@ -708,6 +883,7 @@ fn prefer_display_gpu() {
         std::env::set_var("VK_LOADER_DRIVERS_SELECT", choice.driver_glob);
         std::env::set_var("GPUI_DEVICE_ID", format!("{:#06x}", choice.device));
     }
+    let _ = GPU_CHOSEN.set(());
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd", test))]
@@ -799,5 +975,21 @@ mod gpu_tests {
         card(&drm, "card1", "0x10de", "0x2520", Some("1"));
         assert_eq!(display_gpu_choice(&drm), None, "the display GPU is NVIDIA");
         assert_eq!(display_gpu_choice(&drm.join("missing")), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_address_gives_its_path() {
+        let path = |url| file_path(url).map(|p| p.to_string_lossy().into_owned());
+        assert_eq!(
+            path("file:///Users/a/My%20file%20%E2%82%AC.pdf").as_deref(),
+            Some("/Users/a/My file €.pdf")
+        );
+        assert_eq!(path("file://localhost/a/100%.pdf").as_deref(), Some("/a/100%.pdf"));
+        assert_eq!((path("https://example.org/a.pdf"), path("file://")), (None, None));
     }
 }

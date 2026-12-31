@@ -23,7 +23,7 @@
 //!             "Notes",
 //!             env!("CARGO_PKG_VERSION"),
 //!             "https://github.com/you/notes/releases",
-//!             ripplet_update::key("cb8837cd6902cad1e51da596a8f987514cb21ae6c906282045b26cba34c94a20"),
+//!             ripplet_update::key("0000000000000000000000000000000000000000000000000000000000000000"),
 //!         )
 //!         // .changelog(include_str!("../CHANGELOG.md"))
 //!         .start(cx);
@@ -86,9 +86,14 @@
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/book/src/updates.md")]
 mod book {}
+mod demand;
+mod download;
 mod install;
 mod notes;
 mod release;
+
+pub use demand::{Files, Need, OnDemand, on_demand};
+pub use download::Download;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -105,7 +110,7 @@ use ripplet::ui::button;
 use serde_json::{Value, json};
 
 use install::{Install, alone, remove};
-use release::{LARGEST_FILE, LARGEST_NEWS, Release, get, newer, read_release, receive, section};
+use release::{LARGEST_FILE, LARGEST_NEWS, Release, get, get_within, newer, read_release, receive, section};
 
 /// How often to look by itself.
 const EVERY: u64 = 24 * 60 * 60;
@@ -220,6 +225,7 @@ impl Updates {
             looked: persisted("update_looked", 0u64),
             seen: persisted("update_seen", String::new()),
             skipped: persisted("update_skipped", String::new()),
+            asked: signal(false),
             stop: signal(Arc::default()),
             restart: signal(None),
             updates: signal(updates.clone()),
@@ -256,7 +262,9 @@ impl Updates {
                 loop {
                     if updater.is_due(now())
                         && updater.auto.get_untracked()
-                        && updater.phase.get_untracked() == Phase::Idle
+                        // Also when one is known: a newer one may be out.
+                        && matches!(updater.phase.get_untracked(), Phase::Idle | Phase::Found(_))
+                        && !updater.open.get_untracked()
                     {
                         updater.look(false);
                     }
@@ -337,6 +345,8 @@ pub struct Updater {
     seen: Signal<String>,
     /// The version the user doesn't want to hear about.
     skipped: Signal<String>,
+    /// Whether the user waits for what the look under way finds.
+    asked: Signal<bool>,
     /// Stops the download under way.
     stop: Signal<Arc<AtomicBool>>,
     /// The arguments to start again with, once the app has quit.
@@ -371,7 +381,8 @@ impl Updater {
     pub fn check(&self) {
         match self.phase.get_untracked() {
             Phase::Idle => self.look(true),
-            Phase::Checking => {}
+            // The daily look is under way: now it has to answer.
+            Phase::Checking => self.asked.set(true),
             _ => self.open.set(true),
         }
     }
@@ -407,6 +418,11 @@ impl Updater {
                 div()
                     .id("update-badge")
                     .debug_selector(|| "update-badge".into())
+                    .focusable()
+                    .tab_stop(true)
+                    .role(ripplet::gpui::Role::Button)
+                    .aria_label(label.clone())
+                    .focus_visible(move |s| ripplet::focus::focus_ring(s, &t))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -535,7 +551,7 @@ impl Updater {
             if offline {
                 return Err("Updates are off".to_string());
             }
-            let bytes = get(&address, &agent(&name, &version))?
+            let bytes = get_within(&address, &agent(&name, &version), Duration::from_secs(60))?
                 .with_config()
                 .limit(LARGEST_NEWS)
                 .read_to_vec()
@@ -561,10 +577,17 @@ impl Updater {
         if self.updates().offline {
             return self.found(latest(), asked);
         }
+        let known = self.phase.get_untracked();
+        self.asked.set(asked);
         self.phase.set(Phase::Checking);
         let done = channel(move |result: Result<Option<Release>, String>| {
             if updater.phase.is_alive() {
-                updater.found(result, asked);
+                let failed = result.is_err();
+                updater.found(result, updater.asked.get_untracked());
+                // Offline for a moment: what was found before is still there.
+                if failed {
+                    updater.phase.set(known.clone());
+                }
             }
         });
         std::thread::spawn(move || done.send(latest()));
@@ -694,7 +717,9 @@ impl Updater {
             return div().w(px(500.)).child(format!("{} is up to date.", updates.name)).into_any_element();
         };
         let muted = |text: String| div().text_size(t.scaled(12.)).text_color(t.muted).child(text);
-        let buttons = div().flex().justify_end().gap_2();
+        // The first in the tree has the focus, and Enter: that is what the
+        // dialog is for. It is on the right, so the row runs backwards.
+        let buttons = div().flex().flex_row_reverse().gap_2();
         let later = |label: &'static str| {
             button("update-later", label, Variant::Ghost).on_click(move |_, _, _| updater.open.set(false))
         };
@@ -707,27 +732,29 @@ impl Updater {
                     .bg(t.border)
                     .overflow_hidden()
                     .child(div().h_full().w(relative(part.clamp(0., 1.))).bg(t.accent)),
-                buttons
-                    .child(button("update-stop", "Cancel", Variant::Ghost).on_click(move |_, _, _| {
+                buttons.child(later("Keep Working")).child(
+                    button("update-stop", "Cancel", Variant::Ghost).on_click(move |_, _, _| {
                         updater.stop.with_untracked(|s| s.store(true, Ordering::Relaxed));
                         // At once, even if the server has gone quiet.
                         if let Phase::Downloading(release, _) = updater.phase.get_untracked() {
                             updater.phase.set(Phase::Found(release));
                         }
-                    }))
-                    .child(later("Keep Working")),
+                    }),
+                ),
             ),
             Phase::Installed(_) => (
                 muted("Installed. The new version runs from the next start on.".into()),
-                buttons.child(later("Later")).child(
-                    button("update-restart", "Restart Now", Variant::Primary).on_click(move |_, _, cx| {
-                        updater.open.set(false);
-                        match &updater.updates().on_restart {
-                            Some(restart) => restart(updater, cx),
-                            None => updater.restart::<OsString>(&[], cx),
-                        }
-                    }),
-                ),
+                buttons
+                    .child(button("update-restart", "Restart Now", Variant::Primary).on_click(
+                        move |_, _, cx| {
+                            updater.open.set(false);
+                            match &updater.updates().on_restart {
+                                Some(restart) => restart(updater, cx),
+                                None => updater.restart::<OsString>(&[], cx),
+                            }
+                        },
+                    ))
+                    .child(later("Later")),
             ),
             _ => {
                 let skip = {
@@ -738,7 +765,6 @@ impl Updater {
                         updater.phase.set(Phase::Idle);
                     })
                 };
-                let buttons = buttons.child(skip).child(later("Later"));
                 match (can_update(), release.file()) {
                     (Ok(_), Some(file)) => (
                         muted(format!(
@@ -746,10 +772,13 @@ impl Updater {
                             updates.version,
                             file_size(file.size)
                         )),
-                        buttons.child(
-                            button("update-install", "Update", Variant::Primary)
-                                .on_click(move |_, _, _| updater.install()),
-                        ),
+                        buttons
+                            .child(
+                                button("update-install", "Update", Variant::Primary)
+                                    .on_click(move |_, _, _| updater.install()),
+                            )
+                            .child(later("Later"))
+                            .child(skip),
                     ),
                     (found, _) => {
                         let why = found.err().unwrap_or("There is no build for this system".into());
@@ -758,11 +787,14 @@ impl Updater {
                         let open = button("update-page", "Open Download Page", Variant::Primary);
                         (
                             muted(format!("{why}, so it can't update by itself.")),
-                            buttons.child(open.on_click(move |_, _, cx| {
-                                if !offline {
-                                    cx.open_url(&page);
-                                }
-                            })),
+                            buttons
+                                .child(open.on_click(move |_, _, cx| {
+                                    if !offline {
+                                        cx.open_url(&page);
+                                    }
+                                }))
+                                .child(later("Later"))
+                                .child(skip),
                         )
                     }
                 }
@@ -801,6 +833,7 @@ mod tests {
             looked: signal(0),
             seen: signal(String::new()),
             skipped: signal(String::new()),
+            asked: signal(false),
             stop: signal(Arc::default()),
             restart: signal(None),
             updates: signal(Rc::new(Updates::new("Notes", "1.0.0", "https://example.com", [0; 32]))),

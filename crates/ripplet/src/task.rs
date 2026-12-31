@@ -25,6 +25,9 @@
 //! the returned [`TaskHandle`] cancels the task too, so a component that
 //! keeps the handle has its work stopped when it unmounts.
 //!
+//! [`job`](crate::job) is a task with a window of its own: progress, Cancel, and
+//! something to do at the end.
+//!
 //! [`restartable`] is the "latest wins" variant: it reruns whenever its
 //! reactive source changes, cancelling the previous run, and publishes only
 //! the newest result. Add [`TaskHandle::debounce`] to wait for a quiet period
@@ -49,7 +52,7 @@ use std::cell::{Cell, RefCell};
 use std::panic::AssertUnwindSafe;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -60,6 +63,7 @@ use crate::scheduler::{sleep, spawn_background, spawn_local};
 
 /// The state of a [`TaskHandle`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum TaskStatus {
     /// The task is queued or running (or waiting for a debounce delay).
     Running,
@@ -75,15 +79,80 @@ pub enum TaskStatus {
 /// background executor. Progress updates are delivered to the handle's
 /// reactive signals on the UI thread.
 pub struct TaskCtx {
-    cancelled: Arc<AtomicBool>,
+    stage: Arc<Stage>,
     on_progress: Arc<dyn Fn(f32) + Send + Sync>,
 }
 
+/// How far a run is: whether it can still be cancelled.
+#[derive(Default)]
+struct Stage(AtomicU8);
+
+const OPEN: u8 = 0;
+const STOPPED: u8 = 1;
+const COMMITTED: u8 = 2;
+
+impl Stage {
+    fn go(&self, to: u8) -> bool {
+        let was = self.0.compare_exchange(OPEN, to, Ordering::AcqRel, Ordering::Acquire);
+        was.is_ok() || was == Err(to)
+    }
+
+    /// False if it is too late.
+    fn stop(&self) -> bool {
+        self.go(STOPPED)
+    }
+
+    fn stopped(&self) -> bool {
+        self.0.load(Ordering::Acquire) == STOPPED
+    }
+}
+
+/// A run was cancelled; see [`TaskCtx::commit`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cancelled;
+
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Cancelled")
+    }
+}
+
+impl std::error::Error for Cancelled {}
+
+impl From<Cancelled> for String {
+    fn from(c: Cancelled) -> String {
+        c.to_string()
+    }
+}
+
+/// For the same work without a task, as in a test or a command run by another
+/// program: never cancelled, its progress goes nowhere.
+impl Default for TaskCtx {
+    fn default() -> Self {
+        TaskCtx { stage: Arc::default(), on_progress: Arc::new(|_| {}) }
+    }
+}
+
 impl TaskCtx {
+    /// Call right before writing or sending the result. From then on the run
+    /// can't be cancelled, so nobody is told that it was while the file is
+    /// there. An error if it was cancelled before.
+    ///
+    /// ```no_run
+    /// # use ripplet::prelude::*;
+    /// # fn work(ctx: &TaskCtx, bytes: Vec<u8>) -> Result<(), String> {
+    /// ctx.commit()?;
+    /// std::fs::write("report.pdf", bytes).map_err(|e| e.to_string())
+    /// # }
+    /// ```
+    pub fn commit(&self) -> Result<(), Cancelled> {
+        if self.stage.go(COMMITTED) { Ok(()) } else { Err(Cancelled) }
+    }
+
     /// Whether the handle was cancelled or dropped. Check this between
     /// batches of work and return `None` when it becomes `true`.
     pub fn cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Acquire)
+        self.stage.stopped()
     }
 
     /// Reports progress in `0..=1` (values outside that range are clamped).
@@ -157,7 +226,7 @@ struct Inner<T: 'static> {
     /// debounce timers do nothing.
     generation: Cell<u64>,
     /// Cancellation flag of the current (or most recent) run.
-    cancelled: RefCell<Arc<AtomicBool>>,
+    stage: RefCell<Arc<Stage>>,
     /// The background work and its UI-side listener for the current run.
     tasks: RefCell<RunTasks>,
     /// For [`restartable`]: the effect watching the source.
@@ -186,13 +255,20 @@ impl<T: 'static> TaskHandle<T> {
 
     /// Cancels the running task (or a pending debounce). Dropping the handle
     /// does the same. Cancelling an already finished task is a no-op.
-    pub fn cancel(&self) {
+    ///
+    /// False if it is too late, as the task has said by [`TaskCtx::commit`]:
+    /// it goes on then.
+    pub fn cancel(&self) -> bool {
         let running = self.inner.status.with_untracked(|s| *s == TaskStatus::Running);
         if !running {
-            return;
+            return true;
+        }
+        if !self.inner.stage.borrow().stop() {
+            return false;
         }
         cancel_current(&self.inner);
         self.inner.status.set(TaskStatus::Cancelled);
+        true
     }
 
     /// Delays each [`restartable`] run by `delay`, restarting the debounce
@@ -227,9 +303,7 @@ impl<T: Clone + 'static> TaskHandle<T> {
 
 impl<T> Drop for TaskHandle<T> {
     fn drop(&mut self) {
-        let token =
-            std::mem::replace(&mut *self.inner.cancelled.borrow_mut(), Arc::new(AtomicBool::new(false)));
-        token.store(true, Ordering::Release);
+        self.inner.stage.take().stop();
         bump_generation(&self.inner);
         *self.inner.tasks.borrow_mut() = RunTasks::default();
         if let Some(effect) = self.inner.effect.borrow_mut().take() {
@@ -244,7 +318,7 @@ fn new_inner<T: 'static>(debounce: Option<Signal<Option<Duration>>>) -> Rc<Inner
         status: signal(TaskStatus::Running),
         result: signal(None),
         generation: Cell::new(0),
-        cancelled: RefCell::new(Arc::new(AtomicBool::new(false))),
+        stage: RefCell::default(),
         tasks: RefCell::new(RunTasks::default()),
         effect: RefCell::new(None),
         debounce,
@@ -268,8 +342,7 @@ fn bump_generation<T>(inner: &Inner<T>) {
 /// Stops the current run and invalidates pending debounce timers.
 fn cancel_current<T>(inner: &Rc<Inner<T>>) {
     bump_generation(inner);
-    let token = std::mem::replace(&mut *inner.cancelled.borrow_mut(), Arc::new(AtomicBool::new(false)));
-    token.store(true, Ordering::Release);
+    inner.stage.take().stop();
     *inner.tasks.borrow_mut() = RunTasks::default();
 }
 
@@ -296,7 +369,7 @@ fn begin_run<T: Send + 'static>(
     let timer = spawn_local(async move {
         sleep(delay).await;
         let Some(inner) = weak.upgrade() else { return };
-        if inner.generation.get() != generation || inner.cancelled.borrow().load(Ordering::Acquire) {
+        if inner.generation.get() != generation || inner.stage.borrow().stopped() {
             return;
         }
         start_run(&inner, work);
@@ -310,7 +383,7 @@ fn start_run<T: Send + 'static>(
     work: impl FnOnce(TaskCtx) -> Option<T> + Send + 'static,
 ) {
     let generation = inner.generation.get();
-    let cancel = inner.cancelled.borrow().clone();
+    let cancel = inner.stage.borrow().clone();
     let (tx, mut rx) = unbounded::<RunEvent<T>>();
     let progress_tx: UnboundedSender<RunEvent<T>> = tx.clone();
     // Progress goes through one slot: a worker reporting in a tight loop
@@ -325,15 +398,15 @@ fn start_run<T: Send + 'static>(
             let _ = progress_tx.unbounded_send(RunEvent::Progress);
         }
     });
-    let ctx = TaskCtx { cancelled: cancel.clone(), on_progress };
+    let ctx = TaskCtx { stage: cancel.clone(), on_progress };
     let final_tx = tx;
     let background_cancel = cancel.clone();
     let background = spawn_background(async move {
         let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| work(ctx)));
         let event = match outcome {
-            Ok(Some(value)) if !background_cancel.load(Ordering::Acquire) => RunEvent::Done(value),
+            Ok(Some(value)) if !background_cancel.stopped() => RunEvent::Done(value),
             Ok(Some(_)) | Ok(None) => RunEvent::Cancelled,
-            Err(_) if background_cancel.load(Ordering::Acquire) => RunEvent::Cancelled,
+            Err(_) if background_cancel.stopped() => RunEvent::Cancelled,
             Err(_) => RunEvent::Failed,
         };
         let _ = final_tx.unbounded_send(event);
@@ -343,7 +416,7 @@ fn start_run<T: Send + 'static>(
     let listener = spawn_local(async move {
         while let Some(event) = rx.next().await {
             let Some(inner) = listener_weak.upgrade() else { break };
-            if inner.generation.get() != generation || inner.cancelled.borrow().load(Ordering::Acquire) {
+            if inner.generation.get() != generation || inner.stage.borrow().stopped() {
                 break;
             }
             match event {
@@ -385,6 +458,9 @@ fn start_run<T: Send + 'static>(
 /// Dropping the handle or calling [`TaskHandle::cancel`] cancels the task:
 /// [`TaskCtx::cancelled`] becomes `true`, pending progress/result updates are
 /// ignored, and no `result()` is published.
+///
+/// For other kinds of work, see the table at
+/// [`spawn_local`](crate::spawn_local).
 ///
 /// ```no_run
 /// # use ripplet::prelude::*;
@@ -455,4 +531,12 @@ where
     );
     *inner.effect.borrow_mut() = Some(effect);
     TaskHandle { inner }
+}
+
+#[cfg(test)]
+impl<T> TaskHandle<T> {
+    /// As if its work had come to [`TaskCtx::commit`].
+    pub(crate) fn committed(&self) {
+        assert!(self.inner.stage.borrow().go(COMMITTED));
+    }
 }

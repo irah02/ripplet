@@ -281,6 +281,9 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         .cursor_pointer()
         .hover(move |s| if primary { s.opacity(0.92) } else { s.bg(hover) })
         .active(|s| s.opacity(0.8))
+        // A screen reader is told that it can be pressed, also as a menu's
+        // trigger that has no handler of its own.
+        .on_click(|_, _, _| {})
         .child(label)
 }
 

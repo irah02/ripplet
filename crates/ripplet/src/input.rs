@@ -31,7 +31,7 @@ use gpui::{
     StatefulInteractiveElement, Style, Styled, TextRun, TextStyle, UTF16Selection, UnderlineStyle, Window,
     WrappedLine, actions, div, fill, point, px, relative, size,
 };
-use ripplet_reactive::{Signal, signal};
+use ripplet_reactive::{NodeId, Signal, owner_alive, signal};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::component::Component;
@@ -63,6 +63,12 @@ actions!(
         SelectEnd,
         DocStart,
         DocEnd,
+        SelectDocStart,
+        SelectDocEnd,
+        PageUp,
+        PageDown,
+        SelectPageUp,
+        SelectPageDown,
         Paste,
         Cut,
         Copy,
@@ -75,6 +81,9 @@ actions!(
 );
 
 pub(crate) const KEY_CONTEXT: &str = "RippletInput";
+/// Text that can be selected but not changed: it leaves undo, Enter and the
+/// app's plain keys to the app.
+pub(crate) const READING_CONTEXT: &str = "RippletReading";
 
 /// `cmd-` on macOS, `ctrl-` elsewhere (GPUI's `secondary-` needs OS info
 /// that `KeyBinding::new` does not pass).
@@ -99,9 +108,36 @@ pub(crate) fn bind_keys(cx: &mut App) {
     let ctx = Some(KEY_CONTEXT);
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, ctx),
+        // Shift is often still down from the letter before.
+        KeyBinding::new("shift-backspace", Backspace, ctx),
         KeyBinding::new("delete", Delete, ctx),
         KeyBinding::new(word!("backspace"), DeleteWordLeft, ctx),
         KeyBinding::new(word!("delete"), DeleteWordRight, ctx),
+        KeyBinding::new(secondary!("v"), Paste, ctx),
+        KeyBinding::new(secondary!("x"), Cut, ctx),
+        KeyBinding::new(secondary!("z"), Undo, ctx),
+        KeyBinding::new(secondary!("shift-z"), Redo, ctx),
+        KeyBinding::new("enter", Enter, ctx),
+        KeyBinding::new("shift-enter", Newline, ctx),
+        KeyBinding::new(secondary!("enter"), Submit, ctx),
+    ]);
+    if cfg!(target_os = "macos") {
+        cx.bind_keys([KeyBinding::new("cmd-backspace", DeleteToLineStartMac, ctx)]);
+    } else {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-y", Redo, ctx),
+            KeyBinding::new("shift-insert", Paste, ctx),
+            KeyBinding::new("shift-delete", Cut, ctx),
+        ]);
+    }
+    for ctx in [KEY_CONTEXT, READING_CONTEXT] {
+        bind_reading_keys(cx, Some(ctx));
+    }
+}
+
+/// The keys that move, select and copy.
+fn bind_reading_keys(cx: &mut App, ctx: Option<&str>) {
+    cx.bind_keys([
         KeyBinding::new("left", Left, ctx),
         KeyBinding::new("right", Right, ctx),
         KeyBinding::new(word!("left"), WordLeft, ctx),
@@ -120,19 +156,16 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-end", SelectEnd, ctx),
         KeyBinding::new(secondary!("home"), DocStart, ctx),
         KeyBinding::new(secondary!("end"), DocEnd, ctx),
+        KeyBinding::new(secondary!("shift-home"), SelectDocStart, ctx),
+        KeyBinding::new(secondary!("shift-end"), SelectDocEnd, ctx),
+        KeyBinding::new("pageup", PageUp, ctx),
+        KeyBinding::new("pagedown", PageDown, ctx),
+        KeyBinding::new("shift-pageup", SelectPageUp, ctx),
+        KeyBinding::new("shift-pagedown", SelectPageDown, ctx),
         KeyBinding::new(secondary!("a"), SelectAll, ctx),
-        KeyBinding::new(secondary!("v"), Paste, ctx),
         KeyBinding::new(secondary!("c"), Copy, ctx),
-        KeyBinding::new(secondary!("x"), Cut, ctx),
-        KeyBinding::new(secondary!("z"), Undo, ctx),
-        KeyBinding::new(secondary!("shift-z"), Redo, ctx),
-        KeyBinding::new("enter", Enter, ctx),
-        KeyBinding::new("shift-enter", Newline, ctx),
-        KeyBinding::new(secondary!("enter"), Submit, ctx),
     ]);
-    if !cfg!(target_os = "macos") {
-        cx.bind_keys([KeyBinding::new("ctrl-y", Redo, ctx)]);
-    } else {
+    if cfg!(target_os = "macos") {
         cx.bind_keys([
             KeyBinding::new("cmd-left", Home, ctx),
             KeyBinding::new("cmd-right", End, ctx),
@@ -140,8 +173,22 @@ pub(crate) fn bind_keys(cx: &mut App) {
             KeyBinding::new("cmd-shift-right", SelectEnd, ctx),
             KeyBinding::new("cmd-up", DocStart, ctx),
             KeyBinding::new("cmd-down", DocEnd, ctx),
-            KeyBinding::new("cmd-backspace", DeleteToLineStartMac, ctx),
+            KeyBinding::new("cmd-shift-up", SelectDocStart, ctx),
+            KeyBinding::new("cmd-shift-down", SelectDocEnd, ctx),
         ]);
+    } else {
+        cx.bind_keys([KeyBinding::new("ctrl-insert", Copy, ctx)]);
+    }
+}
+
+/// Whether text that can only be read has a use for this key.
+pub(crate) fn reading_uses(key: &gpui::Keystroke) -> bool {
+    let command = if cfg!(target_os = "macos") { key.modifiers.platform } else { key.modifiers.control };
+    match key.key.as_str() {
+        "left" | "right" | "up" | "down" | "home" | "end" | "pageup" | "pagedown" => true,
+        "a" | "c" => command && !key.modifiers.shift && !key.modifiers.alt,
+        "insert" => key.modifiers.control,
+        _ => false,
     }
 }
 
@@ -212,7 +259,7 @@ impl SelectableText {
             let mut options = Options::new(value, location, Mode::ReadOnly);
             options.submit_on_enter = false;
             let look = signal(options.look.clone());
-            editor(options, look)(window, cx)
+            editor(options, look, None)(window, cx)
         });
         match key {
             Some(key) => component.key(key),
@@ -277,6 +324,8 @@ struct Options {
 /// How a field looks: what may change while it exists.
 #[derive(Clone, PartialEq)]
 struct Look {
+    /// What screen readers call it.
+    name: SharedString,
     masked: bool,
     placeholder: SharedString,
     text_size: Option<gpui::AbsoluteLength>,
@@ -303,6 +352,7 @@ impl Options {
             location,
             key: None,
             look: Look {
+                name: SharedString::default(),
                 masked: false,
                 placeholder: SharedString::default(),
                 text_size: None,
@@ -329,6 +379,14 @@ macro_rules! shared_builder_methods {
         /// Grey hint text shown while the field is empty.
         pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
             self.options.look.placeholder = text.into();
+            self
+        }
+
+        /// What the field is for, for screen readers: "Author". Without it,
+        /// they say the label of a [`field`](crate::field) or
+        /// [`labelled`](crate::labelled) around it, or else the placeholder.
+        pub fn aria_label(mut self, name: impl Into<SharedString>) -> Self {
+            self.options.look.name = name.into();
             self
         }
 
@@ -487,8 +545,10 @@ impl IntoElement for TextArea {
 fn build(options: Options) -> Component {
     let (location, key) = (options.location, options.key.clone());
     let look = options.look.clone();
-    let component =
-        Component::with_props(location, look, move |look, window, cx| editor(options, look)(window, cx));
+    let owner = ripplet_reactive::current_owner();
+    let component = Component::with_props(location, look, move |look, window, cx| {
+        editor(options, look, owner)(window, cx)
+    });
     match key {
         Some(key) => component.key(key),
         None => component,
@@ -498,7 +558,12 @@ fn build(options: Options) -> Component {
 type RenderEditor = Box<dyn FnMut(&mut Window, &mut App) -> gpui::AnyElement>;
 
 /// The editor component's setup: creates its state and returns its render.
-fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut App) -> RenderEditor {
+/// `owner` is the scope around it.
+fn editor(
+    options: Options,
+    look: Signal<Look>,
+    owner: Option<NodeId>,
+) -> impl FnOnce(&mut Window, &mut App) -> RenderEditor {
     let Options { value, autofocus, submit_on_enter, on_submit, on_cancel, on_blur, mode, .. } = options;
     move |window: &mut Window, cx: &mut App| -> RenderEditor {
         let revision = signal(0u64);
@@ -518,7 +583,7 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
                 last_bounds: None,
                 scroll: point(px(0.), px(0.)),
                 reveal: true,
-                is_selecting: false,
+                drag: None,
                 masked: look.with_untracked(|l| l.masked),
                 mode,
                 history: History::default(),
@@ -531,11 +596,20 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
         let give_back = crate::focus::GiveBack::new(&focus_handle, window);
         if autofocus {
             give_back.remember(window, cx);
-            window.focus(&focus_handle, cx);
+            // Not in the middle of drawing: what had the focus may be drawn
+            // already, and a screen reader would be told of two.
+            let focus_handle = focus_handle.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus_handle, cx));
         }
         let blur = on_blur.map(|on_blur| {
             state.update(cx, |_, cx| {
-                cx.on_blur(&focus_handle, window, move |state, _, _| on_blur(state.content.clone()))
+                cx.on_blur(&focus_handle, window, move |state, _, _| {
+                    // A dialog that closes takes the focus from its fields
+                    // when their state is gone already.
+                    if owner_alive(value.node_id()) && owner.is_none_or(owner_alive) {
+                        on_blur(state.content.clone());
+                    }
+                })
             })
         });
 
@@ -546,7 +620,9 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
             revision.track();
             let external = value.get();
             let theme = use_theme();
-            let Look { masked, placeholder, text_size, line_height, font, color, align, frame } = look.get();
+            let Look { name, masked, placeholder, text_size, line_height, font, color, align, frame } =
+                look.get();
+            let name = if name.is_empty() { crate::labelled::current().unwrap_or_default() } else { name };
             state.update(cx, |s, _| {
                 s.adopt(external);
                 s.masked = masked;
@@ -602,13 +678,15 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
                     Mode::MultiLine { .. } => "ripplet-text-area",
                     Mode::ReadOnly => "ripplet-selectable-text",
                 })
-                .key_context(KEY_CONTEXT)
+                .key_context(if mode.read_only() { READING_CONTEXT } else { KEY_CONTEXT })
                 .track_focus(&focus_handle)
                 .role(match mode {
+                    Mode::SingleLine if masked => gpui::Role::PasswordInput,
                     Mode::SingleLine => gpui::Role::TextInput,
                     Mode::MultiLine { .. } => gpui::Role::MultilineTextInput,
                     Mode::ReadOnly => gpui::Role::Paragraph,
                 })
+                .when_aria(!name.is_empty(), |d| d.aria_label(name.clone()))
                 .when_aria(!placeholder.is_empty(), |d| d.aria_placeholder(placeholder.clone()))
                 .when_aria(!masked, |d| d.aria_value(state.read(cx).content.clone()))
                 .cursor(CursorStyle::IBeam)
@@ -636,6 +714,12 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
                 .on_action(act(&state, InputState::select_end))
                 .on_action(act(&state, InputState::doc_start))
                 .on_action(act(&state, InputState::doc_end))
+                .on_action(act(&state, InputState::select_doc_start))
+                .on_action(act(&state, InputState::select_doc_end))
+                .on_action(act(&state, |s, _: &PageUp, w, cx| s.page(-1, false, w, cx)))
+                .on_action(act(&state, |s, _: &PageDown, w, cx| s.page(1, false, w, cx)))
+                .on_action(act(&state, |s, _: &SelectPageUp, w, cx| s.page(-1, true, w, cx)))
+                .on_action(act(&state, |s, _: &SelectPageDown, w, cx| s.page(1, true, w, cx)))
                 .on_action(act(&state, InputState::paste))
                 .on_action(act(&state, InputState::cut))
                 .on_action(act(&state, InputState::copy))
@@ -647,8 +731,17 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
                 .on_mouse_down(MouseButton::Left, mouse_down)
                 .on_mouse_up(MouseButton::Left, act(&state, InputState::on_mouse_up))
                 .on_mouse_up_out(MouseButton::Left, act(&state, InputState::on_mouse_up))
-                .on_mouse_move(act(&state, InputState::on_mouse_move))
                 .on_scroll(act(&state, InputState::on_scroll_wheel));
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            let field = {
+                let (state, focus_handle) = (state.clone(), focus_handle.clone());
+                field.on_mouse_down(MouseButton::Middle, move |event: &MouseDownEvent, window, cx| {
+                    if !mode.read_only() {
+                        window.focus(&focus_handle, cx);
+                        state.update(cx, |s, cx| s.paste_selected(event, window, cx));
+                    }
+                })
+            };
             let text = TextElement {
                 input: state.clone(),
                 placeholder: placeholder.clone(),
@@ -964,7 +1057,8 @@ struct InputState {
     /// Scroll the cursor into view at the next layout: after an edit or a
     /// cursor move, but not after the wheel scrolled away from it.
     reveal: bool,
-    is_selecting: bool,
+    /// The left button is down after a press in the text.
+    drag: Option<Drag>,
     masked: bool,
     mode: Mode,
     history: History,
@@ -986,13 +1080,14 @@ impl InputState {
         self.revision.update(|r| *r += 1);
     }
 
-    /// Takes over a value written to the signal from outside.
+    /// Takes over a value written to the signal from outside. The cursor stays
+    /// where it is in the text, as an app may tidy up what is being typed.
     fn adopt(&mut self, external: String) {
         if self.content != external {
+            let cursor = place_after(&self.content, &external, self.cursor_offset());
             self.content = external;
             self.reveal = true;
-            let end = self.content.len();
-            self.selected_range = end..end;
+            self.selected_range = cursor..cursor;
             self.selection_reversed = false;
             self.marked_range = None;
             self.goal_x = None;
@@ -1085,6 +1180,19 @@ impl InputState {
         self.move_to(self.next_word(self.cursor_offset()), window);
     }
 
+    /// A page up (`-1`) or down (`1`): as many rows as the field shows, less one.
+    fn page(&mut self, direction: i32, select: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let rows = match (self.layout.as_ref(), self.last_bounds) {
+            (Some(layout), Some(bounds)) if self.mode.multiline() && layout.height() > bounds.size.height => {
+                ((bounds.size.height / layout.line_height) as i32 - 1).max(1)
+            }
+            // All of it is in view: for what is around the field.
+            _ => return cx.propagate(),
+        };
+        let target = self.vertical(direction * rows);
+        self.move_keeping_goal(target, select, window);
+    }
+
     fn up(&mut self, _: &Up, window: &mut Window, _: &mut Context<Self>) {
         let target = self.vertical(-1);
         self.move_keeping_goal(target, false, window);
@@ -1127,19 +1235,19 @@ impl InputState {
     }
 
     fn home(&mut self, _: &Home, window: &mut Window, _: &mut Context<Self>) {
-        self.move_to(self.line_start(self.cursor_offset()), window);
+        self.move_to(self.row_start(self.cursor_offset()), window);
     }
 
     fn end(&mut self, _: &End, window: &mut Window, _: &mut Context<Self>) {
-        self.move_to(self.line_end(self.cursor_offset()), window);
+        self.move_to(self.row_end(self.cursor_offset()), window);
     }
 
     fn select_home(&mut self, _: &SelectHome, window: &mut Window, _: &mut Context<Self>) {
-        self.select_to(self.line_start(self.cursor_offset()), window);
+        self.select_to(self.row_start(self.cursor_offset()), window);
     }
 
     fn select_end(&mut self, _: &SelectEnd, window: &mut Window, _: &mut Context<Self>) {
-        self.select_to(self.line_end(self.cursor_offset()), window);
+        self.select_to(self.row_end(self.cursor_offset()), window);
     }
 
     fn doc_start(&mut self, _: &DocStart, window: &mut Window, _: &mut Context<Self>) {
@@ -1148,6 +1256,14 @@ impl InputState {
 
     fn doc_end(&mut self, _: &DocEnd, window: &mut Window, _: &mut Context<Self>) {
         self.move_to(self.content.len(), window);
+    }
+
+    fn select_doc_start(&mut self, _: &SelectDocStart, window: &mut Window, _: &mut Context<Self>) {
+        self.select_to(0, window);
+    }
+
+    fn select_doc_end(&mut self, _: &SelectDocEnd, window: &mut Window, _: &mut Context<Self>) {
+        self.select_to(self.content.len(), window);
     }
 
     // ----- deletion ---------------------------------------------------------
@@ -1190,7 +1306,7 @@ impl InputState {
 
     fn delete_to_line_start(&mut self, _: &DeleteToLineStartMac, window: &mut Window, _: &mut Context<Self>) {
         let range = if self.selected_range.is_empty() {
-            self.line_start(self.cursor_offset())..self.cursor_offset()
+            self.row_start(self.cursor_offset())..self.cursor_offset()
         } else {
             self.selected_range.clone()
         };
@@ -1200,25 +1316,81 @@ impl InputState {
     // ----- mouse ------------------------------------------------------------
 
     fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, _: &mut Context<Self>) {
-        self.is_selecting = true;
         window.request_virtual_keyboard();
         let index = self.index_for_mouse_position(event.position);
-        if event.click_count >= 2 && !event.modifiers.shift {
-            let (start, end) = self.word_at(index);
-            self.move_to(start, window);
-            self.select_to(end, window);
+        if event.modifiers.shift {
+            let fixed =
+                if self.selection_reversed { self.selected_range.end } else { self.selected_range.start };
+            self.drag = Some(Drag { by: Unit::Character, from: fixed..fixed });
+            return self.select_to(index, window);
+        }
+        let by = match event.click_count {
+            0 | 1 => Unit::Character,
+            2 => Unit::Word,
+            _ => Unit::Line,
+        };
+        let from = self.unit_at(by, index);
+        self.move_to(from.start, window);
+        self.select_to(from.end, window);
+        self.drag = Some(Drag { by, from });
+    }
+
+    fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.drag.take().is_some() {
+            self.offer_selected(cx);
+        }
+    }
+
+    /// The pointer moved, in the field or anywhere else in the window.
+    fn on_mouse_move(&mut self, event: &MouseMoveEvent, window: &mut Window) {
+        let Some(Drag { by, from }) = self.drag.clone() else { return };
+        // Released where no one told us, such as outside the window.
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.drag = None;
             return;
         }
-        if event.modifiers.shift { self.select_to(index, window) } else { self.move_to(index, window) }
+        // The text may have been replaced since the press.
+        let inside = |at: usize| self.content.floor_char_boundary(at.min(self.content.len()));
+        let from = inside(from.start)..inside(from.end);
+        let to = self.unit_at(by, self.index_for_mouse_position(event.position));
+        let (fixed, moving) =
+            if to.start < from.start { (from.end, to.start) } else { (from.start, to.end.max(from.end)) };
+        let (range, reversed) = (fixed.min(moving)..fixed.max(moving), moving < fixed);
+        if (&range, reversed) != (&self.selected_range, self.selection_reversed) {
+            self.move_to(fixed, window);
+            self.select_to(moving, window);
+        }
     }
 
-    fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
-        self.is_selecting = false;
+    /// The part of the text around `index` that is selected at once.
+    fn unit_at(&self, unit: Unit, index: usize) -> Range<usize> {
+        match unit {
+            Unit::Character => index..index,
+            Unit::Word => {
+                let (start, end) = self.word_at(index);
+                start..end
+            }
+            Unit::Line => self.line_start(index)..self.line_end(index),
+        }
     }
 
-    fn on_mouse_move(&mut self, event: &MouseMoveEvent, window: &mut Window, _: &mut Context<Self>) {
-        if self.is_selecting {
-            self.select_to(self.index_for_mouse_position(event.position), window);
+    /// What is selected with the mouse can be pasted with its middle button,
+    /// where that is the custom.
+    fn offer_selected(&self, _cx: &mut Context<Self>) {
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        if !self.masked && !self.selected_range.is_empty() {
+            let text = self.content[self.selected_range.clone()].to_string();
+            _cx.write_to_primary(ClipboardItem::new_string(text));
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn paste_selected(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let index = self.index_for_mouse_position(event.position);
+        self.move_to(index, window);
+        if let Some(text) = cx.read_from_primary().and_then(|item| item.text()) {
+            let text = self.accepted(&text);
+            self.edit(index..index, &text, EditKind::Other, window);
         }
     }
 
@@ -1309,7 +1481,7 @@ impl InputState {
         self.goal_x = Some(goal);
     }
 
-    /// The offset one visual row up (`-1`) or down (`1`), and the column to keep.
+    /// The offset some visual rows up (`-1`) or down (`1`), and the column to keep.
     /// Past the first or last row it goes to the start or end of the text.
     fn vertical(&self, direction: i32) -> Option<(usize, Pixels)> {
         let cursor = self.cursor_offset();
@@ -1340,11 +1512,44 @@ impl InputState {
         self.content[offset..].find('\n').map_or(self.content.len(), |i| offset + i)
     }
 
+    /// Where the visual row with `offset` starts: a line may wrap to several.
+    fn row_start(&self, offset: usize) -> usize {
+        self.in_row(offset, |layout, row| layout.index_at(point(px(0.), row)))
+            .unwrap_or(0)
+            .max(self.line_start(offset))
+    }
+
+    /// Where the visual row with `offset` ends.
+    fn row_end(&self, offset: usize) -> usize {
+        let line_end = self.line_end(offset);
+        let end = self.in_row(offset, |layout, row| {
+            let end = layout.index_at(point(px(1e6), row));
+            // The end of a row that wraps is the start of the next.
+            if layout.position(end).y <= row {
+                end
+            } else {
+                self.to_display(self.previous_boundary(self.display_to_text(end)))
+            }
+        });
+        end.map_or(line_end, |end| end.clamp(offset, line_end))
+    }
+
+    /// Asks the layout about the middle of the row with `offset`, if it is
+    /// that of this text.
+    fn in_row(&self, offset: usize, f: impl FnOnce(&TextLayout, Pixels) -> usize) -> Option<usize> {
+        let layout = self.layout.as_ref().filter(|_| !self.content.is_empty() && self.layout_is_current())?;
+        let row = layout.position(self.to_display(offset)).y + layout.line_height / 2.;
+        Some(self.display_to_text(f(layout, row)))
+    }
+
     // ----- display text (masking) ------------------------------------------
 
     fn display_text(&self) -> String {
         if self.masked {
             std::iter::repeat_n(BULLET, self.content.chars().count()).collect()
+        } else if matches!(self.mode, Mode::SingleLine) {
+            // A second line would be out of sight, and the cursor with it.
+            self.content.replace(['\n', '\r'], " ")
         } else {
             self.content.clone()
         }
@@ -1475,13 +1680,50 @@ impl InputState {
         if self.masked {
             return (0, self.content.len());
         }
+        // A press on the right half of a word's last letter is at its end,
+        // and still on the word.
+        let mut before = None;
         for (i, w) in self.content.split_word_bound_indices() {
-            if offset >= i && offset < i + w.len() {
-                return (i, i + w.len());
+            if is_word(w) && offset == i + w.len() {
+                before = Some((i, offset));
+            } else if offset >= i && offset < i + w.len() {
+                return before.filter(|_| !is_word(w)).unwrap_or((i, i + w.len()));
             }
         }
-        (offset, offset)
+        before.unwrap_or((offset, offset))
     }
+}
+
+/// A press in the text, and what was selected by it: moving on selects more.
+#[derive(Clone)]
+struct Drag {
+    by: Unit,
+    from: Range<usize>,
+}
+
+/// How much a click selects: the second a word, the third a line.
+#[derive(Clone, Copy)]
+enum Unit {
+    Character,
+    Word,
+    Line,
+}
+
+/// Where a cursor at `cursor` in `old` is in `new`, going by what both start
+/// and end with.
+fn place_after(old: &str, new: &str, cursor: usize) -> usize {
+    let (before, after) = old.split_at(cursor);
+    // At the end it stays there, whatever the new text is.
+    if new.ends_with(after) && new.len() >= after.len() {
+        return new.len() - after.len();
+    }
+    if new.starts_with(before) {
+        return cursor;
+    }
+    // As many characters from the end: the rest was changed as it stands, to
+    // capitals for example.
+    let kept = after.chars().count();
+    new.char_indices().rev().nth(kept.saturating_sub(1)).map_or(0, |(i, _)| i)
 }
 
 fn is_word(segment: &str) -> bool {
@@ -1770,7 +2012,8 @@ impl Element for TextElement {
                     Mode::MultiLine { min_rows, max_rows } => (min_rows, max_rows),
                     _ => (1, usize::MAX),
                 };
-                if input.mode.read_only() {
+                let read_only = input.mode.read_only();
+                if read_only {
                     // Shrink to the text, like a plain text element.
                     style.size.width = gpui::Length::Auto;
                 }
@@ -1786,7 +2029,12 @@ impl Element for TextElement {
                         });
                         let layout = shaped.shape(&text, &runs, &text_style, width, window);
                         let rows = layout.rows.clamp(min_rows, max_rows);
-                        size(width.unwrap_or_else(|| layout.width()), layout.line_height * rows as f32)
+                        let wide = match (known.width, width) {
+                            // As wide as its text, not as what it could have.
+                            (None, Some(most)) if read_only => layout.width().ceil().min(most),
+                            _ => width.unwrap_or_else(|| layout.width().ceil()),
+                        };
+                        size(wide, layout.line_height * rows as f32)
                     });
                 (layout_id, ())
             }
@@ -1899,6 +2147,12 @@ impl Element for TextElement {
         if !read_only {
             window.handle_input(&focus_handle, ElementInputHandler::new(bounds, self.input.clone()), cx);
         }
+        let state = self.input.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+            if phase == gpui::DispatchPhase::Bubble && state.read(cx).drag.is_some() {
+                state.update(cx, |s, _| s.on_mouse_move(event, window));
+            }
+        });
         let layout = prepaint.layout.take().expect("prepaint shaped the text");
         let origin = prepaint.origin;
         let mut seen = bounds;
@@ -2039,7 +2293,7 @@ mod fuzz {
                 last_bounds: None,
                 scroll: point(px(0.), px(0.)),
                 reveal: true,
-                is_selecting: false,
+                drag: None,
                 masked,
                 mode,
                 history: History::default(),

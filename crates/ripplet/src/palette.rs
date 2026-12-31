@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, ScrollHandle,
+    App, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, Role, ScrollHandle,
     SharedString, StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point, px,
 };
 use ripplet_reactive::{signal, untrack};
@@ -18,6 +18,7 @@ use crate::ui::use_theme;
 
 /// How many recently run commands the palette remembers.
 const RECENT: usize = 20;
+const NONE: &str = "No matching commands";
 
 thread_local! {
     static RECENTLY_RUN: RefCell<Vec<SharedString>> = const { RefCell::new(Vec::new()) };
@@ -75,13 +76,21 @@ pub fn command_palette() -> Component {
         let while_open = move || open.get();
         let key = |keys: &str, handler: Handler| {
             let chord = Chord::parse(keys).expect("valid");
-            shortcut::register_entry(chord, Some(Rc::new(while_open)), TextPolicy::Override, handler);
+            shortcut::register_entry(
+                chord,
+                Some(Rc::new(while_open)),
+                TextPolicy::Override,
+                crate::here::of_scope(),
+                handler,
+            );
         };
         let step = move |delta: isize| {
             let len = matches.with(Vec::len);
             if len > 0 {
                 let next = (highlight.get_untracked() as isize + delta).rem_euclid(len as isize) as usize;
                 highlight.set(next);
+                // The keyboard stays in the field, so nothing else says it.
+                matches.with(|m| crate::announce(format!("{}, {} of {len}", spoken(&m[next]), next + 1)));
             }
         };
         {
@@ -116,8 +125,16 @@ pub fn command_palette() -> Component {
         );
         // A new query starts at the best match.
         ripplet_reactive::effect(move || {
-            query.with(|_| ());
-            untrack(|| highlight.set(0));
+            let typed = query.with(|q| !q.is_empty());
+            untrack(|| {
+                highlight.set(0);
+                if typed && open.get() {
+                    matches.with(|m| match m.first() {
+                        Some(best) => crate::announce(format!("{}, 1 of {}", spoken(best), m.len())),
+                        None => crate::announce(NONE),
+                    });
+                }
+            });
         });
 
         move |window: &mut Window, cx: &mut App| {
@@ -126,7 +143,7 @@ pub fn command_palette() -> Component {
                 if is_open {
                     *restore.borrow_mut() = window.focused(cx);
                 } else if let Some(previous) = restore.borrow_mut().take() {
-                    window.defer(cx, move |window, cx| window.focus(&previous, cx));
+                    crate::focus::hand_back(&card_focus, previous, window, cx);
                 }
             }
             if !is_open {
@@ -135,6 +152,7 @@ pub fn command_palette() -> Component {
             let t = use_theme();
             let current = highlight.get();
             let items = matches.with(|m| {
+                let len = m.len();
                 m.iter()
                     .enumerate()
                     .map(|(i, c)| {
@@ -144,6 +162,12 @@ pub fn command_palette() -> Component {
                         div()
                             .id(("palette-item", i))
                             .debug_selector(move || selector.clone())
+                            .role(Role::ListBoxOption)
+                            .aria_label(spoken(c))
+                            .aria_selected(i == current)
+                            .aria_position_in_set(i + 1)
+                            .aria_size_of_set(len)
+                            .when_some(c.keys.clone(), |d, keys| d.aria_keyshortcuts(keys))
                             .px_3()
                             .py_1p5()
                             .rounded(t.corner(6.))
@@ -176,6 +200,8 @@ pub fn command_palette() -> Component {
                 .id("ripplet-palette")
                 .occlude()
                 .debug_selector(|| "command-palette".into())
+                .role(Role::Dialog)
+                .aria_label("Commands")
                 .track_focus(&card_focus)
                 .w(px(560.))
                 .max_w(viewport.width - px(32.))
@@ -195,13 +221,13 @@ pub fn command_palette() -> Component {
                 .child(
                     div()
                         .id("ripplet-palette-list")
+                        .role(Role::ListBox)
+                        .aria_label("Commands")
                         .max_h(px(360.))
                         .overflow_y_scroll()
                         .track_scroll(&scroll)
                         .children(items)
-                        .when(empty, |d| {
-                            d.child(div().p_3().text_sm().text_color(t.muted).child("No matching commands"))
-                        }),
+                        .when(empty, |d| d.child(div().p_3().text_sm().text_color(t.muted).child(NONE))),
                 );
             deferred(
                 anchored().position(point(px(0.), px(0.))).child(
@@ -225,6 +251,15 @@ pub fn command_palette() -> Component {
     // Driven only by its own signals, and drawn over the window when open:
     // skip it when an ancestor re-renders.
     .cached(crate::overlay::closed_overlay())
+}
+
+/// A command as a screen reader says it.
+fn spoken(c: &CommandInfo) -> String {
+    let unavailable = if c.enabled { "" } else { ", unavailable" };
+    match &c.category {
+        Some(category) => format!("{category}: {}{unavailable}", c.label),
+        None => format!("{}{unavailable}", c.label),
+    }
 }
 
 fn remember(id: &SharedString) {

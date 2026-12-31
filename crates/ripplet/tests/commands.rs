@@ -345,6 +345,35 @@ fn palette_filters_navigates_and_runs(cx: &mut TestAppContext) {
     assert!(!ripplet::testing::exists(cx, "command-palette"));
 }
 
+/// "Find" in the palette opens a field to type in: the keyboard goes there,
+/// not back to what had it before.
+#[gpui::test]
+fn a_command_from_the_palette_keeps_the_focus_it_takes(cx: &mut TestAppContext) {
+    let out = std::rc::Rc::new(std::cell::Cell::new(None));
+    let state = out.clone();
+    let cx = mount(cx, move || {
+        let (page, find, finding) = (signal(String::new()), signal(String::new()), signal(false));
+        state.set(Some((page, find)));
+        component(move || {
+            command::register(Command::new("find", "Find").run(move || finding.set(true)));
+            move |_, _| {
+                div()
+                    .child(text_input(page).key("page").autofocus())
+                    .when(finding.get(), |d| d.child(text_input(find).key("find").autofocus()))
+                    .child(command_palette())
+            }
+        })
+    });
+    let (page, find) = out.get().unwrap();
+    settle(cx);
+    press(cx, &format!("{MOD}-shift-p"));
+    type_text(cx, "find");
+    press(cx, "enter");
+    settle(cx);
+    type_text(cx, "word");
+    assert_eq!((page.get_untracked(), find.get_untracked()), (String::new(), "word".to_string()));
+}
+
 mod automation {
     use super::*;
     use ripplet::automation::{handle_json, handle_mcp};

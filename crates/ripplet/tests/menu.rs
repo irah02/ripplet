@@ -198,11 +198,16 @@ fn app_menus_reach_the_platform_and_run_their_items(cx: &mut TestAppContext) {
     let cx = mount(cx, move || {
         let l = l.clone();
         component_with(move |_, cx| {
-            set_app_menus(cx, app_menus(l.clone()));
+            app_menus_once(cx, app_menus(l.clone()));
             move |_, _| div().size_full()
         })
     });
-    let menus = cx.update(|_, cx| cx.get_menus()).expect("menus set");
+    let mut menus = cx.update(|_, cx| cx.get_menus()).expect("menus set");
+    if cfg!(target_os = "macos") {
+        // The application's own comes first there.
+        let own = menus.remove(0);
+        assert!(own.name.is_empty());
+    }
     let names: Vec<_> = menus.iter().map(|m| m.name.to_string()).collect();
     assert_eq!(names, ["File", "Edit"]);
     // Choosing "New" in the native menu dispatches its action to the window.
@@ -225,7 +230,7 @@ fn menu_bar_draws_the_app_menus_in_the_window(cx: &mut TestAppContext) {
     let cx = mount(cx, move || {
         let l = l.clone();
         component_with(move |_, cx| {
-            set_app_menus(cx, app_menus(l.clone()));
+            app_menus_once(cx, app_menus(l.clone()));
             move |_, _| div().size_full().flex().flex_col().child(menu_bar())
         })
     });
@@ -345,7 +350,7 @@ fn the_arrow_keys_go_into_submenus_and_back(cx: &mut TestAppContext) {
 fn pointing_at_another_name_in_the_menu_bar_goes_to_it(cx: &mut TestAppContext) {
     let cx = mount(cx, || {
         component_with(|_, cx| {
-            set_app_menus(
+            app_menus_once(
                 cx,
                 vec![
                     AppMenu::new("File", vec![MenuItem::new("Open", || {})]),
@@ -432,7 +437,7 @@ fn a_select_closes_from_its_trigger_and_long_lists_stay_in_the_window(cx: &mut T
 fn triggers_stay_in_cached_rows(cx: &mut TestAppContext) {
     let cx = mount(cx, || {
         component(|| {
-            let rows = for_each(
+            let rows = keyed(
                 || vec![1u64],
                 |n| *n,
                 |_| {
@@ -458,4 +463,250 @@ fn triggers_stay_in_cached_rows(cx: &mut TestAppContext) {
         settle(cx);
         assert!(exists(cx, "more"), "the trigger is still there");
     }
+}
+
+/// The items belong to what is under the pointer now, not when it was first drawn.
+#[gpui::test]
+fn a_context_menu_uses_the_latest_items(cx: &mut TestAppContext) {
+    let closed = Rc::new(RefCell::new(Vec::new()));
+    let log = closed.clone();
+    let tabs = Rc::new(RefCell::new(None));
+    let out = tabs.clone();
+    let cx = mount(cx, move || {
+        let tabs = signal(vec!["a", "b", "c"]);
+        *out.borrow_mut() = Some(tabs);
+        let log = log.clone();
+        component(move || {
+            move |_, _| {
+                div().size_full().children(tabs.get().into_iter().enumerate().map(|(i, tab)| {
+                    let log = log.clone();
+                    let row = div().id(tab).debug_selector(move || format!("tab-{tab}")).w_full().h(px(30.));
+                    context_menu("tab-menu", row, move || {
+                        let log = log.clone();
+                        vec![MenuItem::new("Close", move || log.borrow_mut().push(tab))]
+                    })
+                    .key(i)
+                }))
+            }
+        })
+    });
+    let tabs = tabs.borrow().unwrap();
+    tabs.update(|t| {
+        t.remove(0);
+    });
+    settle(cx);
+    let at = cx.debug_bounds("tab-c").unwrap().center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Default::default());
+    settle(cx);
+    press(cx, "down");
+    press(cx, "enter");
+    assert_eq!(*closed.borrow(), ["c"]);
+}
+
+/// A menu about the text being written gets the keys, not the text.
+#[gpui::test]
+fn an_open_menu_gets_the_keys_of_a_text_field(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let l = log.clone();
+    let text = Rc::new(RefCell::new(None));
+    let out = text.clone();
+    let cx = mount(cx, move || {
+        let text = signal("one".to_string());
+        *out.borrow_mut() = Some(text);
+        component(move || {
+            move |_, _| {
+                let area = div()
+                    .debug_selector(|| "area".into())
+                    .w(px(200.))
+                    .h(px(100.))
+                    .child(text_area(text).autofocus());
+                context_menu("text-menu", area, items(l.clone()))
+            }
+        })
+    });
+    settle(cx);
+    let at = cx.debug_bounds("area").unwrap().center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Default::default());
+    settle(cx);
+    press(cx, "down");
+    press(cx, "enter");
+    assert_eq!(*log.borrow(), ["rename"]);
+    assert_eq!(text.borrow().unwrap().get_untracked(), "one");
+}
+
+/// A right-click on a row opens the row's menu, not the list's as well.
+#[gpui::test]
+fn the_innermost_context_menu_opens(cx: &mut TestAppContext) {
+    let log = Log::default();
+    let l = log.clone();
+    let cx = mount(cx, move || {
+        component(move || {
+            let l = l.clone();
+            move |_, _| {
+                let row = div().size(px(100.)).debug_selector(|| "row".into()).child("row");
+                let inner = context_menu("inner", row, items(l.clone()));
+                let list = div().size_full().child(inner);
+                let outer = || vec![MenuItem::new("Paste", || panic!("the list's menu is not open"))];
+                context_menu("outer", list, outer).fill()
+            }
+        })
+    });
+    for _ in 0..2 {
+        let at = cx.debug_bounds("row").unwrap().center();
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+        settle(cx);
+        press(cx, "down");
+        press(cx, "enter");
+        settle(cx);
+    }
+    assert_eq!(*log.borrow(), ["rename", "rename"]);
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn a_menu_bar_works_by_keyboard(cx: &mut TestAppContext) {
+    let chosen: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+    let into = chosen.clone();
+    let cx = mount(cx, move || {
+        component_with(move |_, cx| {
+            let item = |label: &'static str| {
+                let into = into.clone();
+                MenuItem::new(label, move || into.borrow_mut().push(label))
+            };
+            let more = MenuItem::submenu("More", vec![item("Deep")]);
+            app_menus_once(
+                cx,
+                vec![AppMenu::new("File", vec![more, item("New")]), AppMenu::new("Edit", vec![item("Undo")])],
+            );
+            |_, _| div().size_full().child(menu_bar())
+        })
+    });
+    settle(cx);
+    let shown = |cx: &mut gpui::VisualTestContext| {
+        let list = ripplet::testing::screen_reader(cx);
+        ["New", "Undo"]
+            .into_iter()
+            .filter(|l| list.iter().any(|n| format!("{n:?}").contains(*l)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(cx), [] as [&str; 0]);
+    press(cx, "f10");
+    assert_eq!(shown(cx), ["New"]);
+    press(cx, "right");
+    assert_eq!(shown(cx), ["Undo"], "to the next menu");
+    press(cx, "right");
+    assert_eq!(shown(cx), ["New"], "and round");
+    press(cx, "down");
+    press(cx, "right");
+    press(cx, "enter");
+    assert_eq!(*chosen.borrow(), ["Deep"], "but into a submenu first");
+    press(cx, "f10");
+    press(cx, "left");
+    press(cx, "down");
+    press(cx, "enter");
+    assert_eq!(*chosen.borrow(), ["Deep", "Undo"]);
+}
+
+/// Mounts a menu below what `trigger` makes.
+fn mount_trigger<T: IntoElement>(
+    cx: &mut TestAppContext,
+    open: Signal<bool>,
+    trigger: impl Fn() -> T + 'static,
+) -> &mut gpui::VisualTestContext {
+    ripplet::testing::mount_app(cx, move || {
+        component(move || {
+            move |_, _| {
+                div().size_full().child(menu("m", open, trigger(), || vec![MenuItem::new("One", || {})]))
+            }
+        })
+    })
+}
+
+#[gpui::test]
+fn a_menu_opens_from_a_trigger_without_a_handler(cx: &mut TestAppContext) {
+    let open = signal(false);
+    let cx = mount_trigger(cx, open, || {
+        div().id("more").debug_selector(|| "more".into()).size(px(30.)).child("More")
+    });
+    for _ in 0..2 {
+        click(cx, "more");
+        assert!(exists(cx, "menu-item-One"), "a click opens it");
+        click(cx, "more");
+        assert!(!exists(cx, "menu-item-One"), "and another closes it");
+    }
+    click(cx, "more");
+    click(cx, "menu-item-One");
+    assert!(!open.get_untracked(), "choosing closes it");
+    // Opened by something else after a click closed it, it stays open.
+    click(cx, "more");
+    click(cx, "more");
+    open.set(true);
+    settle(cx);
+    assert!(exists(cx, "menu-item-One"));
+}
+
+#[gpui::test]
+fn a_menu_opens_by_keyboard_and_for_a_screen_reader(cx: &mut TestAppContext) {
+    let open = signal(false);
+    let cx = mount_trigger(cx, open, || ui::button("more", "More", ui::Variant::Ghost));
+    press(cx, "tab");
+    for key in ["enter", "space"] {
+        press(cx, key);
+        assert!(open.get_untracked(), "{key} opens it");
+        press(cx, "escape");
+        assert!(!open.get_untracked());
+    }
+    let button = ripplet::testing::screen_reader(cx).into_iter().find(|s| s.name == "More").unwrap();
+    assert!(button.clickable, "{button:?}");
+}
+
+#[gpui::test]
+fn a_trigger_can_open_its_menu_itself_or_refuse(cx: &mut TestAppContext) {
+    let (open, refuse) = (signal(false), signal(false));
+    let cx = mount_trigger(cx, open, move || {
+        ui::button("more", "More", ui::Variant::Ghost).on_click(move |_, _, cx| {
+            if refuse.get_untracked() { cx.stop_propagation() } else { open.update(|o| *o = !*o) }
+        })
+    });
+    for expected in [true, false, true, false] {
+        click(cx, "more");
+        assert_eq!(open.get_untracked(), expected, "toggled once");
+    }
+    press(cx, "tab enter");
+    assert!(open.get_untracked(), "once by keyboard too");
+    press(cx, "escape");
+    refuse.set(true);
+    click(cx, "more");
+    press(cx, "enter");
+    assert!(!open.get_untracked(), "it said no");
+}
+
+#[gpui::test]
+fn a_menu_that_looks_the_same_runs_what_was_built_last(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let l = log.clone();
+    let which = signal("first");
+    let cx = mount(cx, move || {
+        let l = l.clone();
+        component_with(move |_, cx| {
+            ripplet::app_menus(cx, move || {
+                let (l, name) = (l.clone(), which.get());
+                vec![AppMenu::new("File", vec![MenuItem::new("Close", move || l.borrow_mut().push(name))])]
+            });
+            move |_, _| div().size_full().flex().flex_col().child(menu_bar())
+        })
+    });
+    settle(cx);
+    which.set("second");
+    settle(cx);
+    let mut menus = cx.update(|_, cx| cx.get_menus()).expect("menus set");
+    let gpui::OwnedMenuItem::Action { action, .. } = menus.pop().unwrap().items.remove(0) else { panic!() };
+    cx.update(|window, cx| window.dispatch_action(action, cx));
+    settle(cx);
+    if !cfg!(target_os = "macos") {
+        click(cx, "menubar-File");
+        click(cx, "menu-item-Close");
+    }
+    assert!(!log.borrow().is_empty() && log.borrow().iter().all(|n| *n == "second"), "{log:?}");
 }

@@ -1,4 +1,4 @@
-//! `#[derive(Store)]` field-level stores.
+//! `#[derive(FieldStore)]` field-level stores.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -8,13 +8,13 @@ use ripplet::inspector::Inspect as _;
 use ripplet::prelude::*;
 use ripplet::testing::{mount, settle};
 
-#[derive(Store, Clone, Debug, PartialEq)]
+#[derive(FieldStore, Clone, Debug, PartialEq)]
 pub struct Brush {
     pub size: f32,
     pub color: String,
 }
 
-#[derive(Store, Clone, Debug, PartialEq)]
+#[derive(FieldStore, Clone, Debug, PartialEq)]
 pub struct Doc {
     pub title: String,
     pub zoom: f32,
@@ -22,7 +22,7 @@ pub struct Doc {
     pub brush: Brush,
 }
 
-#[derive(Store, Clone, Debug, PartialEq)]
+#[derive(FieldStore, Clone, Debug, PartialEq)]
 struct Pair<T: Clone + PartialEq + 'static> {
     a: T,
     b: T,
@@ -110,7 +110,7 @@ fn whole_value_get_set_and_undo(cx: &mut TestAppContext) {
     assert_eq!(p.get_untracked(), Pair { a: 1, b: 5 });
 }
 
-#[derive(Store, Inspect, Clone, PartialEq, Debug)]
+#[derive(FieldStore, Inspect, Clone, PartialEq, Debug)]
 struct Layer<T> {
     value: T,
     #[inspect(min = 0.0, skip)]
@@ -118,7 +118,7 @@ struct Layer<T> {
     name: String,
 }
 
-#[derive(Store, Inspect, Clone, PartialEq, Debug)]
+#[derive(FieldStore, Inspect, Clone, PartialEq, Debug)]
 struct Stack<T, U: Default> {
     #[store(nested)]
     top: Layer<T>,

@@ -140,6 +140,31 @@ fn file_dialogs_return_the_choice_or_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_picker_whose_document_closed_changes_nothing(cx: &mut TestAppContext) {
+    let shown = signal(1);
+    let cx = mount(cx, move || app(shown));
+    for closes in [false, true] {
+        let (document, files) = ripplet::reactive::Root::new(|| signal(Vec::new()));
+        let went_on = std::rc::Rc::new(std::cell::Cell::new(false));
+        let told = went_on.clone();
+        spawn_for(files, async move {
+            let paths = dialogs::open(OpenDialog::files()).await;
+            told.set(true);
+            files.set(paths.unwrap_or_default());
+        })
+        .detach();
+        settle(cx);
+        let document = (!closes).then_some(document);
+        cx.simulate_path_prompt_response(|_| Some(vec!["/a.pdf".into()]));
+        settle(cx);
+        assert_eq!(went_on.get(), !closes);
+        if document.is_some() {
+            assert_eq!(files.get_untracked(), [PathBuf::from("/a.pdf")]);
+        }
+    }
+}
+
+#[gpui::test]
 fn commands_for_people_only_do_not_run(cx: &mut TestAppContext) {
     let size = signal(1);
     mount(cx, move || app(size));

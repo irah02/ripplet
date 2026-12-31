@@ -1,6 +1,9 @@
 //! A flight recorder: keeps the last things a running app did, to save when
 //! something goes wrong and replay as a test.
 //!
+//! It is for finding out why an app crashed. To bring back the user's unsaved
+//! work after a crash, see [`recovery`](crate::recovery).
+//!
 //! It records the [commands](crate::command) that ran, with their arguments,
 //! and the signals you name with [`track`]: each new value, and the line of
 //! code that set it.
@@ -271,7 +274,7 @@ pub fn start() {
     trace::listen(
         trace::Listener::FlightRecorder,
         Some(Rc::new(|event| {
-            if let TraceEvent::Written { node, at } = event
+            if let TraceEvent::Written { node, at, .. } = event
                 && TRACKED.with(|t| t.borrow().iter().any(|t| t.node == node.id))
             {
                 with_log(|log| _ = log.writers.insert(node.id, at));

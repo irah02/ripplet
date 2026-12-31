@@ -152,7 +152,7 @@ impl Picture {
         let expected =
             image::open(&saved).unwrap_or_else(|e| panic!("{}: {e}", saved.display())).into_rgba8();
         if let Some(problem) = difference(&expected, &drawn, tolerance) {
-            let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| "target".into(), PathBuf::from);
+            let target = target_dir();
             let new = target.join("pictures").join(format!("{name}.png"));
             save(&drawn, &new);
             panic!(
@@ -163,6 +163,18 @@ impl Picture {
             );
         }
     }
+}
+
+/// Cargo's target folder. A test runs in its package's folder, which in a
+/// workspace is another one, so it is found from the test program in it.
+fn target_dir() -> PathBuf {
+    let program = std::env::current_exe().unwrap_or_default();
+    let mut above = program.ancestors().skip(1);
+    above
+        .find(|folder| folder.join("CACHEDIR.TAG").exists())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from))
+        .unwrap_or_else(|| "target".into())
 }
 
 /// The system's own text drawing. On macOS the platform that usually provides

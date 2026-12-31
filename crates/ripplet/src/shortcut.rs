@@ -17,6 +17,10 @@
 //! When several match, the most recently registered one wins, so a dialog's
 //! `escape` overrides the page's.
 //!
+//! It works in the window its component is in. One registered outside every
+//! window works in all of them, and so does a command with
+//! [`in_every_window`](crate::Command::in_every_window).
+//!
 //! Key names follow GPUI: `a`..`z`, `0`..`9`, `enter`, `escape`, `tab`,
 //! `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`,
 //! `pageup`, `pagedown`, `space`, `f1`..`f12`, and punctuation like `/` or `?`.
@@ -26,7 +30,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use gpui::{App, Keystroke, Window};
+use gpui::{App, Keystroke, Window, WindowId};
 use ripplet_reactive::on_cleanup;
 
 pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -111,6 +115,8 @@ pub(crate) enum TextPolicy {
 
 struct Entry {
     id: u64,
+    /// The only window it works in; none is every window.
+    window: Option<WindowId>,
     chord: Chord,
     enabled: Option<Rc<dyn Fn() -> bool>>,
     text: TextPolicy,
@@ -124,20 +130,21 @@ thread_local! {
 
 fn register(keys: &str, enabled: Option<Rc<dyn Fn() -> bool>>, handler: Handler) {
     let chord = Chord::parse(keys).unwrap_or_else(|e| panic!("ripplet: {e}"));
-    register_entry(chord, enabled, TextPolicy::Default, handler)
+    register_entry(chord, enabled, TextPolicy::Default, crate::here::of_scope(), handler)
 }
 
 pub(crate) fn register_entry(
     chord: Chord,
     enabled: Option<Rc<dyn Fn() -> bool>>,
     text: TextPolicy,
+    window: Option<WindowId>,
     handler: Handler,
 ) {
     let id = NEXT_ID.with(|n| {
         n.set(n.get() + 1);
         n.get()
     });
-    REGISTRY.with(|r| r.borrow_mut().push(Entry { id, chord, enabled, text, handler }));
+    REGISTRY.with(|r| r.borrow_mut().push(Entry { id, window, chord, enabled, text, handler }));
     on_cleanup(move || {
         let _ = REGISTRY.try_with(|r| r.borrow_mut().retain(|e| e.id != id));
     });
@@ -159,20 +166,58 @@ pub fn shortcut_when(
     register(keys, Some(Rc::new(enabled)), Rc::new(handler))
 }
 
+/// Like [`shortcut_when`], but it also takes plain keys away from the text
+/// field that is being typed in, which otherwise come first. Use it for a list
+/// under a field, where Up and Down move in the list:
+///
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn list() {
+/// let open = signal(true);
+/// let marked = signal(0usize);
+/// shortcut_while_typing("down", move || open.get(), move |_, _| marked.update(|i| *i += 1));
+/// # }
+/// ```
+pub fn shortcut_while_typing(
+    keys: &str,
+    enabled: impl Fn() -> bool + 'static,
+    handler: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let chord = Chord::parse(keys).unwrap_or_else(|e| panic!("ripplet: {e}"));
+    let enabled: Rc<dyn Fn() -> bool> = Rc::new(enabled);
+    register_entry(chord, Some(enabled), TextPolicy::Override, crate::here::of_scope(), Rc::new(handler));
+}
+
+/// Like [`shortcut_when`], for what the library itself binds: any shortcut of
+/// the app for the same keys comes first.
+pub(crate) fn library_shortcut(
+    keys: &str,
+    enabled: impl Fn() -> bool + 'static,
+    handler: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    shortcut_when(keys, enabled, handler);
+    // They are looked through from the newest: make it the oldest.
+    REGISTRY.with(|r| r.borrow_mut().rotate_right(1));
+}
+
 /// Installed by [`crate::init`].
 pub(crate) fn install(cx: &mut App) {
     cx.intercept_keystrokes(|event, window, cx| {
-        let typing = event.context_stack.iter().any(|c| c.contains(crate::input::KEY_CONTEXT));
+        let within = |context: &str| event.context_stack.iter().any(|c| c.contains(context));
+        let typing = within(crate::input::KEY_CONTEXT)
+            || (within(crate::input::READING_CONTEXT) && crate::input::reading_uses(&event.keystroke));
         // A field that wants Escape comes before the dialog around it.
         let escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
         if typing && escape && crate::focus::cancel_editor(window, cx) {
             cx.stop_propagation();
             return;
         }
+        let here = window.window_handle().window_id();
         let candidates: Vec<_> = REGISTRY.with(|r| {
             r.borrow()
                 .iter()
                 .rev()
+                .filter(|e| e.window.is_none_or(|w| w == here))
                 .filter(|e| {
                     !typing
                         || match e.text {
@@ -186,11 +231,13 @@ pub(crate) fn install(cx: &mut App) {
                 .collect()
         });
         // Outside the registry's borrow: `enabled` is app code.
-        let active = candidates
-            .into_iter()
-            .find(|(enabled, _)| ripplet_reactive::untrack(|| enabled.as_ref().is_none_or(|f| f())));
+        let active = candidates.into_iter().find(|(enabled, _)| {
+            crate::here::acting_in(here, || {
+                ripplet_reactive::untrack(|| enabled.as_ref().is_none_or(|f| f()))
+            })
+        });
         if let Some((_, handler)) = active {
-            handler(window, cx);
+            crate::here::acting_in(here, || handler(window, cx));
             cx.stop_propagation();
         }
     })

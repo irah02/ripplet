@@ -123,6 +123,10 @@ pub(crate) struct Press {
     trigger: Rc<Cell<Bounds<Pixels>>>,
     /// The press under way closed the popover from there.
     closed: Rc<Cell<bool>>,
+    /// Whether it was open when the press, or the key on the trigger, began.
+    before: Rc<Cell<bool>>,
+    /// Enter or Space is down on the trigger.
+    key: Rc<Cell<bool>>,
 }
 
 impl Press {
@@ -143,15 +147,49 @@ impl Press {
 
     /// `trigger`, watched for its place and for new presses.
     pub(crate) fn over(&self, trigger: gpui::Div, open: Signal<bool>) -> gpui::Div {
-        let (place, closed) = (self.trigger.clone(), self.closed.clone());
+        let (place, closed, before) = (self.trigger.clone(), self.closed.clone(), self.before.clone());
         trigger
             .relative()
             .capture_any_mouse_down(move |_, _, _| {
+                before.set(open.get_untracked());
                 if !open.get_untracked() {
                     closed.set(false);
                 }
             })
             .child(canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {}).absolute().inset_0())
+    }
+
+    /// Has a click on `trigger`, or Enter or Space while it has the focus, open and close the
+    /// menu, unless the trigger's own handler just did.
+    fn toggles(&self, id: ElementId, trigger: gpui::Div, open: Signal<bool>) -> gpui::Stateful<gpui::Div> {
+        let toggle = {
+            let Press { closed, before, .. } = self.clone();
+            move || {
+                if before.get() {
+                    open.set(false);
+                    closed.set(false);
+                } else if !open.get_untracked() {
+                    open.set(true);
+                }
+            }
+        };
+        let activates = |key: &gpui::Keystroke| {
+            matches!(key.key.as_str(), "enter" | "space") && !key.modifiers.modified()
+        };
+        let (before, down, up, on_key) =
+            (self.before.clone(), self.key.clone(), self.key.clone(), toggle.clone());
+        trigger
+            .id(id)
+            .on_click(move |_, _, _| toggle())
+            .on_key_down(move |e, window, _| {
+                down.set(activates(&e.keystroke) && !window.default_prevented());
+                before.set(open.get_untracked());
+            })
+            .on_key_up(move |e, window, _| {
+                if up.take() && activates(&e.keystroke) && !window.default_prevented() {
+                    on_key();
+                }
+            })
     }
 
     /// Closes the popover on a press outside it, unless `inside` accepts the
@@ -161,7 +199,7 @@ impl Press {
         open: Signal<bool>,
         inside: impl Fn(Point<Pixels>) -> bool + 'static,
     ) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static {
-        let Press { trigger, closed } = self.clone();
+        let Press { trigger, closed, .. } = self.clone();
         move |e, _, _| {
             if !inside(e.position) {
                 open.set(false);
@@ -217,13 +255,20 @@ impl<T: ParentElement> WhenOpen for T {}
 // Menus
 // ===========================================================================
 
-pub(crate) type Action = Rc<dyn Fn(&mut Window, &mut App)>;
+pub(crate) type Action = Rc<dyn Fn(Option<&mut Window>, &mut App)>;
+
+/// Runs what was chosen in `window`.
+pub(crate) fn run_action(action: &Action, window: &mut Window, cx: &mut App) {
+    crate::here::acting_in(window.window_handle().window_id(), || action(Some(window), cx));
+}
 
 /// One entry of a [`menu`] or [`context_menu`].
 #[derive(Clone)]
 pub struct MenuItem {
     pub(crate) label: SharedString,
     pub(crate) hint: Option<SharedString>,
+    /// The shortcut that does the same, for the native menu bar on macOS.
+    pub(crate) keys: Option<SharedString>,
     pub(crate) action: Option<Action>,
     pub(crate) disabled: bool,
     pub(crate) danger: bool,
@@ -238,7 +283,8 @@ impl MenuItem {
     }
 
     /// Like [`new`](Self::new), for actions that need the window or app,
-    /// such as copying to the clipboard:
+    /// such as copying to the clipboard. The window is `None` for an item of
+    /// the menu bar on macOS chosen while the app has no window open.
     ///
     /// ```no_run
     /// # use ripplet::gpui::ClipboardItem;
@@ -250,11 +296,12 @@ impl MenuItem {
     /// ```
     pub fn with_app(
         label: impl Into<SharedString>,
-        action: impl Fn(&mut Window, &mut App) + 'static,
+        action: impl Fn(Option<&mut Window>, &mut App) + 'static,
     ) -> Self {
         MenuItem {
             label: label.into(),
             hint: None,
+            keys: None,
             action: Some(Rc::new(action)),
             disabled: false,
             danger: false,
@@ -279,6 +326,7 @@ impl MenuItem {
         MenuItem {
             label: label.into(),
             hint: None,
+            keys: None,
             action: None,
             disabled: !items.iter().any(MenuItem::selectable),
             danger: false,
@@ -291,6 +339,7 @@ impl MenuItem {
         MenuItem {
             label: SharedString::default(),
             hint: None,
+            keys: None,
             action: None,
             disabled: true,
             danger: false,
@@ -302,6 +351,16 @@ impl MenuItem {
     /// that says what it would undo.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = label.into();
+        self
+    }
+
+    /// Shows the shortcut `keys` (`"mod-n"`) beside the item, here and in the
+    /// menu bar of macOS. It doesn't make the shortcut: that is
+    /// [`shortcut`](crate::shortcut), or a [`Command`](crate::Command)'s.
+    pub fn keys(mut self, keys: impl Into<SharedString>) -> Self {
+        let keys = keys.into();
+        self.hint = Some(crate::command::format_keys(&keys).into());
+        self.keys = Some(keys);
         self
     }
 
@@ -336,8 +395,14 @@ impl MenuItem {
     }
 }
 
-/// A dropdown menu below `trigger`, open while `open` is true. Arrow keys
-/// move the highlight, Enter chooses, Escape or a click outside closes.
+/// A dropdown menu below `trigger`, open while `open` is true. A click on
+/// `trigger` opens and closes it, as do Enter and Space when it can have the
+/// focus, like a [`ui::button`](crate::ui::button). Arrow keys move the
+/// highlight, Enter chooses, Escape or a click outside closes.
+///
+/// A trigger that changes `open` when it is clicked is left to it. One that
+/// must not open the menu now stops the click: `cx.stop_propagation()`.
+///
 /// `items` is called each time the menu renders, so it can depend on state.
 #[track_caller]
 pub fn menu<T: IntoElement>(
@@ -360,7 +425,9 @@ pub fn menu<T: IntoElement>(
         move |_: &mut Window, _: &mut App| {
             let (trigger, items) = props.with(|p| (p.trigger.borrow_mut().take(), p.items.clone()));
             let t = use_theme();
-            press.over(div().flex().flex_col().children(trigger), open).when_open(open.get(), || {
+            let named = ElementId::NamedChild(std::sync::Arc::new(id.clone()), "trigger".into());
+            let trigger = press.over(div().flex().flex_col().children(trigger), open);
+            press.toggles(named, trigger, open).when_open(open.get(), || {
                 let trigger = press.trigger.clone();
                 let list = list(open, highlight, items, move || trigger.get().bottom());
                 deferred(
@@ -441,6 +508,11 @@ pub fn context_menu(
     }
 }
 
+thread_local! {
+    /// Whether the right-click being handled has opened a menu.
+    static TAKEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Builder returned by [`context_menu`]. Usable directly as a child element.
 pub struct ContextMenu {
     id: ElementId,
@@ -474,8 +546,13 @@ impl ContextMenu {
     /// Converts the builder into a [`Component`].
     pub fn into_component(self) -> Component {
         let ContextMenu { id, child, items, style, key, location } = self;
-        let props = Target { child: Rc::new(std::cell::RefCell::new(Some(child))), style };
+        let props = Target { child: Rc::new(std::cell::RefCell::new(Some(child))), items, style };
         let component = Component::with_props(location, props, move |props, _, _| {
+            // Those of the latest render: what is under the pointer may have changed.
+            let items: Rc<dyn Fn() -> Vec<MenuItem>> = Rc::new(move || {
+                let latest = props.with_untracked(|p| p.items.clone());
+                latest()
+            });
             let at: Signal<Option<Point<Pixels>>> = signal(None);
             let open = signal(false);
             let highlight = MenuHighlight::new();
@@ -514,7 +591,13 @@ impl ContextMenu {
                 target.style().refine(&target_style);
                 target
                     .id(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "target".into()))
-                    .on_mouse_down(MouseButton::Right, move |event, _, _| {
+                    .on_mouse_down(MouseButton::Right, move |event, _, cx| {
+                        // The innermost of several targets opens its menu. The
+                        // click still goes on, as it may also move the focus.
+                        if TAKEN.replace(true) {
+                            return;
+                        }
+                        cx.defer(|_| TAKEN.set(false));
                         highlight.reset();
                         at.set(Some(event.position));
                         open.set(true);
@@ -543,6 +626,7 @@ impl IntoElement for ContextMenu {
 /// `Panel`): the menu re-renders with its parent anyway.
 struct Target {
     child: Rc<std::cell::RefCell<Option<AnyElement>>>,
+    items: Rc<dyn Fn() -> Vec<MenuItem>>,
     style: StyleRefinement,
 }
 
@@ -550,6 +634,23 @@ impl PartialEq for Target {
     fn eq(&self, _: &Self) -> bool {
         true
     }
+}
+
+/// A key of an open menu, or of a menu bar with one open. It goes to the menu even with the focus in a text
+/// field, which the menu may be about.
+pub(crate) fn menu_key(
+    keys: &str,
+    open: impl Fn() -> bool + 'static,
+    handler: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let chord = crate::shortcut::Chord::parse(keys).expect("valid");
+    crate::shortcut::register_entry(
+        chord,
+        Some(Rc::new(open)),
+        crate::shortcut::TextPolicy::Override,
+        crate::here::of_scope(),
+        Rc::new(handler),
+    );
 }
 
 /// Where people are in an open menu: the highlighted row at each level, the
@@ -638,6 +739,11 @@ impl MenuHighlight {
         .detach();
     }
 
+    fn can_enter(&self, items: &[MenuItem]) -> bool {
+        let rows = self.rows.get();
+        items_at(items, &rows, rows.len()).is_some_and(|c| !rows.is_empty() && !c.is_empty())
+    }
+
     /// Opens the submenu of the highlighted row and goes to its first item.
     fn enter(&self, items: &[MenuItem]) -> bool {
         let mut rows = self.rows.get_untracked();
@@ -671,19 +777,23 @@ impl MenuHighlight {
             }
         };
         let (down, up) = (step.clone(), step);
-        shortcut_when("down", move || open.get(), move |_, _| down(true));
-        shortcut_when("up", move || open.get(), move |_, _| up(false));
+        menu_key("down", move || open.get(), move |_, _| down(true));
+        menu_key("up", move || open.get(), move |_, _| up(false));
         let list = items.clone();
-        shortcut_when(
+        menu_key(
+            // Otherwise it is for the menu bar this menu may be in.
             "right",
-            move || open.get(),
+            {
+                let list = list.clone();
+                move || open.get() && self.can_enter(&list())
+            },
             move |_, _| {
                 self.enter(&list());
             },
         );
-        shortcut_when(
+        menu_key(
             "left",
-            move || open.get(),
+            move || open.get() && self.rows.with(|r| r.len() > 1),
             move |_, _| {
                 let mut rows = self.rows.get_untracked();
                 if rows.len() > 1 {
@@ -693,7 +803,7 @@ impl MenuHighlight {
                 }
             },
         );
-        shortcut_when(
+        menu_key(
             "enter",
             move || open.get() && self.rows.with(|r| !r.is_empty()),
             move |window, cx| {
@@ -705,9 +815,9 @@ impl MenuHighlight {
                 let list = items_at(&all, &rows, rows.len().saturating_sub(1));
                 let chosen =
                     list.zip(rows.last()).and_then(|(list, &i)| list.get(i)).filter(|i| i.selectable());
-                if let Some(action) = chosen.and_then(|i| i.action.clone()) {
+                if let Some(action) = &chosen.and_then(|i| i.action.clone()) {
                     open.set(false);
-                    action(window, cx);
+                    run_action(action, window, cx);
                 }
             },
         );
@@ -796,7 +906,7 @@ fn menu_list(open: Signal<bool>, highlight: MenuHighlight, items: &[MenuItem], l
                             }
                             open.set(false);
                             if let Some(action) = &action {
-                                action(window, cx);
+                                run_action(action, window, cx);
                             }
                         })
                 })

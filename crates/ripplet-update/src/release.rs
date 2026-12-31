@@ -84,7 +84,7 @@ pub(crate) fn read_release(bytes: &[u8], key: &[u8; 32]) -> Result<Release, Stri
     Ok(release)
 }
 
-fn agent(name: &str) -> ureq::Agent {
+fn agent(name: &str, body: Duration) -> ureq::Agent {
     // Deprecated for lacking post-quantum key exchange; the other provider
     // needs a C toolchain with assembler on every system we build on, and
     // what is fetched is public and signed.
@@ -95,17 +95,26 @@ fn agent(name: &str) -> ureq::Agent {
         .user_agent(name)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
-        // Plenty for a slow line, but not forever.
-        .timeout_recv_body(Some(Duration::from_secs(60 * 60)))
+        .timeout_recv_body(Some(body))
         .tls_config(ureq::tls::TlsConfig::builder().unversioned_rustls_crypto_provider(provider).build())
         .build()
         .new_agent()
 }
 
+/// What [`get`] says when the server has no such file.
+pub(crate) const NOT_THERE: &str = "The download server doesn't have this file";
+
+/// Asks for a file that may be large. An hour is plenty for a slow line, but
+/// not forever.
 pub(crate) fn get(address: &str, name: &str) -> Result<ureq::Body, String> {
-    match agent(name).get(address).call() {
+    get_within(address, name, Duration::from_secs(60 * 60))
+}
+
+/// Asks for a file that has to be there within `body`.
+pub(crate) fn get_within(address: &str, name: &str, body: Duration) -> Result<ureq::Body, String> {
+    match agent(name, body).get(address).call() {
         Ok(response) => Ok(response.into_body()),
-        Err(ureq::Error::StatusCode(404)) => Err("There is no update information yet".to_string()),
+        Err(ureq::Error::StatusCode(404)) => Err(NOT_THERE.to_string()),
         Err(ureq::Error::StatusCode(code)) => Err(format!("The download server answered with error {code}")),
         Err(e) => Err(format!("Couldn't reach the download server: {e}")),
     }
@@ -113,15 +122,26 @@ pub(crate) fn get(address: &str, name: &str) -> Result<ureq::Body, String> {
 
 /// Copies `from` to `to`, which must turn out to be exactly `file`.
 pub(crate) fn receive(
-    mut from: impl Read,
+    from: impl Read,
     to: &Path,
     file: &ReleaseFile,
-    mut progress: impl FnMut(f32) -> bool,
+    progress: impl FnMut(f32) -> bool,
 ) -> Result<(), String> {
-    use std::io::Write;
     if file.size > LARGEST_FILE {
         return Err("The update is too large".to_string());
     }
+    copy(from, to, file.size, &file.sha256, progress)
+}
+
+/// Copies `from` to `to`, which must turn out to have this size and checksum.
+pub(crate) fn copy(
+    mut from: impl Read,
+    to: &Path,
+    size: u64,
+    sha256: &str,
+    mut progress: impl FnMut(f32) -> bool,
+) -> Result<(), String> {
+    use std::io::Write;
     let mut out = std::fs::File::create(to).map_err(|e| format!("Couldn't write {}: {e}", to.display()))?;
     let (mut hash, mut have, mut buffer) = (Sha256::new(), 0u64, vec![0u8; 1 << 16]);
     loop {
@@ -130,18 +150,18 @@ pub(crate) fn receive(
             break;
         }
         have += n as u64;
-        if have > file.size {
+        if have > size {
             break;
         }
         hash.update(&buffer[..n]);
         out.write_all(&buffer[..n]).map_err(|e| format!("Couldn't write {}: {e}", to.display()))?;
-        if !progress(have as f32 / file.size.max(1) as f32) {
+        if !progress(have as f32 / size.max(1) as f32) {
             return Err("Cancelled".to_string());
         }
     }
     out.sync_all().map_err(|e| format!("Couldn't write {}: {e}", to.display()))?;
-    let right = from_hex(&file.sha256).is_some_and(|want| want == hash.finalize().as_slice());
-    if have != file.size || !right {
+    let right = from_hex(sha256).is_some_and(|want| want == hash.finalize().as_slice());
+    if have != size || !right {
         return Err("The download is damaged. Nothing was changed; please try again".to_string());
     }
     Ok(())

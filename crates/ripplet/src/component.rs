@@ -18,7 +18,7 @@
 //! from the window root to those components; mark expensive subtrees with
 //! [`Component::cached`] so GPUI can skip them.
 
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::panic::Location;
@@ -43,9 +43,13 @@ type UpdateFn = Box<dyn FnOnce(&dyn Any)>;
 /// element whose type and key did not change.
 #[derive(IntoElement)]
 pub struct Component {
+    /// The pass of rendering it was made in.
+    #[cfg(debug_assertions)]
+    pass: u64,
     key: ElementId,
     location: &'static Location<'static>,
     parent: Option<NodeId>,
+    kind: TypeId,
     setup: SetupFn,
     cached: Option<StyleRefinement>,
     update: Option<UpdateFn>,
@@ -149,14 +153,18 @@ impl Component {
         R: FnMut(&mut Window, &mut App) -> E + 'static,
         E: IntoElement,
     {
+        let kind = kind_of(&setup);
         let setup: SetupFn = Box::new(move |window, cx| {
             let mut render = setup(window, cx);
             Box::new(move |window: &mut Window, cx: &mut App| render(window, cx).into_any_element())
         });
         Component {
+            #[cfg(debug_assertions)]
+            pass: PASS.with(|p| p.get()),
             key: positional_key(location),
             location,
             parent: current_owner(),
+            kind,
             setup,
             cached: None,
             update: None,
@@ -190,10 +198,19 @@ impl Component {
 
 impl RenderOnce for Component {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Component { key, location, parent, setup, cached, update } = self;
+        #[cfg(debug_assertions)]
+        let pass = self.pass;
+        let Component { key, location, parent, kind, setup, cached, update, .. } = self;
         let entity = window.with_global_id(key, |global_id, window| {
             window.with_element_state::<MountedSlot, _>(global_id, |existing, window| {
-                let slot = match existing {
+                #[cfg(debug_assertions)]
+                if let Some(slot) = &existing {
+                    warn_of_twin(slot.seen, pass, location, global_id);
+                }
+                // Another component under the same key is not an update of the
+                // one that was there.
+                #[allow(unused_mut)]
+                let mut slot = match existing.filter(|slot| slot.kind == kind) {
                     Some(slot) => {
                         if let Some(update) = update
                             && let Some(props) = &slot.entity.read(cx).props
@@ -203,11 +220,21 @@ impl RenderOnce for Component {
                         slot
                     }
                     None => {
-                        let entity = cx.new(|cx| Mounted::new(location, parent, setup, window, cx));
+                        let entity = cx.new(|cx| Mounted::new(location, parent, setup, false, window, cx));
                         let guard = entity.read(cx)._root.dispose_guard();
-                        MountedSlot { entity, _guard: guard }
+                        MountedSlot {
+                            entity,
+                            kind,
+                            #[cfg(debug_assertions)]
+                            seen: (0, location),
+                            _guard: guard,
+                        }
                     }
                 };
+                #[cfg(debug_assertions)]
+                {
+                    slot.seen = (pass, location);
+                }
                 (slot.entity.clone(), slot)
             })
         });
@@ -218,12 +245,22 @@ impl RenderOnce for Component {
     }
 }
 
+/// Tells components apart by their setup closure: each one written in the
+/// source has a type of its own.
+fn kind_of<F: 'static>(_: &F) -> TypeId {
+    TypeId::of::<F>()
+}
+
 /// What a parent keeps for a child component between frames. GPUI drops
 /// element state the frame a child stops being rendered; the guard then
 /// disposes the child's reactive scope (effects, cleanups, channels) right
 /// away, instead of when GPUI later frees the view itself.
 struct MountedSlot {
     entity: Entity<Mounted>,
+    kind: TypeId,
+    /// The pass of rendering that last had it, and where it was made.
+    #[cfg(debug_assertions)]
+    seen: (u64, &'static Location<'static>),
     _guard: ripplet_reactive::DisposeGuard,
 }
 
@@ -242,9 +279,10 @@ pub struct Mounted {
     /// A render without it was caused by an ancestor (devtools call it
     /// wasted).
     changed: Rc<Cell<bool>>,
-    retained: Vec<Root>,
-    // Declared last: dropped after the observer, disposing all owned state.
+    // Declared after the observer, so dropped after it, disposing all owned
+    // state; and before the scopes around it, whose signals its cleanups read.
     _root: Root,
+    retained: Vec<Root>,
 }
 
 impl Mounted {
@@ -252,11 +290,15 @@ impl Mounted {
         location: &'static Location<'static>,
         parent: Option<NodeId>,
         setup: SetupFn,
+        standalone: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let entity_id = cx.entity_id();
         let (root, (boundary, render)) = Root::with_parent(parent, || {
+            if standalone || parent.is_none() {
+                crate::here::provide(window);
+            }
             // Counted when the scope is disposed: that's the unmount, even
             // when GPUI drops the view itself later.
             crate::devtools::mounted(location);
@@ -285,7 +327,7 @@ impl Mounted {
     /// Mounts a component as a standalone GPUI view, e.g. as a window root
     /// or inside an existing GPUI app: `cx.new(|cx| Mounted::from_component(c, window, cx))`.
     pub fn from_component(component: Component, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::new(component.location, component.parent, component.setup, window, cx)
+        Self::new(component.location, component.parent, component.setup, true, window, cx)
     }
 
     /// Keeps an extra reactive scope alive as long as this view.
@@ -297,6 +339,8 @@ impl Mounted {
 impl Render for Mounted {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let wasted = !self.changed.replace(false);
+        // New props marked it changed in this very draw: no need for another.
+        scheduler::rendered(cx.entity_id());
         let _render_timer = crate::devtools::rendered(self.location, wasted);
         let _trace = crate::trace::render(self.location, wasted, || self.observer.cause());
         let render = &mut self.render;
@@ -330,16 +374,73 @@ thread_local! {
         const { RefCell::new(Vec::new()) };
 }
 
+/// Warns if another component of the same pass of rendering had this place
+/// already: the two share one state, or throw each other out on every frame.
+#[cfg(debug_assertions)]
+fn warn_of_twin(
+    before: (u64, &'static Location<'static>),
+    pass: u64,
+    now: &'static Location<'static>,
+    id: &gpui::GlobalElementId,
+) {
+    if pass == 0 || before.0 != pass {
+        return;
+    }
+    let key = id.last().map(|k| k.to_string()).unwrap_or_default();
+    let text = format!(
+        "two components side by side have the same key `{key}`, so they get in each other's way: {} and {now}. \
+         Give each a `.key(..)` of its own",
+        before.1
+    );
+    WARNED.with_borrow_mut(|told| {
+        // Once for each place, not on every frame.
+        if !told.iter().any(|(place, _)| *place == now) {
+            eprintln!("ripplet: {text}");
+            told.push((now, text));
+        }
+    });
+}
+
+/// What [`warn_of_twin`] has said on this thread.
+#[cfg(feature = "test-support")]
+pub(crate) fn warnings() -> Vec<String> {
+    #[cfg(debug_assertions)]
+    return WARNED.with_borrow(|told| told.iter().map(|(_, text)| text.clone()).collect());
+    #[cfg(not(debug_assertions))]
+    Vec::new()
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    static WARNED: RefCell<Vec<(&'static Location<'static>, String)>> = const { RefCell::new(Vec::new()) };
+    /// The pass of rendering going on, 0 outside of one, and how many there were.
+    static PASS: Cell<u64> = const { Cell::new(0) };
+    static PASSES: Cell<u64> = const { Cell::new(0) };
+}
+
 impl PositionalKeys {
     fn scope<R>(f: impl FnOnce() -> R) -> R {
+        #[cfg(debug_assertions)]
+        let outer = {
+            PASSES.set(PASSES.get() + 1);
+            PASS.replace(PASSES.get())
+        };
         KEY_SCOPES.with(|s| s.borrow_mut().push(HashMap::new()));
-        struct Pop;
+        struct Pop {
+            #[cfg(debug_assertions)]
+            outer: u64,
+        }
         impl Drop for Pop {
             fn drop(&mut self) {
+                #[cfg(debug_assertions)]
+                PASS.set(self.outer);
                 KEY_SCOPES.with(|s| s.borrow_mut().pop());
             }
         }
-        let _pop = Pop;
+        let _pop = Pop {
+            #[cfg(debug_assertions)]
+            outer,
+        };
         f()
     }
 }

@@ -28,7 +28,7 @@ use gpui::{
     AnyElement, App, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point, px,
 };
-use ripplet_reactive::{Root, Signal, signal};
+use ripplet_reactive::{Root, Signal, effect, signal};
 
 use crate::component::{Component, component};
 use crate::focus;
@@ -57,6 +57,8 @@ pub struct Toast {
     pub kind: ToastKind,
     /// The text shown.
     pub message: SharedString,
+    /// The window it is shown in; none is every window.
+    window: Option<gpui::WindowId>,
 }
 
 thread_local! {
@@ -84,15 +86,17 @@ pub mod toast {
     /// How long a toast stays up.
     pub const DURATION: Duration = Duration::from_millis(4000);
 
-    /// Shows a toast; it dismisses itself after [`DURATION`]. Returns its id.
+    /// Shows a toast in the window the user is in, or that the running code
+    /// belongs to. It dismisses itself after [`DURATION`]. Returns its id.
     pub fn show(kind: ToastKind, message: impl Into<SharedString>) -> u64 {
         let id = NEXT.with(|n| {
             n.set(n.get() + 1);
             n.get()
         });
+        let window = crate::here::current();
         let list = toasts();
         list.update(|l| {
-            l.push(Toast { id, kind, message: message.into() });
+            l.push(Toast { id, kind, message: message.into(), window });
             // Keep the stack short.
             if l.len() > 5 {
                 l.remove(0);
@@ -153,9 +157,14 @@ pub(crate) fn fill_overlay() -> gpui::StyleRefinement {
 /// The toast stack, bottom-right. Click a toast to dismiss it.
 pub fn toaster() -> Component {
     let toaster = component(|| {
-        move |_: &mut Window, _: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let t = use_theme();
-            let list = toasts().get();
+            let here = window.window_handle().window_id();
+            let windows: Vec<_> = cx.windows().iter().map(|w| w.window_id()).collect();
+            // One whose window is closed is shown by the others: it may say
+            // that the document of that window was saved.
+            let shown = |toast: &Toast| toast.window.is_none_or(|w| w == here || !windows.contains(&w));
+            let list: Vec<Toast> = toasts().with(|l| l.iter().filter(|t| shown(t)).cloned().collect());
             div().absolute().bottom_4().right_4().flex().flex_col().gap_2().items_end().children(
                 list.into_iter().map(|toast| {
                     let accent = match toast.kind {
@@ -167,6 +176,13 @@ pub fn toaster() -> Component {
                     div()
                         .id(("ripplet-toast", id))
                         .role(gpui::Role::Alert)
+                        .aria_label(match toast.kind {
+                            ToastKind::Error => format!("Error: {}", toast.message).into(),
+                            _ => toast.message.clone(),
+                        })
+                        .a11y_synthetic_children(|tree| {
+                            tree.parent_node().set_live(gpui::accesskit::Live::Polite)
+                        })
                         .occlude()
                         .debug_selector(move || format!("toast-{id}"))
                         .flex()
@@ -184,8 +200,14 @@ pub fn toaster() -> Component {
                         .text_sm()
                         .cursor_pointer()
                         .on_click(move |_, _, _| toast::dismiss(id))
-                        .child(div().size(px(8.)).rounded_full().bg(accent))
-                        .child(toast.message)
+                        .child(div().flex_none().size(px(8.)).rounded_full().bg(accent))
+                        // May be narrower than its text, so a long message wraps.
+                        .child(
+                            div()
+                                .debug_selector(move || format!("toast-text-{id}"))
+                                .min_w_0()
+                                .child(toast.message),
+                        )
                 }),
             )
         }
@@ -197,7 +219,9 @@ pub fn toaster() -> Component {
 }
 
 /// A modal dialog shown while `open` is true. Escape and clicks on the
-/// backdrop close it. `body` is re-rendered reactively.
+/// backdrop close it. `body` is re-rendered reactively. What doesn't fit the
+/// window is reached by scrolling, below the title. [`close_when`] closes it
+/// together with what it is about.
 #[track_caller]
 pub fn modal<E: IntoElement>(
     open: Signal<bool>,
@@ -205,6 +229,29 @@ pub fn modal<E: IntoElement>(
     body: impl Fn() -> E + 'static,
 ) -> Component {
     wide_modal(open, title, 560., body)
+}
+
+/// Closes a dialog when what it is about is `gone`: a document that was closed
+/// or is no longer the one in front, a selection that was dropped. Left open,
+/// its buttons would change something else.
+///
+/// Call it in a component's setup, once for each dialog. `gone` is asked only
+/// while the dialog is open, and again whenever a signal it reads changes, so
+/// say what the dialog is about before opening it.
+///
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn setup(active: Signal<Option<u64>>) {
+/// let (rename, renaming) = (signal(false), signal(None::<u64>));
+/// close_when(rename, move || renaming.get() != active.get());
+/// # }
+/// ```
+pub fn close_when(open: Signal<bool>, gone: impl Fn() -> bool + 'static) {
+    effect(move || {
+        if open.get() && gone() {
+            open.set(false);
+        }
+    });
 }
 
 /// A [`modal`] that may grow to `max_width` logical pixels (560 for
@@ -235,6 +282,7 @@ pub fn wide_modal<E: IntoElement>(
         let restore: Rc<RefCell<Option<FocusHandle>>> = Rc::default();
         let was_open = Rc::new(Cell::new(false));
         let needs_first_stop = Rc::new(Cell::new(false));
+        let scroll = gpui::ScrollHandle::new();
         move |window: &mut Window, cx: &mut App| -> AnyElement {
             let is_open = open.get();
             if is_open != was_open.replace(is_open) {
@@ -243,17 +291,11 @@ pub fn wide_modal<E: IntoElement>(
                     // stops exist), move on to its first stop below.
                     *restore.borrow_mut() = window.focused(cx);
                     needs_first_stop.set(true);
+                    scroll.set_offset(point(px(0.), px(0.)));
                     let card_focus = card_focus.clone();
                     window.defer(cx, move |window, cx| window.focus(&card_focus, cx));
                 } else if let Some(previous) = restore.borrow_mut().take() {
-                    // Unless something else, such as a dialog that opens as
-                    // this one closes, takes the focus meanwhile.
-                    let now = window.focused(cx);
-                    window.defer(cx, move |window, cx| {
-                        if window.focused(cx) == now {
-                            window.focus(&previous, cx);
-                        }
-                    });
+                    crate::focus::hand_back(&card_focus, previous, window, cx);
                 }
             } else if is_open && needs_first_stop.get() && card_focus.is_focused(window) {
                 needs_first_stop.set(false);
@@ -279,10 +321,9 @@ pub fn wide_modal<E: IntoElement>(
                 .aria_label(title.clone())
                 .min_w(px(320.))
                 .max_w(px(max_width.min(f32::from(viewport.width) - 48.).max(320.)))
-                .p_5()
+                .max_h(px((f32::from(viewport.height) - 48.).max(160.)))
                 .flex()
                 .flex_col()
-                .gap_3()
                 .rounded(t.corner(12.))
                 .bg(t.surface)
                 .border_1()
@@ -291,8 +332,38 @@ pub fn wide_modal<E: IntoElement>(
                 .text_color(t.text)
                 // Clicks inside the card must not reach the backdrop.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(div().text_lg().font_weight(gpui::FontWeight::SEMIBOLD).child(title.clone()))
-                .child(body());
+                .child(
+                    div()
+                        .flex_none()
+                        .px_5()
+                        .pt_5()
+                        .pb_2()
+                        .text_lg()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(title.clone()),
+                )
+                // Its margins are inside, so what a control draws around
+                // itself isn't cut off.
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .min_h_0()
+                        .child(
+                            div()
+                                .id("ripplet-modal-body")
+                                .min_h_0()
+                                .overflow_scroll()
+                                .track_scroll(&scroll)
+                                .px_5()
+                                .pt_1()
+                                .pb_5()
+                                .child(body()),
+                        )
+                        // Says that there is more.
+                        .child(crate::scrollbar::scrollbar("ripplet-modal-bar", &scroll)),
+                );
             let card = focus::trap_focus(card, card_focus.clone());
             deferred(
                 anchored().position(point(px(0.), px(0.))).child(

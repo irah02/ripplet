@@ -176,6 +176,12 @@ pub enum Icon {
     Pipette,
     /// Lucide's `play` icon.
     Play,
+    /// Lucide's `volume-2` icon.
+    Volume2,
+    /// Lucide's `skip-back` icon.
+    SkipBack,
+    /// Lucide's `skip-forward` icon.
+    SkipForward,
     /// Lucide's `plus` icon.
     Plus,
     /// Lucide's `redo-2` icon.
@@ -396,6 +402,9 @@ impl Icon {
         Icon::Pencil,
         Icon::Pipette,
         Icon::Play,
+        Icon::Volume2,
+        Icon::SkipBack,
+        Icon::SkipForward,
         Icon::Plus,
         Icon::Redo2,
         Icon::RefreshCw,
@@ -547,6 +556,9 @@ impl Icon {
             Icon::Pencil => "pencil",
             Icon::Pipette => "pipette",
             Icon::Play => "play",
+            Icon::Volume2 => "volume-2",
+            Icon::SkipBack => "skip-back",
+            Icon::SkipForward => "skip-forward",
             Icon::Plus => "plus",
             Icon::Redo2 => "redo-2",
             Icon::RefreshCw => "refresh-cw",
@@ -735,6 +747,9 @@ fn file(name: &str) -> Option<&'static [u8]> {
         "pencil" => include_bytes!("../assets/icons/pencil.svg"),
         "pipette" => include_bytes!("../assets/icons/pipette.svg"),
         "play" => include_bytes!("../assets/icons/play.svg"),
+        "volume-2" => include_bytes!("../assets/icons/volume-2.svg"),
+        "skip-back" => include_bytes!("../assets/icons/skip-back.svg"),
+        "skip-forward" => include_bytes!("../assets/icons/skip-forward.svg"),
         "plus" => include_bytes!("../assets/icons/plus.svg"),
         "redo-2" => include_bytes!("../assets/icons/redo-2.svg"),
         "refresh-cw" => include_bytes!("../assets/icons/refresh-cw.svg"),

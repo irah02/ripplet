@@ -461,12 +461,12 @@ fn install(recorder: Recorder) {
     listen(
         Listener::Trace,
         Some(Rc::new(|event| match event {
-            TraceEvent::Written { node: n, at } => with(|r| r.wrote(n.id, node(&n), place(at))),
+            TraceEvent::Written { node: n, at, .. } => with(|r| r.wrote(n.id, node(&n), place(at))),
             TraceEvent::Started(n) => {
                 let what = if n.kind == NodeKind::Memo { What::Memo } else { What::Effect };
                 with(|r| r.start(what, node(&n), "", n.cause));
             }
-            TraceEvent::Finished { node, changed, duration } => with(|r| {
+            TraceEvent::Finished { node, changed, duration, .. } => with(|r| {
                 if node.kind == NodeKind::Memo
                     && changed
                     && let Some(place) = r.open.last().copied()

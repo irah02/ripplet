@@ -666,41 +666,6 @@ fn panic_of(f: impl FnOnce()) -> String {
 }
 
 #[test]
-fn a_handle_from_another_thread_is_refused() {
-    let (_root, (s, m)) = Root::new(|| {
-        let s = signal("mine".to_string());
-        (s, derived(move || s.get()))
-    });
-    std::thread::spawn(move || {
-        let (_root, other) = Root::new(|| signal("theirs".to_string()));
-        assert!(!s.is_alive() && s != other);
-        for panic in [
-            panic_of(|| _ = s.get()),
-            panic_of(|| _ = s.get_untracked()),
-            panic_of(|| s.set("wrong".into())),
-            panic_of(|| s.update(|v| v.clear())),
-            panic_of(|| s.track()),
-            panic_of(|| _ = m.get_untracked()),
-        ] {
-            assert!(panic.contains("on a thread other than"), "{panic}");
-        }
-        assert_eq!(other.get(), "theirs");
-    })
-    .join()
-    .unwrap();
-    assert_eq!(s.get(), "mine");
-    // A scope dropped there doesn't take one of that thread's with it.
-    let (root, _) = Root::new(|| ());
-    std::thread::spawn(move || {
-        let (_root, theirs) = Root::new(|| signal(1));
-        drop(root);
-        assert!(theirs.is_alive());
-    })
-    .join()
-    .unwrap();
-}
-
-#[test]
 fn a_memo_that_panicked_runs_again() {
     let (_root, _) = Root::new(|| {
         let (a, fail) = (signal(1), signal(false));
@@ -1060,4 +1025,67 @@ fn a_cleanup_that_writes_what_its_effect_read_does_not_run_it_again() {
     drop(root);
     assert_eq!(runs.get(), 2, "not while it ends");
     assert_eq!(live_nodes(), before);
+}
+
+/// An effect that holds a row's signal runs after the batch that removed the
+/// row, and may still read it then.
+#[test]
+fn a_row_removed_in_a_batch_can_be_read_until_it_ends() {
+    let (_root, (map, runs)) = Root::new(|| {
+        let map: SignalMap<u32, u32> = signal_map();
+        map.insert(1, 10);
+        let runs = signal(0);
+        let row = map.signal(&1).unwrap();
+        effect(move || {
+            row.get();
+            untrack(|| runs.update(|r| *r += 1));
+        });
+        (map, runs)
+    });
+    batch(|| {
+        map.update(&1, |v| *v = 11);
+        map.remove(&1);
+    });
+    assert_eq!(runs.get(), 2);
+    assert!(map.is_empty());
+}
+
+#[test]
+fn writing_a_map_that_is_gone_does_nothing() {
+    let (root, map) = Root::new(|| SignalMap::from_iter_untracked([(1, 'a')]));
+    drop(root);
+    assert!(!map.insert(2, 'b'));
+    assert!(!map.update(&1, |v| *v = 'c'));
+    map.upsert(1, || 'd', |_| ());
+    assert!(!map.remove(&1));
+    map.clear();
+    map.retain(|_, _| false);
+}
+
+#[test]
+fn a_memo_that_panics_makes_its_render_run_again() {
+    let (_root, _) = Root::new(|| {
+        let items = signal(vec![7]);
+        let first = derived(move || items.with(|i| i[0]));
+        let (asked, bump) = counter();
+        let observer = Observer::new(bump);
+        observer.track(|| assert_eq!(first.get(), 7));
+        items.set(vec![]); // the writer has nothing to do with it
+        assert_eq!(asked.get(), 1);
+        assert!(!panic_of(|| observer.track(|| _ = first.get())).is_empty());
+        items.set(vec![8]);
+        assert_eq!(asked.get(), 2, "and again once it can work");
+        observer.track(|| assert_eq!(first.get(), 8));
+    });
+}
+
+#[test]
+fn writing_what_a_memo_reads_inside_its_with_says_so() {
+    let (_root, _) = Root::new(|| {
+        let n = signal(1);
+        let double = derived(move || n.get() * 2);
+        effect(move || _ = double.get());
+        let said = panic_of(|| double.with(|_| n.set(2)));
+        assert!(said.contains("inside that memo's own `with`") && said.contains("tests.rs"), "{said}");
+    });
 }

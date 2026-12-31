@@ -15,12 +15,12 @@ fn app() -> Component {
     component_with(|_, cx| {
         // Saved to disk, so the count survives restarts.
         let count = persisted("count", 0i64);
-        set_app_menus(
+        app_menus_once(
             cx,
             vec![
                 AppMenu::new(
                     "File",
-                    vec![MenuItem::with_app("Quit", |_, cx| cx.quit()).hint("Ctrl+Q")],
+                    vec![MenuItem::with_app("Quit", |_, cx| cx.quit()).keys("mod-q")],
                 ),
                 AppMenu::new(
                     "Edit",

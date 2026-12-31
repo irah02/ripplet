@@ -226,3 +226,26 @@ fn closing_the_window_asks_first(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(cx.windows().len(), 0);
 }
+
+#[gpui::test]
+fn a_screen_reader_says_the_question(cx: &mut TestAppContext) {
+    let (cx, _, guard) = setup(cx);
+    guard.close(2);
+    settle(cx);
+    let all = ripplet::testing::screen_reader(cx);
+    let says = |text: &str| all.iter().any(|s| s.value == text);
+    assert!(
+        says("Save changes to “doc 2”?") && says("They will be lost if you close it without saving."),
+        "{all:#?}"
+    );
+}
+
+#[gpui::test]
+fn enter_at_once_saves(cx: &mut TestAppContext) {
+    let (cx, docs, guard) = setup(cx);
+    guard.close(2);
+    settle(cx);
+    press(cx, "enter");
+    settle(cx);
+    assert_eq!(docs.took(), "show 2, save 2, close 2");
+}

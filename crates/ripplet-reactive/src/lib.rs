@@ -13,9 +13,34 @@
 //! | context API          | [`provide_context`] / [`use_context`] |
 //!
 //! Everything is single-threaded (one runtime per thread), which matches
-//! GPUI, where all UI state lives on the main thread. A handle used on another
-//! thread than the one that made it panics: send the value there instead, and
-//! write the signal back on the UI thread.
+//! GPUI, where all UI state lives on the main thread. Signals, memos and scopes
+//! are not `Send`, so using one on another thread doesn't compile. Send the
+//! value there instead, and set the signal back on the UI thread:
+//!
+//! ```compile_fail,E0277
+//! let count = ripplet_reactive::signal(0);
+//! std::thread::spawn(move || count.set(1));
+//! ```
+//!
+//! ```
+//! # use ripplet_reactive::signal;
+//! let count = signal(1);
+//! let value = count.get_untracked();
+//! let doubled = std::thread::spawn(move || value * 2).join().unwrap();
+//! count.set(doubled);
+//! ```
+//!
+//! The same goes for memos and scopes:
+//!
+//! ```compile_fail,E0277
+//! let (_scope, twice) = ripplet_reactive::Root::new(|| ripplet_reactive::derived(|| 2));
+//! std::thread::spawn(move || twice.get());
+//! ```
+//!
+//! ```compile_fail,E0277
+//! let (scope, _) = ripplet_reactive::Root::new(|| ());
+//! std::thread::spawn(move || drop(scope));
+//! ```
 //!
 //! ```
 //! use std::cell::RefCell;
@@ -94,7 +119,11 @@ pub fn signal<T: 'static>(value: T) -> Signal<T> {
     Signal { id, _ty: PhantomData }
 }
 
-/// Solid-style split signal: `let (count, set_count) = create_signal(0);`
+/// A signal as two halves, one to read and one to write:
+/// `let (count, set_count) = create_signal(0);`
+///
+/// Use it to hand out only one of them. Otherwise take [`signal`], which does
+/// both. The name is the one Solid and Leptos have.
 #[track_caller]
 pub fn create_signal<T: 'static>(value: T) -> (ReadSignal<T>, WriteSignal<T>) {
     signal(value).split()
@@ -240,13 +269,6 @@ impl<T: PartialEq + 'static> Signal<T> {
         // never leaves stale data behind.
         self.replace(value, |old, new| old != new, std::panic::Location::caller());
     }
-
-    /// The same as [`Signal::set`], which now skips equal values itself.
-    #[deprecated(since = "2.0.0", note = "`set` now skips equal values; use `set`")]
-    #[track_caller]
-    pub fn set_if_changed(&self, value: T) {
-        self.set(value);
-    }
 }
 
 /// The read half of a split signal.
@@ -328,9 +350,23 @@ impl<T> Clone for Memo<T> {
 }
 impl<T> Copy for Memo<T> {}
 
-/// A memo that receives its previous value (Solid's `createMemo(prev => ...)`).
+/// Like [`derived`], and `f` is also given the value it returned last time
+/// (`None` at first): to count up, or to keep what hasn't changed. Take
+/// `derived` if you don't need that.
+///
+/// ```
+/// # use ripplet_reactive::*;
+/// # let _root = Root::new(|| {
+/// let level = signal(3);
+/// let highest = memo(move |last: Option<&i32>| level.get().max(*last.unwrap_or(&0)));
+/// assert_eq!(highest.get(), 3);
+/// level.set(1);
+/// assert_eq!(highest.get(), 3);
+/// # });
+/// ```
 #[track_caller]
 pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Memo<T> {
+    let made = std::panic::Location::caller();
     let recompute: runtime::Recompute = Rc::new(move |cell: &RefCell<Box<dyn Any>>| {
         let mismatch = "ripplet: memo type mismatch";
         let (next, changed) = {
@@ -340,7 +376,14 @@ pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Me
             let changed = previous != Some(&next);
             (next, changed)
         };
-        let old = cell.borrow_mut().downcast_mut::<Option<T>>().expect(mismatch).replace(next);
+        let mut slot = cell.try_borrow_mut().unwrap_or_else(|_| {
+            panic!(
+                "ripplet: wrote a signal that the memo made at {made} reads, inside that memo's own `with` \
+                 closure. Write it after the closure has returned"
+            )
+        });
+        let old = slot.downcast_mut::<Option<T>>().expect(mismatch).replace(next);
+        drop(slot);
         drop(old);
         changed
     });
@@ -352,7 +395,8 @@ pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Me
     Memo { id, _ty: PhantomData }
 }
 
-/// Shorthand for a memo that ignores its previous value.
+/// A value worked out from signals: cached, and worked out again only when one
+/// that it read has changed. [`memo`] is the same with the previous value.
 #[track_caller]
 pub fn derived<T: PartialEq + 'static>(f: impl Fn() -> T + 'static) -> Memo<T> {
     memo(move |_| f())
@@ -537,10 +581,29 @@ pub fn current_owner() -> Option<NodeId> {
     with_runtime(|rt| rt.current_owner())
 }
 
-/// Whether the scope `owner` (from [`current_owner`]) and those around it
-/// still exist. Reading
-/// what a disposed scope owned panics, so check before running code later on
-/// its behalf.
+macro_rules! node_of {
+    ($($handle:ident => $id:expr),* $(,)?) => {$(
+        impl<T> From<$handle<T>> for NodeId {
+            /// The node behind the handle, for [`owner_alive`] and work that
+            /// should run only as long as it lives.
+            fn from(handle: $handle<T>) -> NodeId {
+                let id: fn($handle<T>) -> NodeId = $id;
+                id(handle)
+            }
+        }
+    )*};
+}
+node_of!(
+    Signal => |s| s.id,
+    ReadSignal => |s| s.0.id,
+    WriteSignal => |s| s.0.id,
+    Memo => |m| m.id,
+);
+
+/// Whether `owner` (a scope from [`current_owner`], or a signal or memo turned
+/// into its [`NodeId`]) and the scopes around it still exist. Reading what a
+/// disposed scope owned panics, so check before running code later on its
+/// behalf.
 pub fn owner_alive(owner: NodeId) -> bool {
     with_runtime(|rt| rt.scopes_alive(owner))
 }
@@ -688,6 +751,7 @@ pub struct TraceNode {
 #[non_exhaustive]
 pub enum TraceEvent {
     /// A signal was written and its readers were notified.
+    #[non_exhaustive]
     Written {
         /// The signal.
         node: TraceNode,
@@ -698,6 +762,7 @@ pub enum TraceEvent {
     /// happens inside it.
     Started(TraceNode),
     /// The innermost memo or effect running has finished, or panicked.
+    #[non_exhaustive]
     Finished {
         /// What ran.
         node: TraceNode,
@@ -748,6 +813,7 @@ pub fn expect_context<T: Clone + 'static>() -> T {
 
 /// A component input that may be static or reactive. Components that read a
 /// prop with [`Prop::get`] inside their render closure stay up to date.
+#[non_exhaustive]
 pub enum Prop<T: 'static> {
     /// A plain value that never changes.
     Static(T),

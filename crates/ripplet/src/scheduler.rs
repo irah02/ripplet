@@ -34,19 +34,34 @@ thread_local! {
     static SCHEDULER: RefCell<Option<Scheduler>> = const { RefCell::new(None) };
 }
 
+struct Installed;
+impl gpui::Global for Installed {}
+
 /// Installs Ripplet into a GPUI app. [`crate::App::run`] does this for you;
 /// call it yourself only when embedding Ripplet components in an existing
 /// GPUI application.
 pub fn init(cx: &mut App) {
-    if SCHEDULER.with(|s| s.borrow().is_some()) {
+    // Per app, not per thread: tests start several on one.
+    if cx.has_global::<Installed>() {
         return;
     }
+    cx.set_global(Installed);
     crate::input::bind_keys(cx);
     crate::shortcut::install(cx);
     crate::focus::install(cx);
     crate::app_menu::install(cx);
     crate::motion::install(cx);
     crate::notify::install(cx);
+    cx.on_app_quit(|_| {
+        #[cfg(feature = "persist")]
+        let backups = crate::recovery::quit();
+        crate::exit::quit();
+        async move {
+            #[cfg(feature = "persist")]
+            backups.await;
+        }
+    })
+    .detach();
     let (wake, mut woken) = unbounded::<()>();
     cx.spawn(async move |cx| {
         while woken.next().await.is_some() {
@@ -132,6 +147,15 @@ pub(crate) fn images_freed() -> usize {
     IMAGES_FREED.with(|n| n.get())
 }
 
+/// `id` is being drawn, with everything that changed so far.
+pub(crate) fn rendered(id: EntityId) {
+    SCHEDULER.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.dirty.remove(&id);
+        }
+    });
+}
+
 pub(crate) fn invalidate(id: EntityId) {
     SCHEDULER.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {
@@ -152,12 +176,61 @@ fn with<R>(f: impl FnOnce(&Scheduler) -> R) -> R {
 }
 
 /// Spawns a future on the UI thread. It may freely read and write signals.
+///
+/// Which of these you want:
+///
+/// | To | Use |
+/// | --- | --- |
+/// | load a value, and again when something changes | [`resource`](crate::resource()) |
+/// | compute it on a background thread, where only the newest result counts | [`restartable`](crate::restartable) |
+/// | do one long piece of work, with progress and Cancel | [`task`](crate::task()) |
+/// | `await` something on the UI thread, and set signals | `spawn_local` |
+/// | the same, only while a document or window exists | [`spawn_for`] |
+/// | get slow work off the UI thread, inside one of the above | [`spawn_background`] |
 pub fn spawn_local<R: 'static>(future: impl Future<Output = R> + 'static) -> gpui::Task<R> {
     with(|s| s.foreground.spawn(future))
 }
 
+/// Like [`spawn_local`], for work that belongs to something: once `owner` (a
+/// signal, memo or scope) is gone, the future is dropped at its next step
+/// instead of going on, and the task gives `None`.
+///
+/// Use it whenever a future touches signals after an `.await` and could
+/// outlive them: a file picker or a download is still there when the document
+/// it was for has been closed, and using a signal of that document would panic.
+///
+/// ```no_run
+/// # use ripplet::dialogs::{self, OpenDialog};
+/// # use ripplet::prelude::*;
+/// # fn f(images: Signal<Vec<std::path::PathBuf>>) {
+/// spawn_for(images, async move {
+///     if let Some(paths) = dialogs::open(OpenDialog::files().multiple()).await {
+///         images.update(|i| i.extend(paths)); // `images` is still there
+///     }
+/// })
+/// .detach();
+/// # }
+/// ```
+pub fn spawn_for<R: 'static>(
+    owner: impl Into<ripplet_reactive::NodeId>,
+    future: impl Future<Output = R> + 'static,
+) -> gpui::Task<Option<R>> {
+    let owner = owner.into();
+    let mut future = Some(Box::pin(future));
+    spawn_local(std::future::poll_fn(move |cx| {
+        if !ripplet_reactive::owner_alive(owner) {
+            future = None;
+        }
+        match &mut future {
+            Some(f) => f.as_mut().poll(cx).map(Some),
+            None => std::task::Poll::Ready(None),
+        }
+    }))
+}
+
 /// Runs CPU-heavy or blocking work off the UI thread; `.await` the task
-/// from a [`spawn_local`] future or a resource fetcher.
+/// from a [`spawn_local`] future (which has a table of what to use when) or a
+/// resource fetcher.
 pub fn spawn_background<R: Send + 'static>(
     future: impl Future<Output = R> + Send + 'static,
 ) -> gpui::Task<R> {

@@ -448,3 +448,103 @@ fn text_is_laid_out_again_when_anything_about_it_changes(cx: &mut TestAppContext
     big.set(20.);
     assert_eq!(height(cx), two + 20.);
 }
+
+/// As in React: another component under the same key starts fresh.
+#[gpui::test]
+fn another_component_under_the_same_key_replaces_the_first(cx: &mut TestAppContext) {
+    fn page_a() -> Component {
+        component(|| |_, _| div().debug_selector(|| "page-a".into()).size(px(9.)))
+    }
+    fn page_b() -> Component {
+        component(|| |_, _| div().debug_selector(|| "page-b".into()).size(px(9.)))
+    }
+    let first = Rc::new(std::cell::Cell::new(None));
+    let out = first.clone();
+    let cx = mount(cx, move || {
+        let on_a = signal(true);
+        out.set(Some(on_a));
+        component(move || {
+            move |_, _| div().child(if on_a.get() { page_a().key("page") } else { page_b().key("page") })
+        })
+    });
+    assert!(ripplet::testing::exists(cx, "page-a"));
+    first.get().unwrap().set(false);
+    settle(cx);
+    assert!(ripplet::testing::exists(cx, "page-b"));
+}
+
+#[gpui::test]
+async fn a_resource_fetches_only_for_another_input(cx: &mut TestAppContext) {
+    let fetched = Rc::new(std::cell::Cell::new(0));
+    let count = fetched.clone();
+    let slot = Rc::new(std::cell::Cell::new(None));
+    let out = slot.clone();
+    let cx = mount(cx, move || {
+        component(move || {
+            let settings = signal((7, "light"));
+            let user = resource(
+                move || settings.get().0,
+                move |id| {
+                    count.set(count.get() + 1);
+                    async move { Ok::<_, String>(id) }
+                },
+            );
+            out.set(Some((settings, user)));
+            move |_, _| div()
+        })
+    });
+    let (settings, user) = slot.get().unwrap();
+    settle(cx);
+    settings.set((7, "dark"));
+    settle(cx);
+    assert_eq!(fetched.get(), 1, "the same user");
+    user.refetch();
+    settle(cx);
+    assert_eq!(fetched.get(), 2, "asked for");
+    settings.set((8, "dark"));
+    settle(cx);
+    assert_eq!(fetched.get(), 3);
+}
+
+/// Each iteration is an app of its own, on one thread.
+#[gpui::test(iterations = 2)]
+fn a_second_app_on_the_thread_works(cx: &mut gpui::TestAppContext) {
+    let count: std::rc::Rc<std::cell::Cell<Option<Signal<u32>>>> = Default::default();
+    let out = count.clone();
+    let cx = ripplet::testing::mount(cx, move || {
+        let n = signal(0);
+        out.set(Some(n));
+        component(move || move |_, _| div().debug_selector(move || format!("n{}", n.get())).size(px(9.)))
+    });
+    count.get().unwrap().set(1);
+    ripplet::testing::settle(cx);
+    assert!(ripplet::testing::exists(cx, "n1"));
+}
+
+#[gpui::test]
+fn a_changed_prop_draws_once(cx: &mut gpui::TestAppContext) {
+    let slots: std::rc::Rc<std::cell::Cell<Option<Signal<u32>>>> = Default::default();
+    let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+    let (out, count) = (slots.clone(), drawn.clone());
+    let cx = ripplet::testing::mount(cx, move || {
+        let n = signal(0u32);
+        out.set(Some(n));
+        let count = count.clone();
+        component(move || {
+            move |_, _| {
+                let count = count.clone();
+                div().child(component_props(n.get(), move |n: Signal<u32>| {
+                    move |_, _| {
+                        count.set(count.get() + 1);
+                        div().child(format!("{}", n.get()))
+                    }
+                }))
+            }
+        })
+    });
+    ripplet::testing::settle(cx);
+    let before = drawn.get();
+    slots.get().unwrap().set(1);
+    ripplet::testing::settle(cx);
+    assert_eq!(drawn.get(), before + 1);
+}

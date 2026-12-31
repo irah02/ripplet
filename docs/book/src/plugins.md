@@ -2,7 +2,9 @@
 
 A plugin is a part of the app that can be switched on and off while it runs.
 Its start function is like a component's setup: it registers commands and
-shortcuts, makes signals and effects, and adds views to the app's *slots*.
+shortcuts, makes signals and effects, and adds views to the app's *slots*:
+the app marks a place with `slot("name")`, and a plugin puts a view there with
+`contribute("name", view)`.
 Everything it creates belongs to it, so switching it off removes all of it,
 and there is nothing to write for that.
 

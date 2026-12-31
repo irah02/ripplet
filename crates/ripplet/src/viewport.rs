@@ -136,6 +136,18 @@ impl Viewport {
         self.content.set((width, height));
     }
 
+    /// The view's size, from the frame that is drawn.
+    fn measured(&self, view: (f32, f32)) {
+        // Moved before it was ever drawn: that was about the middle of the view.
+        if self.view.get_untracked() == (0., 0.)
+            && let Some((zoom, (x, y))) = self.placed.get_untracked()
+        {
+            self.view.set(view);
+            return self.place(zoom, (x + view.0 / 2., y + view.1 / 2.));
+        }
+        self.view.set(view);
+    }
+
     /// The current mapping (tracked).
     pub fn map(&self) -> ViewportMap {
         let view = self.view.get();
@@ -241,12 +253,12 @@ impl Viewport {
     }
 
     /// Lets go of a guide: over a ruler or outside the view, it is removed.
-    fn drop_guide(&self, index: usize) {
+    fn drop_guide(&self, index: usize, rulers: bool) {
         let map = self.now();
         let Some(guide) = self.guides.with_untracked(|g| g.get(index).copied()) else { return };
         let at = map.point(guide.at, guide.at);
         let (at, length) = if guide.axis == GuideAxis::X { (at.x, map.view.0) } else { (at.y, map.view.1) };
-        if f32::from(at) < RULER || f32::from(at) > length {
+        if f32::from(at) < if rulers { RULER } else { 0. } || f32::from(at) > length {
             self.guides.update(|g| _ = g.remove(index));
         }
     }
@@ -342,7 +354,7 @@ fn ruler(
             }),
             DragPhase::End => {
                 let last = state.guides.with_untracked(Vec::len).saturating_sub(1);
-                state.drop_guide(last);
+                state.drop_guide(last, true);
             }
         }
     })
@@ -400,7 +412,7 @@ impl RenderOnce for ViewportView {
             move |b, window, _| {
                 corner.set(b.origin);
                 if state.view.is_alive() {
-                    state.view.set((b.size.width.into(), b.size.height.into()));
+                    state.measured((b.size.width.into(), b.size.height.into()));
                 }
                 window.insert_hitbox(b, HitboxBehavior::Normal)
             },
@@ -453,7 +465,7 @@ impl RenderOnce for ViewportView {
                         g.at += f32::from(d) / map.zoom;
                     }
                 }),
-                DragPhase::End => state.drop_guide(index),
+                DragPhase::End => state.drop_guide(index, rulers),
             })
             .absolute();
             let ink = div().bg(t.accent.opacity(0.8));

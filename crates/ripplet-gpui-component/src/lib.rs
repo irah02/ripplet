@@ -282,8 +282,9 @@ impl IntoElement for Slider {
                     });
                     (state, sub)
                 });
-                // gpui-component's own default step is 1.
-                let options = Some((range, step.unwrap_or(1.)));
+                // gpui-component's own default step is 1, whatever the range.
+                let step = step.unwrap_or_else(|| (range.end() - range.start()).abs() / 100.);
+                let options = Some((range, step));
                 if shown != options {
                     if let Some((range, step)) = options.clone() {
                         state.update(cx, |s, cx| {

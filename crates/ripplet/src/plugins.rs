@@ -186,7 +186,7 @@ impl Plugins {
     }
 }
 
-/// Adds a view to the slot named `slot` until the current scope ends: for
+/// Adds a view to the [`slot`] named `slot` until the current scope ends: for
 /// use in a plugin's start function, or a component's setup. Needs
 /// [`Plugins`] in a component around it.
 pub fn contribute<E: IntoElement>(slot: impl Into<SharedString>, view: impl Fn() -> E + 'static) {
@@ -205,7 +205,9 @@ pub fn contribute<E: IntoElement>(slot: impl Into<SharedString>, view: impl Fn()
     });
 }
 
-/// The views contributed to the slot named `name`, in the order they came.
+/// A place in the app for plugins' views: those that [`contribute`] added
+/// under this `name`, in the order they came.
+///
 /// Call in render: `.children(slot("sidebar"))`. Empty without [`Plugins`].
 pub fn slot(name: &str) -> Vec<AnyElement> {
     let Some(slots) = use_context::<Slots>() else { return Vec::new() };

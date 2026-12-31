@@ -124,6 +124,9 @@ pub fn press(cx: &mut VisualTestContext, keys: &str) {
 pub fn settle(cx: &mut VisualTestContext) {
     let _step = crate::trace::step(|| "settle".to_string());
     cx.run_until_parked();
+    // The test platform draws a window that needs it at the next update.
+    cx.update(|_, _| {});
+    cx.run_until_parked();
 }
 
 /// Records what this thread does from now until the returned [`Trace`] is
@@ -174,4 +177,157 @@ pub fn replay(cx: &mut VisualTestContext, recording: &crate::recorder::Recording
 /// [`image`](crate::image) changes and unmounts). For leak tests.
 pub fn images_freed() -> usize {
     crate::scheduler::images_freed()
+}
+
+/// Something a screen reader is told about, from [`screen_reader`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spoken {
+    /// What it is: `"Button"`, `"Dialog"`, … (the name of a [`gpui::Role`]).
+    pub role: String,
+    /// What it is called: its label, or else its placeholder. Empty if it has
+    /// neither, which is a mistake for anything that can be clicked.
+    pub name: String,
+    /// What it holds: the text of a field, the choice of a select.
+    pub value: String,
+    /// Whether it can be clicked.
+    pub clickable: bool,
+    /// Whether it is the chosen one of its list.
+    pub selected: bool,
+    /// Where it was made, in a debug build: `src/toolbar.rs:41:9`.
+    pub source: String,
+}
+
+/// What a screen reader is told about the window, in reading order. It isn't
+/// told of elements without a [`role`](gpui::StatefulInteractiveElement::role)
+/// at all, nor of plain text: `gpui::text!("…")` makes text that it is told of,
+/// with the text as its `value`.
+///
+/// Check with it that nothing clickable is without a name:
+///
+/// ```no_run
+/// # fn toolbar() -> ripplet::Component { todo!() }
+/// # fn test(cx: &mut gpui::TestAppContext) {
+/// use ripplet::testing::{mount, screen_reader};
+///
+/// let cx = mount(cx, toolbar);
+/// let unnamed: Vec<_> =
+///     screen_reader(cx).into_iter().filter(|s| s.clickable && s.name.is_empty()).collect();
+/// assert!(unnamed.is_empty(), "{unnamed:#?}");
+/// # }
+/// ```
+pub fn screen_reader(cx: &mut VisualTestContext) -> Vec<Spoken> {
+    let _step = crate::trace::step(|| "screen_reader".to_string());
+    if !cx.update(|window, _| window.is_a11y_active()) {
+        cx.simulate_accessibility_activation();
+    }
+    // It reads the window in front.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap_or_default();
+    let mut out = Vec::new();
+    let mut waiting: Vec<&str> = tree["root"].as_str().into_iter().collect();
+    while let Some(id) = waiting.pop() {
+        let node = &tree["nodes"][id];
+        let text =
+            |key: &str| node["aria"][key].as_str().unwrap_or_default().trim_end_matches('\u{a0}').to_string();
+        let can = |action: &str| {
+            node["aria"]["on_action"].as_array().is_some_and(|a| a.iter().any(|a| a == action))
+        };
+        out.push(Spoken {
+            role: text("role"),
+            name: Some(text("label")).filter(|l| !l.is_empty()).unwrap_or_else(|| text("placeholder")),
+            value: text("value"),
+            clickable: can("Click"),
+            selected: node["aria"]["selected"] == true,
+            source: node["source_location"].as_str().unwrap_or_default().to_string(),
+        });
+        waiting.extend(node["children"].as_array().into_iter().flatten().rev().filter_map(|c| c.as_str()));
+    }
+    out
+}
+
+/// Something wrong with a window's layout, from [`check_layout`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayoutProblem {
+    /// The size of the window it was seen at.
+    pub window: (f32, f32),
+    /// What is wrong: "`save` reaches 40 pixels out at the right".
+    pub what: String,
+}
+
+impl std::fmt::Display for LayoutProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "at {}×{}: {}", self.window.0, self.window.1, self.what)
+    }
+}
+
+/// Gives the window each of `sizes` in turn, and says what doesn't work there:
+///
+/// * an element of `needed` (by its debug selector) that isn't drawn, has no
+///   size or isn't wholly inside the window. An open dialog is always looked
+///   at. Name what must be in view; what may be scrolled to is not for here.
+/// * something clickable without a name, which a screen reader can only call
+///   "button".
+///
+/// The window has its old size again afterwards. An element that is inside the
+/// window but cut off by one around it is not noticed: GPUI doesn't tell.
+///
+/// ```no_run
+/// # fn editor() -> ripplet::Component { todo!() }
+/// # fn test(cx: &mut gpui::TestAppContext) {
+/// use ripplet::testing::{check_layout, mount};
+///
+/// let cx = mount(cx, editor);
+/// let problems = check_layout(cx, &[(1280., 800.), (800., 600.), (480., 640.)], &["save", "zoom"]);
+/// assert!(problems.is_empty(), "{problems:#?}");
+/// # }
+/// ```
+pub fn check_layout(
+    cx: &mut VisualTestContext,
+    sizes: &[(f32, f32)],
+    needed: &[&'static str],
+) -> Vec<LayoutProblem> {
+    let _step = crate::trace::step(|| "check_layout".to_string());
+    // What layout rounds away.
+    const SLACK: f32 = 1.;
+    let before = cx.update(|window, _| window.viewport_size());
+    let mut problems = Vec::new();
+    for &(w, h) in sizes {
+        cx.simulate_resize(gpui::size(gpui::px(w), gpui::px(h)));
+        settle(cx);
+        let mut say = |what: String| problems.push(LayoutProblem { window: (w, h), what });
+        let dialog = cx.debug_bounds("modal").map(|_| "modal");
+        for name in needed.iter().copied().chain(dialog.filter(|d| !needed.contains(d))) {
+            let Some(at) = cx.debug_bounds(name) else {
+                say(format!("`{name}` isn't there"));
+                continue;
+            };
+            let (left, top) = (f32::from(at.left()), f32::from(at.top()));
+            let (right, bottom) = (f32::from(at.right()), f32::from(at.bottom()));
+            if right - left < 1. || bottom - top < 1. {
+                say(format!("`{name}` has no size: {:.0}×{:.0}", right - left, bottom - top));
+            }
+            for (side, out) in [("left", -left), ("top", -top), ("right", right - w), ("bottom", bottom - h)]
+            {
+                if out > SLACK {
+                    say(format!("`{name}` reaches {out:.0} pixels out at the {side}"));
+                }
+            }
+        }
+        for s in screen_reader(cx).into_iter().filter(|s| s.clickable && s.name.is_empty()) {
+            say(format!("a clickable {} has no name ({})", s.role, s.source));
+        }
+    }
+    cx.simulate_resize(before);
+    settle(cx);
+    problems
+}
+
+/// What Ripplet has warned about so far on this thread, in a debug build: two
+/// components side by side with the same key. It prints it too.
+pub fn warnings() -> Vec<String> {
+    crate::component::warnings()
 }

@@ -1,5 +1,16 @@
 # Async data
 
+| You want to | Use |
+| --- | --- |
+| load a value, and load it again when something changes | `resource` |
+| compute it again on a background thread, where only the newest result counts | `restartable` |
+| do one long piece of work, with progress and Cancel | `task` |
+| `await` something on the UI thread, and set signals | `spawn_local` |
+| the same, but only while a document or a window exists | `spawn_for` |
+| get slow work off the UI thread, inside one of the above | `spawn_background` |
+| receive what another thread or a library sends | `channel` or `listen` |
+| run a library that needs tokio | `spawn_tokio` |
+
 ## Resources
 
 ```rust,no_run
@@ -32,6 +43,7 @@ match user.state() {
     AsyncState::Loading => ui::muted("Loading…"),
     AsyncState::Ready(u) => div().child(u.name),
     AsyncState::Failed(message) => div().child(message),
+    _ => div(),
 }
 # ;
 # }
@@ -59,6 +71,23 @@ let textures = resource(|| (), |_| async {
 `spawn_local(future)` runs a future on the UI thread (it may read and write
 signals), and `sleep(duration)` is a timer. Keep the returned task alive, or
 `.detach()` it, or drop it in `on_cleanup` to cancel.
+
+When a future uses signals after an `.await`, they may be gone by then: the
+user can close a document while a file picker is open for it. Start such work
+with `spawn_for`, which stops it once what it belongs to is gone:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::dialogs::{self, OpenDialog};
+# fn f(images: Signal<Vec<std::path::PathBuf>>) {
+spawn_for(images, async move {
+    if let Some(paths) = dialogs::open(OpenDialog::files().multiple()).await {
+        images.update(|i| i.extend(paths));
+    }
+})
+.detach();
+# }
+```
 
 ### Tasks with progress and cancellation
 
@@ -93,6 +122,55 @@ handle in a component setup (and move it into render, or store it in a signal)
 and the work stops when the component unmounts. Check `ctx.cancelled()`
 between chunks so the background thread returns quickly.
 
+Call `ctx.commit()?` right before the result is written or sent: from then on
+the task can't be cancelled, so nobody is told "Cancelled" about a file that is
+there.
+
+### A window for the work: `job`
+
+Most long work wants the same window: what is being done, how far it is, and a
+Cancel button. `job()` has it ready:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# fn export_page(_: usize) -> Result<(), String> { Ok(()) }
+fn export_button() -> Component {
+    component(|| {
+        let export = job();
+        let start = move || {
+            export.run(
+                "Exporting 40 pages",
+                |ctx| {
+                    for page in 0..40 {
+                        if ctx.cancelled() {
+                            break;
+                        }
+                        export_page(page)?;
+                        ctx.progress(page as f32 / 40.0);
+                    }
+                    Ok(40)
+                },
+                |result| match result {
+                    Ok(pages) => drop(toast::success(format!("Exported {pages} pages"))),
+                    Err(why) => drop(toast::error(why.to_string())),
+                },
+            );
+        };
+        move |_, _| {
+            div()
+                .child(ui::button("export", "Export", Variant::Primary).on_click(move |_, _, _| start()))
+                .child(export.dialog())
+        }
+    })
+}
+# fn main() {}
+```
+
+The last closure runs on the UI thread, once, with the result, an error, or
+`JobError::Cancelled`. Escape cancels as well. One job runs at a time, and
+`run` returns `false` if another is still going. To fetch files with it that
+your app needs only now and then, see [Updates](updates.md#files-fetched-when-they-are-needed).
+
 ### Latest wins: `restartable`
 
 When only the newest result matters — filter previews while typing, search
@@ -122,7 +200,7 @@ the same `progress()`, `status()`, `result()` and `cancel()` methods as
 
 ## Data from other threads: `channel` and `listen`
 
-Signals live on the UI thread, and panic if another thread uses them. When data comes from somewhere else (a
+Signals live on the UI thread; using one on another thread doesn't compile. When data comes from somewhere else (a
 worker thread, a tokio-based library, a socket), give that code a
 `Sender` and handle what it sends on the UI thread:
 
@@ -164,7 +242,7 @@ Enable the `tokio` feature and run such futures with `spawn_tokio`; the
 result can be awaited from UI code, including a resource fetcher:
 
 ```toml
-ripplet = { version = "2", features = ["tokio"] }
+ripplet = { version = "3", features = ["tokio"] }
 ```
 
 ```rust,no_run

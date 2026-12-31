@@ -1,4 +1,4 @@
-//! Lists: keyed rows that keep their state ([`for_each`], like Solid's `<For>`
+//! Lists: keyed rows that keep their state ([`keyed`], like Solid's `<For>`
 //! or React's `key`), and virtualized lists for 10k+ rows: [`virtual_list`]
 //! when rows share one height, [`variable_list`] when they don't.
 
@@ -36,12 +36,12 @@ use crate::component::Component;
 /// # let todo = Todo { id: 0 };
 /// component(move || {
 ///     let todos = signal(vec![todo]);
-///     let rows = for_each(move || todos.get(), |t| t.id, |todo: Memo<Todo>| todo_row(todo));
+///     let rows = keyed(move || todos.get(), |t| t.id, |todo: Memo<Todo>| todo_row(todo));
 ///     move |_, _| div().children(rows.render())
 /// });
 /// # }
 /// ```
-pub struct ForEach<T: 'static, K: 'static> {
+pub struct Keyed<T: 'static, K: 'static> {
     /// Distinguishes this list's rows from another list's with the same keys.
     list: gpui::SharedString,
     keys: Memo<Vec<K>>,
@@ -50,9 +50,9 @@ pub struct ForEach<T: 'static, K: 'static> {
     row_style: Option<StyleRefinement>,
 }
 
-impl<T, K> Clone for ForEach<T, K> {
+impl<T, K> Clone for Keyed<T, K> {
     fn clone(&self) -> Self {
-        ForEach {
+        Keyed {
             list: self.list.clone(),
             keys: self.keys,
             index: self.index,
@@ -62,12 +62,12 @@ impl<T, K> Clone for ForEach<T, K> {
     }
 }
 
-/// See [`ForEach`].
-pub fn for_each<T, K>(
+/// See [`Keyed`].
+pub fn keyed<T, K>(
     items: impl Fn() -> Vec<T> + 'static,
     key: impl Fn(&T) -> K + 'static,
     render: impl Fn(Memo<T>) -> Component + 'static,
-) -> ForEach<T, K>
+) -> Keyed<T, K>
 where
     T: Clone + PartialEq + 'static,
     K: Clone + Eq + Hash + 'static,
@@ -76,12 +76,12 @@ where
         let items = items();
         let keys: Vec<K> = items.iter().map(&key).collect();
         let index: HashMap<K, T> = keys.iter().cloned().zip(items).collect();
-        debug_assert!(index.len() == keys.len(), "for_each: duplicate keys in the list");
+        debug_assert!(index.len() == keys.len(), "keyed: duplicate keys in the list");
         Snapshot(keys, Rc::new(index))
     });
     thread_local!(static NEXT_LIST: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
     let list = NEXT_LIST.with(|n| n.replace(n.get() + 1));
-    ForEach {
+    Keyed {
         list: format!("ripplet-for-{list}").into(),
         keys: derived(move || snapshot.with(|s| s.0.clone())),
         index: derived(move || snapshot.with(|s| s.1.clone())),
@@ -98,7 +98,7 @@ impl<K: PartialEq + Eq + Hash, T: PartialEq> PartialEq for Snapshot<K, T> {
     }
 }
 
-impl<T, K> ForEach<T, K>
+impl<T, K> Keyed<T, K>
 where
     T: Clone + PartialEq + 'static,
     K: Clone + Eq + Hash + 'static,
@@ -282,10 +282,10 @@ impl ListHandle {
 
     /// Forgets every row's measured height, for when rows changed size
     /// without the row count changing (say, a text size setting changed).
-    /// Rows in view are measured again as they're drawn.
+    /// Rows in view are measured again as they're drawn, and the list stays
+    /// where it is.
     pub fn remeasure(&self) {
-        let count = self.count.get();
-        self.state.splice(0..count, count);
+        self.state.remeasure();
     }
 
     /// The underlying GPUI list state, for anything this handle doesn't cover.

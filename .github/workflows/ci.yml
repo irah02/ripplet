@@ -23,6 +23,7 @@ jobs:
       - name: Install GPUI system dependencies
         run: sudo apt-get update && sudo apt-get install -y libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev
       - uses: Swatinem/rust-cache@v2
+      - run: python3 .github/check-versions.py
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Every public item documented (missing_docs) and no broken doc links.
@@ -117,11 +118,11 @@ jobs:
       # follow GPUI main once gpui-component does: leave it out.
       - name: Use GPUI's main branch
         run: |
-          sed -i -e 's/, "crates\/ripplet-gpui-component"\]/]/' \
+          sed -i -e 's/ "crates\/ripplet-gpui-component",//' \
             -e '/^gpui = /s/"[0-9.]*"/{ git = "https:\/\/github.com\/zed-industries\/gpui", branch = "main" }/' \
-            -e '/^gpui_platform = /s/version = "[0-9.]*"/git = "https:\/\/github.com\/zed-industries\/gpui", branch = "main"/' \
+            -e '/^gpui_platform\(_apple\)\? = /s/version = "[0-9.]*"/git = "https:\/\/github.com\/zed-industries\/gpui", branch = "main"/' \
             Cargo.toml
-          cargo tree --workspace --prefix none --format '{p}' | sed 's, (\*)$,,' | grep -E '^gpui(_platform)? ' | sort -u | tee gpui.txt
+          cargo tree --color never --workspace --prefix none --format '{p}' | sed 's, (\*)$,,' | grep -E '^gpui(_platform)? ' | sort -u | tee gpui.txt
           # Fail rather than test the released GPUI again without saying so.
           [ "$(grep -c 'github.com/zed-industries/gpui' gpui.txt)" = 2 ] && [ "$(wc -l < gpui.txt)" = 2 ]
       - run: cargo test --workspace

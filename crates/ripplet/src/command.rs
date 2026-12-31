@@ -84,6 +84,7 @@ pub struct Command {
     in_palette: bool,
     automatable: bool,
     yields_to_text: bool,
+    every_window: bool,
     handler: Option<Handler>,
 }
 
@@ -104,6 +105,7 @@ impl Command {
             in_palette: true,
             automatable: true,
             yields_to_text: false,
+            every_window: false,
             handler: None,
         }
     }
@@ -173,6 +175,13 @@ impl Command {
     /// keeps its own meaning for the keys (`mod-z`, `mod-c`, `mod-a`…).
     pub fn yield_to_text_input(mut self) -> Self {
         self.yields_to_text = true;
+        self
+    }
+
+    /// The shortcut works in all of the app's windows, not only in the one
+    /// the command is registered in. For Quit, say.
+    pub fn in_every_window(mut self) -> Self {
+        self.every_window = true;
         self
     }
 
@@ -387,6 +396,7 @@ impl CommandInfo {
 
 struct Entry {
     serial: u64,
+    window: Option<gpui::WindowId>,
     command: Command,
 }
 
@@ -433,6 +443,7 @@ pub fn register(command: Command) {
             chord,
             Some(Rc::new(move || enabled.as_ref().is_none_or(|f| f()))),
             if command.yields_to_text { TextPolicy::Yield } else { TextPolicy::Default },
+            crate::here::of_scope().filter(|_| !command.every_window),
             Rc::new(move |_, _| report(run(&id, Args::new()))),
         );
     }
@@ -440,7 +451,7 @@ pub fn register(command: Command) {
         s.set(s.get() + 1);
         s.get()
     });
-    REGISTRY.with(|r| r.borrow_mut().push(Entry { serial, command }));
+    REGISTRY.with(|r| r.borrow_mut().push(Entry { serial, window: crate::here::of_scope(), command }));
     bump();
     on_cleanup(move || {
         let removed = REGISTRY.try_with(|r| r.borrow_mut().retain(|e| e.serial != serial)).is_ok();
@@ -450,8 +461,18 @@ pub fn register(command: Command) {
     });
 }
 
+/// The newest command `id`: the one of the window the user is in, if that has
+/// one.
 fn find(id: &str) -> Option<Command> {
-    REGISTRY.with(|r| r.borrow().iter().rev().find(|e| e.command.id == id).map(|e| e.command.clone()))
+    let here = crate::here::current();
+    REGISTRY.with(|r| {
+        let r = r.borrow();
+        let named = || r.iter().rev().filter(|e| e.command.id == id);
+        named()
+            .find(|e| here.is_some() && e.window == here)
+            .or_else(|| named().next())
+            .map(|e| e.command.clone())
+    })
 }
 
 thread_local! {
@@ -535,7 +556,7 @@ pub(crate) fn run_automated(id: &str, args: Args) -> CommandResult {
         }
     }
     // As for one that doesn't exist.
-    if !commands().iter().any(|c| c.id == id && c.automatable) {
+    if !find(id).is_some_and(|c| c.info().automatable) {
         return Err(format!("no command `{id}`"));
     }
     let _reset = Reset(AUTOMATED.with(|a| a.replace(true)));
@@ -562,15 +583,16 @@ pub(crate) fn report(result: CommandResult) {
     }
 }
 
-/// Every registered command (the newest per id), sorted by category and
-/// label. Reactive: re-runs when commands come and go, or when the
+/// Every registered command, sorted by category and label. Of several with one
+/// id it is the one [`run`] would take: that of the window the user is in, else
+/// the newest. Reactive: re-runs when commands come and go, or when the
 /// `enabled_when` conditions read change.
 pub fn commands() -> Vec<CommandInfo> {
     revision().get();
-    let all: Vec<Command> = REGISTRY.with(|r| r.borrow().iter().map(|e| e.command.clone()).collect());
-    let mut seen = std::collections::HashSet::new();
-    let mut infos: Vec<CommandInfo> =
-        all.iter().rev().filter(|c| seen.insert(c.id.clone())).map(Command::info).collect();
+    let ids: std::collections::HashSet<SharedString> =
+        REGISTRY.with(|r| r.borrow().iter().map(|e| e.command.id.clone()).collect());
+    let found: Vec<Command> = ids.iter().filter_map(|id| find(id)).collect();
+    let mut infos: Vec<CommandInfo> = found.iter().map(Command::info).collect();
     infos.sort_by(|a, b| (&a.category, &a.label).cmp(&(&b.category, &b.label)));
     infos
 }
@@ -587,7 +609,7 @@ pub fn menu_item(id: &str) -> MenuItem {
     let item = MenuItem::new(command.label.clone(), move || report(run(&id, Args::new())))
         .disabled(!command.is_enabled());
     match &command.keys {
-        Some(keys) => item.hint(format_keys(keys)),
+        Some(keys) => item.keys(keys.clone()),
         None => item,
     }
 }

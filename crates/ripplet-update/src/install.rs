@@ -82,28 +82,23 @@ impl Install {
     pub(crate) fn tidy(&self, folder: &Path) {
         // Another copy may be updating right now: they are its files.
         let Ok(_alone) = alone(folder) else { return };
-        for what in ["old", "new"] {
+        for what in ["old", "new", "unpacked"] {
             remove(&self.beside(what));
         }
-        // Downloads that a crash left; a young one may be under way.
         let ours = |what| self.beside(what).file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let starts = [ours("download"), ours("probe")];
-        for entry in std::fs::read_dir(self.folder()).into_iter().flatten().flatten() {
-            let age = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if starts.iter().any(|start| name.starts_with(start))
-                && age.is_some_and(|a| a.as_secs() > 24 * 60 * 60)
-            {
-                remove(&entry.path());
-            }
-        }
+        // Replaced programs. One that still runs stays, as Windows keeps it.
+        clear(self.folder(), &ours("old-"), 0);
+        // Downloads that a crash left; a young one may be under way.
+        clear_old(self.folder(), &ours("download"));
+        clear_old(self.folder(), &ours("probe"));
     }
 
-    /// Replaces this copy with the downloaded release file. The old one is
-    /// only gone once the new one is there.
+    /// Replaces this copy with the downloaded release file. The AppImage goes
+    /// in one step. The others are moved aside for a moment, and back if the
+    /// new one can't be put in their place.
     pub(crate) fn replace_with(&self, download: &Path) -> Result<(), String> {
         let failed = |e: std::io::Error| format!("Couldn't install the update: {e}");
-        let (new, old) = (self.beside("new"), self.beside("old"));
+        let (new, old) = (self.beside("new"), self.beside(&format!("old-{}", std::process::id())));
         remove(&new);
         match self {
             Install::AppImage(image) => {
@@ -120,7 +115,13 @@ impl Install {
         // A running program can't be overwritten on Windows, but moved.
         std::fs::rename(self.path(), &old).map_err(failed)?;
         if let Err(error) = std::fs::rename(&new, self.path()) {
-            let _ = std::fs::rename(&old, self.path());
+            if std::fs::rename(&old, self.path()).is_err() {
+                return Err(format!(
+                    "{}. The app is now at {}: rename it back",
+                    failed(error),
+                    old.display()
+                ));
+            }
             return Err(failed(error));
         }
         remove(download);
@@ -157,6 +158,21 @@ pub(crate) fn alone(folder: &Path) -> Result<std::fs::File, String> {
         Ok(()) => Ok(file),
         Err(std::fs::TryLockError::WouldBlock) => Err("The app is already being updated".to_string()),
         Err(std::fs::TryLockError::Error(e)) => Err(failed(e)),
+    }
+}
+
+/// Removes what begins with `start` in `folder` and is more than a day old.
+pub(crate) fn clear_old(folder: &Path, start: &str) {
+    clear(folder, start, 24 * 60 * 60);
+}
+
+fn clear(folder: &Path, start: &str, seconds: u64) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let age = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        let ours = entry.file_name().to_string_lossy().starts_with(start);
+        if ours && (seconds == 0 || age.is_some_and(|a| a.as_secs() > seconds)) {
+            remove(&entry.path());
+        }
     }
 }
 

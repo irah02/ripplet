@@ -100,14 +100,31 @@ fn switch_checkbox_and_slider_write_their_signals(cx: &mut TestAppContext) {
     assert_eq!(st.volume.get_untracked(), 0.1, "the slider does not overwrite a value set from outside");
 }
 
+/// The menu opens at what the signal says, so one step down is the one after.
 #[gpui::test]
 fn select_follows_its_signal(cx: &mut TestAppContext) {
-    let (cx, st) = setup(cx);
-    st.size.set(3);
+    let (_root, value) = Root::new(|| signal(3u32));
+    let cx = show(cx, move || {
+        gc::select(value, vec![(1, "One".into()), (2, "Two".into()), (3, "Three".into()), (4, "Four".into())])
+    });
+    value.set(2);
     settle(cx);
-    st.size.set(1);
+    assert_eq!(value.get_untracked(), 2, "showing it doesn't write another value back");
+    click(cx, "it");
     settle(cx);
-    assert_eq!(st.size.get_untracked(), 1, "syncing the select doesn't echo a different value back");
+    for key in ["down", "enter"] {
+        cx.simulate_keystrokes(key);
+        settle(cx);
+    }
+    assert_eq!(value.get_untracked(), 3);
+}
+
+#[gpui::test]
+fn a_slider_without_a_step_has_a_hundred(cx: &mut TestAppContext) {
+    let (_root, value) = Root::new(|| signal(0f32));
+    let cx = show(cx, move || gc::slider(value, 0.0..=1.0));
+    drag(cx, "it", (0.1, 0.5), (0.5, 0.5), 6);
+    assert!((0.3..0.7).contains(&value.get_untracked()), "{}", value.get_untracked());
 }
 
 #[gpui::test]
@@ -142,7 +159,7 @@ fn a_slider_follows_a_new_range(cx: &mut TestAppContext) {
     let (_root, (value, max)) = Root::new(|| (signal(5f32), signal(10f32)));
     let cx = show(cx, move || gc::slider(value, 0.0..=max.get()));
     drag(cx, "it", (0.1, 0.5), (0.99, 0.5), 6);
-    assert_eq!(value.get_untracked(), 10.);
+    assert!((value.get_untracked() - 9.9).abs() < 0.05, "{}", value.get_untracked());
     max.set(200.);
     settle(cx);
     drag(cx, "it", (0.1, 0.5), (0.99, 0.5), 6);
@@ -154,7 +171,7 @@ fn a_slider_whose_value_is_no_number_still_drags(cx: &mut TestAppContext) {
     let (_root, value) = Root::new(|| signal(f32::NAN));
     let cx = show(cx, move || gc::slider(value, 0.0..=10.0));
     drag(cx, "it", (0.1, 0.5), (0.99, 0.5), 6);
-    assert_eq!(value.get_untracked(), 10.);
+    assert!((value.get_untracked() - 9.9).abs() < 0.05, "{}", value.get_untracked());
 }
 
 #[gpui::test]

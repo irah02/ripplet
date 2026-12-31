@@ -20,7 +20,7 @@ expensive_panel().cached(StyleRefinement::default().w(px(360.)).h_full())
 
 A cached component is skipped unless its own signals changed. GPUI lays it
 out from the given style alone, so it needs a definite size. For lists use
-`for_each(..).cached_rows(style)` or `virtual_list`.
+`keyed(..).cached_rows(style)` or `virtual_list`.
 
 ## Rules of thumb
 
@@ -48,7 +48,7 @@ desktop CPU (Ripplet 2.4, release build):
 | One write through a chain of 100 memos | ~11 µs |
 | One write re-running 1,000 effects | ~53 µs |
 | 100 writes in one `batch`, one effect | ~3.4 µs |
-| `signal_map`: 1,000 inserts, then one update | ~185 µs |
+| `signal_map`: 1,000 inserts, then one update | ~168 µs |
 | `signal_map` with 10,000 rows on screen: add one and remove it | ~4 µs |
 
 Rendering, not the reactive graph, is almost always the cost that matters.

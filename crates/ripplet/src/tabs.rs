@@ -35,7 +35,7 @@
 //! ```
 //!
 //! Tabs are findable in tests as `<id>-tab-<n>` (and their close buttons as
-//! `<id>-close-<n>`). The bar is one Tab stop; arrow keys move between tabs.
+//! `<id>-close-<n>`). The bar is one Tab stop; arrow keys move between tabs, Delete closes one.
 
 use std::rc::Rc;
 
@@ -105,6 +105,7 @@ impl<T: Clone + PartialEq + 'static> gpui::RenderOnce for TabBar<T> {
         let current = value.get();
         let values: Vec<T> = tabs.iter().map(|(v, _)| v.clone()).collect();
         let selector = id.to_string();
+        let close_key = on_close.clone();
         div()
             .id(ElementId::Name(id.clone()))
             .debug_selector(move || selector.clone())
@@ -119,6 +120,13 @@ impl<T: Clone + PartialEq + 'static> gpui::RenderOnce for TabBar<T> {
                     ("left", Some(i)) => (i + values.len() - 1) % values.len(),
                     ("home", _) => 0,
                     ("end", _) => values.len().saturating_sub(1),
+                    ("delete", Some(i)) => {
+                        let Some(close) = &close_key else { return };
+                        close(values[i].clone());
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        return;
+                    }
                     _ => return,
                 };
                 if let Some(v) = values.get(next) {
@@ -140,12 +148,15 @@ impl<T: Clone + PartialEq + 'static> gpui::RenderOnce for TabBar<T> {
                 let close = on_close.clone().map(|close| {
                     let tab = tab.clone();
                     let selector = format!("{id}-close-{i}");
+                    let name = format!("Close {label}");
                     div()
                         .id(ElementId::NamedChild(
                             ElementId::Name(id.clone()).into(),
                             format!("close-{i}").into(),
                         ))
                         .debug_selector(move || selector.clone())
+                        .role(Role::Button)
+                        .aria_label(name)
                         .flex()
                         .items_center()
                         .justify_center()
@@ -166,6 +177,7 @@ impl<T: Clone + PartialEq + 'static> gpui::RenderOnce for TabBar<T> {
                     .id(ElementId::NamedChild(ElementId::Name(id.clone()).into(), format!("tab-{i}").into()))
                     .debug_selector(move || selector.clone())
                     .role(Role::Tab)
+                    .aria_label(label.clone())
                     .aria_selected(on)
                     .flex()
                     .items_center()

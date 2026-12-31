@@ -14,7 +14,7 @@ closure does, and only when something it read changed.
 | component function | `component(\|\| { setup; move \|_, _\| render })` |
 | props | function arguments, or `component_props(props, \|props\| ..)` |
 | `key` | `.key(id)` |
-| `<For each>` / `items.map` | `for_each(items, key, row)` |
+| `<For each>` / `items.map` | `keyed(items, key, row)` |
 | `createContext` / `useContext` | `provide_context(v)`, `use_context::<T>()` |
 | `createResource` / React Query | `resource(source, fetcher)` |
 | `<Suspense>` | `resource.view(loading, ready)` |

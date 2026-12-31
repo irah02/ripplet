@@ -97,7 +97,7 @@ let ids = unread.keys();              // tracks inserts and removals only
 Pass `unread.signal(&chat)` to a row component and the row reads and writes
 its own entry directly. Keys keep insertion order.
 
-## Field-level stores: `#[derive(Store)]`
+## Field-level stores: `#[derive(FieldStore)]`
 
 A `Store<T>` is a single signal, so everything that reads it re-runs when
 any part of `T` changes. For a document with many independent parts,
@@ -105,15 +105,15 @@ derive a **field-level store** instead: one signal per field.
 
 ```rust,no_run
 # use ripplet::prelude::*;
-# #[derive(Store, Clone, Default, PartialEq)]
+# #[derive(FieldStore, Clone, Default, PartialEq)]
 # struct Brush { size: f32 }
 # let history = UndoHistory::new();
 # let loaded = Doc::default();
-#[derive(Store, Clone, Default, PartialEq)]
+#[derive(FieldStore, Clone, Default, PartialEq)]
 struct Doc {
     title: String,
     zoom: f32,
-    #[store(nested)] // Brush derives Store too
+    #[store(nested)] // Brush derives FieldStore too
     brush: Brush,
 }
 

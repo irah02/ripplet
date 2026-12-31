@@ -15,8 +15,14 @@ fn main() {
             let dark = signal(true);
             let agree = signal(false);
             let clicks = signal(0u32);
-            move |_, _| {
-                let t = use_theme();
+            let mut shown = true;
+            move |_, cx| {
+                let t = if dark.get() { Theme::studio() } else { Theme::light() };
+                // gpui-component's controls take their colours from its own theme.
+                if std::mem::replace(&mut shown, dark.get()) != dark.get() {
+                    let theme = t;
+                    cx.defer(move |cx| gc::sync_theme(&theme, cx));
+                }
                 let row = |label: &'static str, control: AnyElement| {
                     div()
                         .flex()

@@ -39,8 +39,12 @@ items.iter().map(|item| row(item.id).key(("row", item.id)))
 # ;
 ```
 
-Or use [`for_each`](lists.md), which keys rows for you. Changing a component's
+Or use [`keyed`](lists.md), which keys rows for you. Changing a component's
 key is also the way to throw away its state and start fresh.
+
+In a debug build, Ripplet prints a warning when two components side by side
+have the same key, as they would share one state. A test can ask for these with
+`testing::warnings()`.
 
 ## Props
 
@@ -85,3 +89,21 @@ mounted, choose one of these:
 When GPUI drops a component, its scope is disposed: effects stop, resources
 cancel their in-flight requests, `on_cleanup` handlers run, and shortcuts it
 registered are removed.
+
+To save something when the app ends, use `on_exit`. It runs once, when the
+window closes or the app quits, while the component's signals can still be read:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# fn write_down(_: &str) {}
+# fn note() -> Component {
+component(|| {
+    let draft = signal(String::new());
+    on_exit(move || draft.with(|d| write_down(d)));
+    move |_, _| text_input(draft)
+})
+# }
+```
+
+GPUI's own `on_app_quit` is too late for that: when closing the last window
+ends the app, its signals are already gone.

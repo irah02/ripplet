@@ -31,6 +31,7 @@
 
 use std::cell::Cell;
 use std::ops::RangeInclusive;
+use std::panic::Location;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -41,10 +42,10 @@ use gpui::{
 };
 use ripplet_reactive::{Signal, effect, signal, untrack};
 
-use crate::component::{Component, component};
+use crate::component::Component;
 use crate::focus::focus_ring;
 use crate::history::UndoHistory;
-use crate::input::text_input;
+use crate::input::{self, text_input};
 use crate::pointer::{DragEvent, DragPhase, drag_area};
 use crate::ui::use_theme;
 
@@ -79,7 +80,16 @@ fn snap(v: f32, step: f32, range: &RangeInclusive<f32>) -> f32 {
 /// A horizontal slider for `value` in `range`. Drag the track, or focus it
 /// and use the arrow keys (Shift for bigger steps), Home and End.
 pub fn slider(id: impl Into<SharedString>, value: Signal<f32>, range: RangeInclusive<f32>) -> Slider {
-    Slider { id: id.into(), value, range, step: 0., recorder: Recorder(None), theme: use_theme() }
+    Slider {
+        id: id.into(),
+        value,
+        range,
+        step: 0.,
+        recorder: Recorder(None),
+        name: None,
+        spoken: None,
+        theme: use_theme(),
+    }
 }
 
 /// Builder returned by [`slider`].
@@ -90,6 +100,8 @@ pub struct Slider {
     range: RangeInclusive<f32>,
     step: f32,
     recorder: Recorder,
+    name: Option<SharedString>,
+    spoken: Option<SharedString>,
     /// Read when built: `render` runs later, outside the component.
     theme: crate::ui::Theme,
 }
@@ -98,6 +110,19 @@ impl Slider {
     /// Rounds values to multiples of `step`.
     pub fn step(mut self, step: f32) -> Self {
         self.step = step;
+        self
+    }
+    /// What it sets, for screen readers: "Volume". Without it, they say the
+    /// label of a [`field`](crate::field) or [`labelled`](crate::labelled)
+    /// around it.
+    pub fn aria_label(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+    /// The value as screen readers say it, where the bare number would not
+    /// do: "50 percent", "1 minute 20".
+    pub fn aria_value(mut self, value: impl Into<SharedString>) -> Self {
+        self.spoken = Some(value.into());
         self
     }
     /// Records each drag (or key press) as an undo step.
@@ -113,7 +138,8 @@ const KNOB: f32 = 7.;
 
 impl gpui::RenderOnce for Slider {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let Slider { id, value, range, step, recorder, theme: t } = self;
+        let Slider { id, value, range, step, recorder, name, spoken, theme: t } = self;
+        let name = name.or_else(crate::labelled::current);
         let (lo, hi) = (*range.start(), *range.end());
         let fraction = ((value.get() - lo) / (hi - lo).max(f32::EPSILON)).clamp(0., 1.);
         let key_step = if step > 0. { step } else { (hi - lo) / 100. };
@@ -121,6 +147,16 @@ impl gpui::RenderOnce for Slider {
         let (range1, range2) = (range.clone(), range);
         let key = id.to_string();
         let key2 = key.clone();
+        // By a screen reader's own commands.
+        let nudge = |by: f32| {
+            let (recorder, range, key) = (r2.clone(), range2.clone(), key.clone());
+            move |_: Option<&gpui::accesskit::ActionData>, _: &mut Window, _: &mut App| {
+                let next = value.get_untracked() + by;
+                recorder.edit(&key, || value.set(snap(next, step, &range)));
+                recorder.end();
+            }
+        };
+        let (more, less) = (nudge(key_step), nudge(-key_step));
         let selector = id.to_string();
         drag_area(gpui::ElementId::Name(id.clone()), move |e: &DragEvent, _, _| {
             if e.phase == DragPhase::End {
@@ -135,6 +171,14 @@ impl gpui::RenderOnce for Slider {
         .focusable()
         .tab_stop(true)
         .role(gpui::Role::Slider)
+        .when_some(name, |d, name| d.aria_label(name))
+        .when_some(spoken, |d, spoken| d.aria_value(spoken))
+        .aria_numeric_value(f64::from(value.get()))
+        .aria_min_numeric_value(f64::from(lo))
+        .aria_max_numeric_value(f64::from(hi))
+        .aria_numeric_value_step(f64::from(key_step))
+        .on_a11y_action(gpui::AccessibleAction::Increment, more)
+        .on_a11y_action(gpui::AccessibleAction::Decrement, less)
         .focus_visible(move |s| focus_ring(s, &t))
         .on_key_down(move |e: &KeyDownEvent, window, cx| {
             let k = &e.keystroke;
@@ -196,16 +240,19 @@ impl gpui::RenderOnce for Slider {
 // ===========================================================================
 
 /// A numeric field: drag its label left/right to scrub the value (Shift ×10,
-/// Alt ÷10), type into it, or use ↑/↓ while it's focused.
+/// Alt ÷10), type into it, or use ↑/↓ while it's focused (Shift ×10).
 pub fn number_field(id: impl Into<SharedString>, value: Signal<f32>) -> NumberField {
     NumberField {
         id: id.into(),
         value,
-        range: f32::MIN..=f32::MAX,
-        step: 1.,
-        precision: 0,
-        label: None,
-        suffix: None,
+        look: NumberLook {
+            range: f32::MIN..=f32::MAX,
+            step: 1.,
+            precision: 0,
+            label: None,
+            name: None,
+            suffix: None,
+        },
         recorder: Recorder(None),
     }
 }
@@ -214,38 +261,61 @@ pub fn number_field(id: impl Into<SharedString>, value: Signal<f32>) -> NumberFi
 pub struct NumberField {
     id: SharedString,
     value: Signal<f32>,
+    look: NumberLook,
+    recorder: Recorder,
+}
+
+/// What a later render of the parent can change.
+#[derive(Clone, PartialEq)]
+struct NumberLook {
     range: RangeInclusive<f32>,
     step: f32,
     precision: usize,
     label: Option<SharedString>,
+    name: Option<SharedString>,
     suffix: Option<SharedString>,
-    recorder: Recorder,
+}
+
+impl NumberLook {
+    fn text(&self, v: f32) -> String {
+        format!("{v:.0$}", self.precision)
+    }
+
+    fn within(&self, v: f32) -> f32 {
+        v.clamp(*self.range.start(), *self.range.end())
+    }
 }
 
 impl NumberField {
     /// Limits the value to `min..=max`.
     pub fn range(mut self, min: f32, max: f32) -> Self {
-        self.range = min.min(max)..=max.max(min);
+        self.look.range = min.min(max)..=max.max(min);
         self
     }
     /// The change per pixel dragged and per arrow key.
     pub fn step(mut self, step: f32) -> Self {
-        self.step = step;
+        self.look.step = step;
         self
     }
     /// Decimal places shown.
     pub fn precision(mut self, digits: usize) -> Self {
-        self.precision = digits;
+        self.look.precision = digits;
         self
     }
     /// The draggable label on the left ("W", "Size").
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
-        self.label = Some(label.into());
+        self.look.label = Some(label.into());
+        self
+    }
+    /// What it sets, for screen readers, where the label is too short to
+    /// say it: "Width" for "W".
+    pub fn aria_label(mut self, name: impl Into<SharedString>) -> Self {
+        self.look.name = Some(name.into());
         self
     }
     /// A unit shown after the value ("px", "%").
     pub fn suffix(mut self, suffix: impl Into<SharedString>) -> Self {
-        self.suffix = Some(suffix.into());
+        self.look.suffix = Some(suffix.into());
         self
     }
     /// Makes each edit (a drag, an arrow-key run, a typed value) one step in
@@ -260,29 +330,32 @@ impl IntoElement for NumberField {
     type Element = <Component as IntoElement>::Element;
 
     fn into_element(self) -> Self::Element {
-        let NumberField { id, value, range, step, precision, label, suffix, recorder } = self;
+        let NumberField { id, value, look, recorder } = self;
         let key = id.clone();
-        component(move || {
-            let format = move |v: f32| format!("{v:.precision$}");
+        Component::with_props(Location::caller(), look, move |look, _, _| {
+            let format = move |v: f32| look.with_untracked(|l| l.text(v));
             let text = signal(format(value.get_untracked()));
             // The value the typed text stands for. It differs from the text
             // when that is out of range: "1" on the way to "12" in 5..=50.
             let typed_as = Rc::new(Cell::new(None::<f32>));
             // Shows the value once typing is over, whatever was typed.
             // What is typed next is another step to undo.
+            let show = move || {
+                let v = value.get_untracked();
+                if text.get_untracked().trim().parse::<f32>().ok() != Some(v) {
+                    text.set(format(v));
+                }
+            };
             let finish = {
                 let recorder = recorder.clone();
                 move || {
-                    let v = value.get_untracked();
-                    if text.get_untracked().trim().parse::<f32>().ok() != Some(v) {
-                        text.set(format(v));
-                    }
+                    show();
                     recorder.end();
                 }
             };
             // Typing commits valid numbers as you go...
             {
-                let (range, recorder, id) = (range.clone(), recorder.clone(), id.to_string());
+                let (recorder, id) = (recorder.clone(), id.to_string());
                 let typed_as = typed_as.clone();
                 effect(move || {
                     let typed = text.get();
@@ -294,7 +367,7 @@ impl IntoElement for NumberField {
                     if let Ok(v) = typed.trim().parse::<f32>()
                         && v.is_finite()
                     {
-                        let v = v.clamp(*range.start(), *range.end());
+                        let v = look.with_untracked(|l| l.within(v));
                         typed_as.set(Some(v));
                         if untrack(|| value.get()) != v {
                             untrack(|| recorder.edit(&id, || value.set(v)));
@@ -316,9 +389,21 @@ impl IntoElement for NumberField {
             });
             move |_, _| {
                 let t = use_theme();
-                let (r1, r2, range1, range2) =
-                    (recorder.clone(), recorder.clone(), range.clone(), range.clone());
-                let (k1, k2) = (id.to_string(), id.to_string());
+                let NumberLook { step, label, name, suffix, .. } = look.get();
+                let r1 = recorder.clone();
+                let k1 = id.to_string();
+                // The text field takes the arrows for its cursor: they are
+                // caught before it. A run of them is one step to undo.
+                let arrow = {
+                    let (recorder, key) = (recorder.clone(), format!("{id}-arrows"));
+                    Rc::new(move |by: f32, cx: &mut App| {
+                        let v = look.with_untracked(|l| l.within(value.get_untracked() + by * l.step));
+                        recorder.edit(&key, || value.set(v));
+                        show();
+                        cx.stop_propagation();
+                    })
+                };
+                let (up, down, more, less) = (arrow.clone(), arrow.clone(), arrow.clone(), arrow);
                 let scrub_selector = format!("{id}-scrub");
                 let handle = drag_area(
                     gpui::ElementId::Name(format!("{id}-scrub").into()),
@@ -333,7 +418,7 @@ impl IntoElement for NumberField {
                                 1.
                             };
                             let v = value.get_untracked() + f32::from(e.delta.x) * step * mul;
-                            r1.edit(&k1, || value.set(v.clamp(*range1.start(), *range1.end())));
+                            r1.edit(&k1, || value.set(look.with_untracked(|l| l.within(v))));
                         }
                         _ => {}
                     },
@@ -347,24 +432,12 @@ impl IntoElement for NumberField {
                 .text_xs()
                 .text_color(t.muted)
                 .child(label.clone().unwrap_or_else(|| "↔".into()));
-                let done = finish.clone();
                 div()
                     .id(gpui::ElementId::Name(format!("{id}-number").into()))
-                    .on_key_down(move |e: &KeyDownEvent, window, cx| {
-                        let dir = match e.keystroke.key.as_str() {
-                            "up" => 1.,
-                            "down" => -1.,
-                            _ => return,
-                        };
-                        let mul = if e.keystroke.modifiers.shift { 10. } else { 1. };
-                        let v =
-                            (value.get_untracked() + dir * step * mul).clamp(*range2.start(), *range2.end());
-                        r2.edit(&k2, || value.set(v));
-                        r2.end();
-                        done();
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    })
+                    .capture_action(move |_: &input::Up, _, cx| up(1., cx))
+                    .capture_action(move |_: &input::Down, _, cx| down(-1., cx))
+                    .capture_action(move |_: &input::SelectUp, _, cx| more(10., cx))
+                    .capture_action(move |_: &input::SelectDown, _, cx| less(-10., cx))
                     .flex()
                     .items_center()
                     .h(use_theme().scaled(36.))
@@ -377,6 +450,7 @@ impl IntoElement for NumberField {
                     .child(
                         div().flex_1().min_w_0().pl_1().child(
                             text_input(text)
+                                .aria_label(name.clone().or_else(|| label.clone()).unwrap_or_default())
                                 .bare()
                                 .on_submit({
                                     let finish = finish.clone();
@@ -493,7 +567,7 @@ impl IntoElement for ColorPicker {
     fn into_element(self) -> Self::Element {
         let ColorPicker { id, color, alpha, recorder } = self;
         let key = id.clone();
-        component(move || {
+        Component::with_props(Location::caller(), alpha, move |alpha, _, _| {
             // HSV kept separately: hue survives grey and black.
             let (h0, s0, v0) = hsla_to_hsv(color.get_untracked());
             let hsv = signal((h0, s0, v0));
@@ -511,20 +585,39 @@ impl IntoElement for ColorPicker {
                     }
                 });
             });
-            {
+            let set_hex = {
                 let (recorder, id) = (recorder.clone(), id.to_string());
-                effect(move || {
-                    if let Some(c) = parse_hex(&hex.get()) {
-                        let c = if alpha { c } else { Hsla { a: 1., ..c } };
-                        if !untrack(|| close(color.get(), c)) {
-                            untrack(|| {
-                                recorder.edit(&id, || color.set(c));
-                                recorder.end();
-                            });
+                move || {
+                    if let Some(c) = parse_hex(&hex.get_untracked()) {
+                        let c = if alpha.get_untracked() { c } else { Hsla { a: 1., ..c } };
+                        if !close(color.get_untracked(), c) {
+                            recorder.edit(&id, || color.set(c));
                         }
+                    }
+                }
+            };
+            // Three digits are a colour too, but also the start of a longer
+            // one: that they are all is known once the field is left.
+            {
+                let set_hex = set_hex.clone();
+                effect(move || {
+                    let digits = hex.with(|h| h.trim().trim_start_matches('#').len());
+                    if digits >= 6 {
+                        untrack(&set_hex);
                     }
                 });
             }
+            let leave = {
+                let recorder = recorder.clone();
+                Rc::new(move || {
+                    set_hex();
+                    recorder.end();
+                    let shown = to_hex(color.get_untracked());
+                    if hex.get_untracked() != shown {
+                        hex.set(shown);
+                    }
+                })
+            };
             let set_hsv = {
                 let (recorder, id) = (recorder.clone(), id.to_string());
                 Rc::new(move |h: f32, s: f32, v: f32| {
@@ -606,7 +699,7 @@ impl IntoElement for ColorPicker {
                     ))
                 }))
                 .child(marker(h));
-                let alpha_strip = alpha.then(|| {
+                let alpha_strip = alpha.get().then(|| {
                     drag_area(gpui::ElementId::Name(format!("{id}-alpha").into()), move |e, _, _| {
                         if e.phase == DragPhase::End {
                             return r3.end();
@@ -648,7 +741,20 @@ impl IntoElement for ColorPicker {
                                     .bg(checker())
                                     .child(div().size_full().rounded(t.corner(6.)).bg(current)),
                             )
-                            .child(div().flex_1().child(text_input(hex))),
+                            .child(
+                                div().flex_1().child(
+                                    text_input(hex)
+                                        .aria_label("Hex colour")
+                                        .on_submit({
+                                            let leave = leave.clone();
+                                            move |_| leave()
+                                        })
+                                        .on_blur({
+                                            let leave = leave.clone();
+                                            move |_| leave()
+                                        }),
+                                ),
+                            ),
                     )
             }
         })
@@ -733,6 +839,10 @@ pub fn curve_eval(points: &[(f32, f32)], x: f32) -> f32 {
 /// A tone-curve editor for points in 0..=1. Drag a point to move it; press
 /// on the curve to add one; drag an inner point out of the box to remove
 /// it. The end points move only vertically.
+///
+/// From the keyboard: ←/→ choose a point, ↑/↓ raise and lower it (Shift
+/// ×10), Alt with ←/→ moves it along, Enter adds one after it and Delete
+/// removes it.
 pub fn curves(id: impl Into<SharedString>, points: Signal<Vec<(f32, f32)>>) -> Curves {
     Curves { id: id.into(), points, recorder: Recorder(None), color: None, histogram: None, size: 220. }
 }
@@ -771,26 +881,110 @@ impl Curves {
     }
 }
 
+/// Gives a curve with fewer than two points its ends, without changing it.
+fn with_ends(points: &mut Vec<(f32, f32)>) {
+    *points = match points[..] {
+        [(_, y)] => vec![(0., y), (1., y)],
+        _ => vec![(0., 0.), (1., 1.)],
+    };
+}
+
+type Points = Vec<(f32, f32)>;
+
+/// What the keys do in a curve editor.
+fn curve_keys(
+    key: String,
+    points: Signal<Vec<(f32, f32)>>,
+    chosen: Signal<usize>,
+    recorder: Recorder,
+) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static {
+    move |e, window, cx| {
+        let pressed = &e.keystroke;
+        let by = if pressed.modifiers.shift { 0.1 } else { 0.01 };
+        let all = points.get_untracked();
+        let last = all.len().max(2) - 1;
+        let at = chosen.get_untracked().min(last);
+        let change = |f: &mut dyn FnMut(&mut Points)| {
+            recorder.edit(&key, || {
+                points.update(|p| {
+                    if p.len() < 2 {
+                        with_ends(p);
+                    }
+                    f(p);
+                })
+            });
+        };
+        let choose = |i: usize| {
+            recorder.end();
+            chosen.set(i);
+        };
+        match pressed.key.as_str() {
+            "up" => change(&mut |p| p[at].1 = (p[at].1 + by).min(1.)),
+            "down" => change(&mut |p| p[at].1 = (p[at].1 - by).max(0.)),
+            // The ends stay at the ends.
+            "left" | "right" if pressed.modifiers.alt => {
+                if at > 0 && at < last {
+                    let by = if pressed.key == "left" { -by } else { by };
+                    change(&mut |p| {
+                        let (lo, hi) = (p[at - 1].0 + 0.01, p[at + 1].0 - 0.01);
+                        p[at].0 = (p[at].0 + by).clamp(lo, hi.max(lo));
+                    });
+                }
+            }
+            "left" => choose(at.saturating_sub(1)),
+            "right" => choose((at + 1).min(last)),
+            "enter" => {
+                // Between this point and the next, or the one before the end.
+                let after = at.min(last - 1);
+                recorder.end();
+                change(&mut |p| {
+                    let x = (p[after].0 + p[after + 1].0) / 2.;
+                    let y = curve_eval(p, x);
+                    p.insert(after + 1, (x, y));
+                });
+                choose(after + 1);
+            }
+            "delete" | "backspace" => {
+                if at > 0 && at < last {
+                    recorder.end();
+                    change(&mut |p| _ = p.remove(at));
+                    choose(at - 1);
+                }
+            }
+            _ => return,
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+}
+
 impl IntoElement for Curves {
     type Element = <Component as IntoElement>::Element;
 
     fn into_element(self) -> Self::Element {
         let Curves { id, points, recorder, color, histogram, size: side } = self;
         let key = id.clone();
-        component(move || {
+        Component::with_props(Location::caller(), (color, side), move |look, _, _| {
             let dragging = signal(None::<usize>);
+            let chosen = signal(0usize);
             move |_, _| {
                 let t = use_theme();
+                let (color, side) = look.get();
+                let name = crate::labelled::current().unwrap_or_else(|| "Curve".into());
                 let stroke = color.unwrap_or(t.text);
                 let pts = points.get();
                 let recorder = recorder.clone();
                 let key = id.to_string();
+                let by_key = curve_keys(format!("{id}-keys"), points, chosen, recorder.clone());
                 let area = drag_area(gpui::ElementId::Name(format!("{id}-curves").into()), move |e, _, _| {
                     let (w, h) = (f32::from(e.bounds.size.width), f32::from(e.bounds.size.height));
                     let x = f32::from(e.local.x) / w.max(1.);
                     let y = 1. - f32::from(e.local.y) / h.max(1.);
                     match e.phase {
                         DragPhase::Start => {
+                            if points.with_untracked(|p| p.len() < 2) {
+                                recorder.edit(&key, || points.update(with_ends));
+                            }
                             let pts = points.get_untracked();
                             let near = pts.iter().position(|(px_, py)| {
                                 ((px_ - x) * w).abs() < 8. && ((py - y) * h).abs() < 8.
@@ -798,14 +992,17 @@ impl IntoElement for Curves {
                             let index = match near {
                                 Some(i) => i,
                                 None => {
+                                    // Between the two ends, also when pressed on the very edge.
                                     let at = pts.iter().position(|p| p.0 > x).unwrap_or(pts.len());
-                                    recorder.edit(&key, || {
-                                        points.update(|p| p.insert(at, (x.clamp(0., 1.), y.clamp(0., 1.))))
-                                    });
+                                    let at = at.clamp(1, pts.len() - 1);
+                                    let (lo, hi) = (pts[at - 1].0 + 0.01, pts[at].0 - 0.01);
+                                    let new = (x.clamp(lo, hi.max(lo)), y.clamp(0., 1.));
+                                    recorder.edit(&key, || points.update(|p| p.insert(at, new)));
                                     at
                                 }
                             };
                             dragging.set(Some(index));
+                            chosen.set(index);
                         }
                         DragPhase::Move => {
                             let Some(i) = dragging.get_untracked() else { return };
@@ -845,6 +1042,19 @@ impl IntoElement for Curves {
                     let s = format!("{id}-curves");
                     move || s.clone()
                 })
+                .role(gpui::Role::Slider)
+                .aria_label(format!(
+                    "{name}, point {} of {}",
+                    chosen.get().min(pts.len()) + 1,
+                    pts.len().max(1)
+                ))
+                .when_some(pts.get(chosen.get()), |d, (x, y)| {
+                    d.aria_value(format!("{:.0}% becomes {:.0}%", x * 100., y * 100.))
+                })
+                .focusable()
+                .tab_stop(true)
+                .focus_visible(move |s| focus_ring(s, &t))
+                .on_key_down(by_key)
                 .size(px(side))
                 .rounded(t.corner(6.))
                 .bg(t.surface)
@@ -896,7 +1106,7 @@ impl IntoElement for Curves {
                     .absolute()
                     .size_full(),
                 )
-                .children(pts.iter().map(|&(x, y)| {
+                .children(pts.iter().enumerate().map(|(i, &(x, y))| {
                     div()
                         .absolute()
                         .left(gpui::relative(x))
@@ -905,7 +1115,7 @@ impl IntoElement for Curves {
                         .mt(px(-5.))
                         .size(px(10.))
                         .rounded_full()
-                        .bg(t.surface)
+                        .bg(if i == chosen.get() { stroke } else { t.surface })
                         .border_2()
                         .border_color(stroke)
                 }))
@@ -960,6 +1170,9 @@ pub fn gradient_sample(stops: &[GradientStop], t: f32) -> Hsla {
 /// along the bar; press the bar to add a stop; double-click a handle to
 /// remove it (two stops always stay). The chosen stop is in `selected`, so
 /// you can show a [`color_picker`] for it.
+///
+/// From the keyboard: ←/→ choose a stop, Alt with ←/→ moves it (Shift ×10),
+/// Enter adds one after it and Delete removes it.
 pub fn gradient_editor(
     id: impl Into<SharedString>,
     stops: Signal<Vec<GradientStop>>,
@@ -981,6 +1194,62 @@ impl GradientEditor {
     pub fn history(mut self, history: UndoHistory, label: impl Into<SharedString>) -> Self {
         self.recorder = Recorder(Some((history, label.into())));
         self
+    }
+}
+
+/// What the keys do in a gradient editor.
+fn gradient_keys(
+    key: String,
+    stops: Signal<Vec<GradientStop>>,
+    selected: Signal<Option<usize>>,
+    recorder: Recorder,
+) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static {
+    move |e, window, cx| {
+        let pressed = &e.keystroke;
+        let all = stops.get_untracked();
+        // From left to right, whatever their order in the list.
+        let mut order: Vec<usize> = (0..all.len()).collect();
+        order.sort_by(|a, b| all[*a].position.total_cmp(&all[*b].position));
+        let Some(last) = order.len().checked_sub(1) else { return };
+        let place = selected.get_untracked().and_then(|s| order.iter().position(|i| *i == s));
+        let choose = |place: usize| {
+            recorder.end();
+            selected.set(Some(order[place]));
+        };
+        match (pressed.key.as_str(), place) {
+            ("left" | "right", Some(p)) if pressed.modifiers.alt => {
+                let by = if pressed.modifiers.shift { 0.1 } else { 0.01 };
+                let by = if pressed.key == "left" { -by } else { by };
+                let i = order[p];
+                recorder.edit(&key, || {
+                    stops.update(|s| s[i].position = (s[i].position + by).clamp(0., 1.));
+                });
+            }
+            ("left" | "right", None) => choose(0),
+            ("left", Some(p)) => choose(p.saturating_sub(1)),
+            ("right", Some(p)) => choose((p + 1).min(last)),
+            ("enter", _) => {
+                let p = place.unwrap_or(0).min(last.saturating_sub(1));
+                let (from, to) = (all[order[p]].position, order.get(p + 1).map_or(1., |i| all[*i].position));
+                let x = (from + to) / 2.;
+                let color = gradient_sample(&all, x);
+                recorder.end();
+                recorder.edit(&key, || stops.update(|s| s.push(GradientStop::new(x, color))));
+                recorder.end();
+                selected.set(Some(all.len()));
+            }
+            ("delete" | "backspace", Some(p)) if all.len() > 2 => {
+                let i = order[p];
+                recorder.end();
+                recorder.edit(&key, || stops.update(|s| _ = s.remove(i)));
+                recorder.end();
+                let next = order[if p == last { p - 1 } else { p + 1 }];
+                selected.set(Some(if next > i { next - 1 } else { next }));
+            }
+            _ => return,
+        }
+        window.prevent_default();
+        cx.stop_propagation();
     }
 }
 
@@ -1013,6 +1282,12 @@ impl IntoElement for GradientEditor {
             );
         }
         let stops_now = stops.get();
+        let by_key = gradient_keys(format!("{id}-keys"), stops, selected, recorder.clone());
+        let name = crate::labelled::current().unwrap_or_else(|| "Gradient".into());
+        let place = current.and_then(|i| {
+            let stop = stops_now.get(i)?;
+            Some(format!("stop at {:.0}%, {}", stop.position * 100., to_hex(stop.color)))
+        });
         drag_area(gpui::ElementId::Name(id.clone()), move |e, _, _| {
             let w = f32::from(e.bounds.size.width).max(1.);
             let x = (f32::from(e.local.x) / w).clamp(0., 1.);
@@ -1053,6 +1328,13 @@ impl IntoElement for GradientEditor {
             let s = id.to_string();
             move || s.clone()
         })
+        .role(gpui::Role::Slider)
+        .aria_label(name)
+        .aria_value(place.unwrap_or_else(|| format!("{} stops", stops_now.len())))
+        .focusable()
+        .tab_stop(true)
+        .focus_visible(move |s| focus_ring(s, &t))
+        .on_key_down(by_key)
         .w_full()
         .h(px(34.))
         .child(

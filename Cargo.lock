@@ -5560,7 +5560,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet"
-version = "2.4.3"
+version = "3.0.0"
 dependencies = [
  "ashpd 0.13.13",
  "futures",
@@ -5574,6 +5574,7 @@ dependencies = [
  "ripplet-reactive",
  "serde",
  "serde_json",
+ "signal-hook",
  "tokio",
  "unicode-segmentation",
  "windows 0.62.2",
@@ -5581,7 +5582,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-gpui-component"
-version = "2.4.3"
+version = "3.0.0"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -5591,7 +5592,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-macros"
-version = "2.4.3"
+version = "3.0.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5600,14 +5601,14 @@ dependencies = [
 
 [[package]]
 name = "ripplet-reactive"
-version = "2.4.3"
+version = "3.0.0"
 dependencies = [
  "criterion 0.5.1",
 ]
 
 [[package]]
 name = "ripplet-update"
-version = "2.4.3"
+version = "3.0.0"
 dependencies = [
  "ed25519-dalek",
  "gpui",
@@ -6089,6 +6090,16 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "signal-hook"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
 
 [[package]]
 name = "signal-hook-registry"

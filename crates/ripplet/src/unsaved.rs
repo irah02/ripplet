@@ -58,6 +58,10 @@
 //! }
 //! # fn main() {}
 //! ```
+//!
+//! It can't ask when the system ends the app without asking: quitting from
+//! the Mac's Dock, logging out, or a signal. Keep backups for those with
+//! [`recovery`](crate::recovery), which writes a last one on the way out.
 
 use std::rc::Rc;
 
@@ -70,6 +74,7 @@ use crate::{Component, Signal, batch, modal, signal, spawn_local, toast, untrack
 
 /// How saving went.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Saved {
     /// It is on disk: go on.
     Yes,
@@ -324,29 +329,35 @@ impl<D: Documents> Guard<D> {
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(div().font_weight(FontWeight::MEDIUM).child(format!("Save changes to “{}”?", q.name)))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(gpui::text!(format!("Save changes to “{}”?", q.name))),
+                )
                 .child(
                     div()
                         .text_color(t.muted)
-                        .child(format!("They will be lost if you {how} without saving.")),
+                        .child(gpui::text!(format!("They will be lost if you {how} without saving."))),
                 )
                 .child(
                     div()
                         .flex()
-                        .justify_end()
+                        // Drawn from the right: Tab, and Enter at once, start at the answer that
+                        // loses nothing.
+                        .flex_row_reverse()
                         .gap_2()
                         .pt_2()
                         .child(
-                            button("unsaved-discard", "Don't save", Variant::Danger)
-                                .on_click(move |_, _, _| guard.discard()),
+                            button("unsaved-save", if saving { "Saving…" } else { "Save" }, Variant::Primary)
+                                .on_click(move |_, _, _| guard.save()),
                         )
                         .child(
                             button("unsaved-cancel", "Cancel", Variant::Ghost)
                                 .on_click(move |_, _, _| guard.cancel()),
                         )
                         .child(
-                            button("unsaved-save", if saving { "Saving…" } else { "Save" }, Variant::Primary)
-                                .on_click(move |_, _, _| guard.save()),
+                            button("unsaved-discard", "Don't save", Variant::Danger)
+                                .on_click(move |_, _, _| guard.discard()),
                         ),
                 )
         })

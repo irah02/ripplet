@@ -19,6 +19,7 @@
 //!     AsyncState::Loading => "Loading…".into_any_element(),
 //!     AsyncState::Ready(u) => u.name.into_any_element(),
 //!     AsyncState::Failed(e) => e.into_any_element(),
+//!     _ => gpui::Empty.into_any_element(),
 //! };
 //! # }
 //! ```
@@ -33,6 +34,7 @@ use ripplet_reactive::{Signal, effect, on_cleanup, signal, untrack};
 use crate::scheduler::spawn_local;
 
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 /// The state of an async value: loading, loaded, or failed.
 pub enum AsyncState<T> {
     /// The first load is in progress.
@@ -79,8 +81,9 @@ impl<T: Clone + 'static> Resource<T> {
     pub fn get(&self) -> Option<T> {
         self.state.with(|s| s.ready().cloned())
     }
-    /// `true` while a load is in progress, including reloads that keep the old
-    /// value showing (tracked).
+    /// `true` during the first load, and a load for another source, when there
+    /// is nothing to show yet (tracked). While a [`refetch`](Self::refetch)
+    /// keeps the old value showing, [`refreshing`](Self::refreshing) is.
     pub fn loading(&self) -> bool {
         self.state.with(AsyncState::is_loading)
     }
@@ -134,14 +137,17 @@ impl<T: Clone + 'static> Resource<T> {
     }
 }
 
-/// Fetches whenever `source()` changes. A new fetch cancels the one in
+/// Fetches whenever `source()` changes, to another value. A new fetch cancels the one in
 /// flight; disposing the owning component cancels it too.
+///
+/// For work on a background thread, or a single run, see the table at
+/// [`spawn_local`](crate::spawn_local).
 pub fn resource<S, T, E, Fut>(
     source: impl Fn() -> S + 'static,
     fetcher: impl Fn(S) -> Fut + 'static,
 ) -> Resource<T>
 where
-    S: 'static,
+    S: Clone + PartialEq + 'static,
     T: 'static,
     E: Display,
     Fut: Future<Output = Result<T, E>> + 'static,
@@ -151,6 +157,7 @@ where
     crate::boundary::Suspense::register(move || state.with(AsyncState::is_loading));
     let refreshing = signal(false);
     let mut last_refetch = 0u64;
+    let mut last_input: Option<S> = None;
     let in_flight: Rc<RefCell<Option<Task<()>>>> = Rc::default();
     {
         let in_flight = in_flight.clone();
@@ -160,6 +167,11 @@ where
         let generation = refetch.get();
         let is_refetch = std::mem::replace(&mut last_refetch, generation) != generation;
         let input = source();
+        // What `source` reads can change without what it returns.
+        if !is_refetch && last_input.as_ref() == Some(&input) {
+            return;
+        }
+        last_input = Some(input.clone());
         untrack(|| {
             if is_refetch && state.with(|s| s.ready().is_some()) {
                 refreshing.set(true); // keep showing the old value

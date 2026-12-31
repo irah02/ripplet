@@ -27,12 +27,14 @@
 //! Click a heading to sort by it, again to reverse, and again for the
 //! original order. Arrows, Page Up and Down, Home and End move the cell
 //! cursor; Enter, F2 or a double click edits the cell, Escape gives up;
-//! Ctrl or ⌘ C copies it.
+//! Ctrl or ⌘ C copies it. Tab reaches the headings: Enter sorts, Alt with
+//! the arrows changes the column's width.
 //!
-//! Rows are numbered as in the data, whatever the order shown. To filter,
-//! give the grid a memo of the rows to show.
+//! Rows are numbered as in what the grid was given, whatever the order shown.
+//! To filter, give the grid a memo of the rows to show; the numbers are then
+//! those in the memo, so find the record to change by something of its own.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
 use std::rc::Rc;
 
@@ -111,8 +113,11 @@ impl<T: 'static> Column<T> {
         self.compare = Some(Rc::new(compare));
         self
     }
-    /// Lets people edit cells. `set` gets the row's number in the data and
-    /// the new text; to refuse it, change nothing.
+    /// Lets people edit cells. `set` gets the row's number in what the grid
+    /// was given (the filtered rows, if those are) and the new text; to
+    /// refuse it, change nothing. If rows were added or removed during the
+    /// edit, the number is where the edited row is now; if it is gone, `set`
+    /// isn't called.
     pub fn editable(mut self, set: impl Fn(usize, String) + 'static) -> Self {
         self.edit = Some(Rc::new(set));
         self
@@ -143,11 +148,15 @@ pub struct DataGrid<T> {
     selected: Signal<Option<(usize, usize)>>,
     editing: Signal<Option<(usize, usize)>>,
     draft: Signal<String>,
+    /// The texts of the row being edited, from when that began.
+    was: Signal<Vec<SharedString>>,
     scroll: UniformListScrollHandle,
     /// Sideways, when the columns are wider than the grid.
     aside: ScrollHandle,
     /// Where focus returns to after editing.
     focus: Rc<RefCell<Option<FocusHandle>>>,
+    /// The grid's own focus, which its headings don't have.
+    own: Rc<OnceCell<FocusHandle>>,
     changed: Rc<dyn Fn()>,
 }
 
@@ -159,6 +168,7 @@ impl<T> Clone for DataGrid<T> {
             scroll: self.scroll.clone(),
             aside: self.aside.clone(),
             focus: self.focus.clone(),
+            own: self.own.clone(),
             changed: self.changed.clone(),
             ..*self
         }
@@ -197,9 +207,11 @@ impl<T: 'static> DataGrid<T> {
             selected: signal(None),
             editing: signal(None),
             draft: signal(String::new()),
+            was: signal(Vec::new()),
             scroll: UniformListScrollHandle::new(),
             aside: ScrollHandle::new(),
             focus: Rc::default(),
+            own: Rc::default(),
         }
     }
 
@@ -224,7 +236,53 @@ impl<T: 'static> DataGrid<T> {
         if let Some(place) = place {
             self.selected.set(Some((row, column)));
             self.scroll.scroll_to_item(place, ScrollStrategy::Nearest);
+            self.reveal_column(column);
         }
+    }
+
+    /// Scrolls sideways as far as needed to show a column.
+    fn reveal_column(&self, column: usize) {
+        let (left, width) = self
+            .widths
+            .with_untracked(|w| (w.iter().take(column).sum::<f32>(), w.get(column).copied().unwrap_or(140.)));
+        let view = f32::from(self.aside.bounds().size.width);
+        let offset = self.aside.offset();
+        let at = -f32::from(offset.x);
+        let to = if left < at || width > view { left } else { at.max(left + width - view) };
+        if view > 0. && to != at {
+            self.aside.set_offset(gpui::point(px(-to), offset.y));
+        }
+    }
+
+    /// All texts of a row.
+    fn texts(&self, row: usize) -> Vec<SharedString> {
+        let mut texts = Vec::new();
+        (self.rows)(&mut |all| {
+            texts =
+                all.get(row).map(|r| self.columns.iter().map(|c| (c.text)(r)).collect()).unwrap_or_default();
+        });
+        texts
+    }
+
+    /// Where the row is now whose edit began at `row`: rows may have come and
+    /// gone above it.
+    fn edited_row(&self, row: usize, column: usize) -> Option<usize> {
+        self.was.with_untracked(|was| {
+            let now = self.texts(row);
+            if now == *was {
+                return Some(row);
+            }
+            let mut found = Vec::new();
+            (self.rows)(&mut |all| {
+                let same = |r: &T| self.columns.iter().zip(was).all(|(c, text)| (c.text)(r) == *text);
+                found = all.iter().enumerate().filter(|(_, r)| same(r)).map(|(i, _)| i).collect();
+            });
+            match found[..] {
+                [moved] => Some(moved),
+                // Something else in the row changed.
+                _ => (now.get(column) == was.get(column)).then_some(row),
+            }
+        })
     }
 
     fn text(&self, row: usize, column: usize) -> Option<SharedString> {
@@ -243,6 +301,7 @@ impl<T: 'static> DataGrid<T> {
         let Some(text) = self.text(row, column) else { return };
         *self.focus.borrow_mut() = window.focused(cx);
         self.draft.set(text.to_string());
+        self.was.set(self.texts(row));
         self.editing.set(Some((row, column)));
     }
 
@@ -251,10 +310,11 @@ impl<T: 'static> DataGrid<T> {
         let Some((row, column)) = self.editing.get_untracked() else { return };
         self.editing.set(None);
         let text = self.draft.get_untracked();
-        let changed = self.text(row, column).is_some_and(|old| *old != *text);
+        let changed = self.was.with_untracked(|was| was.get(column).is_some_and(|old| **old != *text));
         if save
             && changed
             && let Some(set) = &self.columns[column].edit
+            && let Some(row) = self.edited_row(row, column)
         {
             set(row, text);
         }
@@ -292,6 +352,7 @@ impl<T: 'static> DataGrid<T> {
             let row = self.order.with_untracked(|o| o[place.min(last)]);
             self.selected.set(Some((row, column)));
             self.scroll.scroll_to_item(place.min(last), ScrollStrategy::Nearest);
+            self.reveal_column(column);
         };
         let command = e.keystroke.modifiers.secondary(cx);
         match (key, place) {
@@ -314,6 +375,13 @@ impl<T: 'static> DataGrid<T> {
                 self.edit(row, column, window, cx);
             }
             _ => return,
+        }
+        // From a heading to the cells.
+        if key != "c"
+            && self.editing.get_untracked().is_none()
+            && let Some(own) = self.own.get()
+        {
+            window.focus(own, cx);
         }
         window.prevent_default();
         cx.stop_propagation();
@@ -341,6 +409,11 @@ impl<T: 'static> DataGrid<T> {
                 .id(ElementId::Name(selector.clone().into()))
                 .debug_selector(move || selector.clone())
                 .role(Role::ColumnHeader)
+                .aria_label(match sorted {
+                    None => column.title.clone(),
+                    Some(false) => format!("{}, sorted, smallest first", column.title).into(),
+                    Some(true) => format!("{}, sorted, largest first", column.title).into(),
+                })
                 .relative()
                 .flex()
                 .flex_none()
@@ -351,13 +424,44 @@ impl<T: 'static> DataGrid<T> {
                 .px_2()
                 .when(column.right, |d| d.justify_end())
                 .when(column.compare.is_some(), |d| {
-                    d.cursor_pointer().hover(move |s| s.text_color(t.text)).on_click(move |_, _, _| {
+                    let turn = move || {
                         order.set(match sorted {
                             None => Some(GridSort { column: c, descending: false }),
                             Some(false) => Some(GridSort { column: c, descending: true }),
                             Some(true) => None,
                         })
-                    })
+                    };
+                    d.cursor_pointer()
+                        .hover(move |s| s.text_color(t.text))
+                        .on_click(move |e, _, _| {
+                            if !e.is_keyboard() {
+                                turn();
+                            }
+                        })
+                        .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                            if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                                turn();
+                                window.prevent_default();
+                                cx.stop_propagation();
+                            }
+                        })
+                })
+                .focusable()
+                .tab_stop(true)
+                .focus_visible(move |s| focus_ring(s, &t))
+                .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                    let by = match e.keystroke.key.as_str() {
+                        "left" if e.keystroke.modifiers.alt => -10.,
+                        "right" if e.keystroke.modifiers.alt => 10.,
+                        _ => return,
+                    };
+                    widths_signal.update(|w| {
+                        if let Some(w) = w.get_mut(c) {
+                            *w = (*w + by).max(40.);
+                        }
+                    });
+                    window.prevent_default();
+                    cx.stop_propagation();
                 })
                 .child(div().truncate().child(column.title.clone()))
                 .children(sorted.map(|descending| if descending { "↓" } else { "↑" }))
@@ -416,6 +520,8 @@ impl<T: 'static> DataGrid<T> {
                                 .id(ElementId::Name(selector.clone().into()))
                                 .debug_selector(move || selector.clone())
                                 .role(Role::Cell)
+                                .aria_selected(here)
+                                .when(here, |d| d.aria_active_descendant())
                                 .flex()
                                 .flex_none()
                                 .items_center()
@@ -440,6 +546,8 @@ impl<T: 'static> DataGrid<T> {
                                 return cell.child(input).into_any_element();
                             }
                             let mut content = None;
+                            let text = grid.text(row, c).unwrap_or_default();
+                            let cell = cell.aria_label(format!("{}: {text}", column.title));
                             (grid.rows)(&mut |all| {
                                 content = all.get(row).map(|row| match &column.view {
                                     Some(view) => view(row),
@@ -482,12 +590,10 @@ impl<T: 'static> DataGrid<T> {
 
         let keys = self.clone();
         let selector = id.to_string();
-        div()
+        let whole = div()
             .id(ElementId::Name(id.clone()))
             .debug_selector(move || selector.clone())
             .role(Role::Grid)
-            .focusable()
-            .tab_stop(true)
             .focus_visible(move |s| focus_ring(s, &t))
             .on_key_down(move |e: &KeyDownEvent, window, cx| keys.key(e, window, cx))
             .relative()
@@ -514,7 +620,20 @@ impl<T: 'static> DataGrid<T> {
                     .w(px(12.))
                     .child(scrollbar(format!("{id}-scrollbar"), &self.scroll)),
             )
-            .child(scrollbar_x(format!("{id}-scrollbar-x"), &self.aside))
-            .into_any_element()
+            .child(scrollbar_x(format!("{id}-scrollbar-x"), &self.aside));
+        Focused { whole, own: self.own.clone() }.into_any_element()
+    }
+}
+
+/// Gives the grid its focus handle, which takes GPUI's context to make.
+#[derive(gpui::IntoElement)]
+struct Focused {
+    whole: gpui::Stateful<gpui::Div>,
+    own: Rc<OnceCell<FocusHandle>>,
+}
+
+impl gpui::RenderOnce for Focused {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.whole.track_focus(self.own.get_or_init(|| cx.focus_handle().tab_stop(true)))
     }
 }

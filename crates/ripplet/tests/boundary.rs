@@ -124,3 +124,34 @@ fn suspense_waits_for_resources_inside_it(cx: &mut TestAppContext) {
     assert!(!exists(cx, "spinner"));
     assert!(exists(cx, "page"));
 }
+
+#[gpui::test]
+fn a_memo_that_panics_on_an_update_shows_the_fallback(cx: &mut TestAppContext) {
+    quiet_panics();
+    let items: Rc<Cell<Option<Signal<Vec<u32>>>>> = Rc::default();
+    let out = items.clone();
+    let cx = mount(cx, move || {
+        let out = out.clone();
+        component(move || {
+            let items = signal(vec![1]);
+            out.set(Some(items));
+            move |_, _| {
+                error_boundary(
+                    |_, _| div().debug_selector(|| "fallback".into()).size(px(10.)),
+                    move || {
+                        component(move || {
+                            let first = derived(move || items.with(|i| i[0]));
+                            move |_, _| {
+                                div().debug_selector(|| "content".into()).child(format!("{}", first.get()))
+                            }
+                        })
+                    },
+                )
+            }
+        })
+    });
+    assert!(exists(cx, "content"));
+    items.get().unwrap().set(vec![]);
+    settle(cx);
+    assert!(exists(cx, "fallback") && !exists(cx, "content"));
+}

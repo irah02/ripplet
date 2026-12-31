@@ -53,6 +53,7 @@ impl Place {
 }
 
 thread_local! {
+    static KEEPERS: RefCell<Vec<std::rc::Weak<RefCell<Keeper>>>> = const { RefCell::new(Vec::new()) };
     /// How many windows are open for each key.
     static OPEN: RefCell<BTreeMap<String, usize>> = const { RefCell::new(BTreeMap::new()) };
 }
@@ -72,6 +73,8 @@ pub(crate) struct Keeper {
     /// How far from there the system put it, once that is known.
     off: Option<Point<Pixels>>,
     waiting: bool,
+    /// Where it is, when that isn't stored yet.
+    unsaved: Option<Place>,
 }
 
 /// The place stored for `key`, or the middle of the screen in `default` size.
@@ -115,7 +118,14 @@ pub(crate) fn opening(key: &str, default: Size<Pixels>, min: Option<Size<Pixels>
             State::Fullscreen => WindowBounds::Fullscreen(bounds),
         },
         display: display.map(|d| d.id()),
-        keeper: Keeper { key: key.to_string(), place, asked: bounds.origin, off: None, waiting: false },
+        keeper: Keeper {
+            key: key.to_string(),
+            place,
+            asked: bounds.origin,
+            off: None,
+            waiting: false,
+            unsaved: None,
+        },
     }
 }
 
@@ -144,10 +154,38 @@ impl Keeper {
         let keeper = Rc::new(RefCell::new(self));
         // Once without a change, to learn where the system put it.
         settle(&keeper, window, cx);
-        cx.observe_window_bounds(window, move |_, window, cx| settle(&keeper, window, cx)).detach();
+        KEEPERS.with(|k| k.borrow_mut().push(Rc::downgrade(&keeper)));
+        cx.observe_window_bounds(window, move |_, window, cx| {
+            // Closed before it settles, it is stored as it is now.
+            keeper.borrow_mut().look(window, cx);
+            settle(&keeper, window, cx);
+        })
+        .detach();
+    }
+
+    /// Notes where `window` is, once it is known where the system puts it.
+    fn look(&mut self, window: &Window, cx: &App) {
+        if self.off.is_some() || is_wayland(cx) {
+            let place = self.place_of(window, cx);
+            self.unsaved = Some(place);
+        }
+    }
+
+    fn store(&mut self) {
+        let Some(place) = self.unsaved.take().filter(|p| *p != self.place && p.is_sound()) else { return };
+        if let Ok(json) = serde_json::to_value(&place) {
+            persist::store(&stored_as(&self.key), json);
+        }
+        self.place = place;
     }
 
     fn record(&mut self, window: &Window, cx: &App) {
+        let place = self.place_of(window, cx);
+        self.unsaved = Some(place);
+        self.store();
+    }
+
+    fn place_of(&mut self, window: &Window, cx: &App) -> Place {
         let now = window.window_bounds();
         let mut place = self.place.clone();
         place.state = match now {
@@ -173,23 +211,31 @@ impl Keeper {
                 place.at = Some((at.x.into(), at.y.into()));
             }
         }
-        if place != self.place && place.is_sound() {
-            if let Ok(json) = serde_json::to_value(&place) {
-                persist::store(&stored_as(&self.key), json);
-            }
-            self.place = place;
-        }
+        place
     }
 }
 
 impl Drop for Keeper {
     fn drop(&mut self) {
         // The thread may be ending.
+        if std::thread::panicking() || OPEN.try_with(|_| ()).is_err() {
+            return;
+        }
+        self.store();
         let _ = OPEN.try_with(|open| {
             if let Some(count) = open.borrow_mut().get_mut(&self.key) {
                 *count -= 1;
             }
         });
+    }
+}
+
+/// The app quits: stores where its windows are.
+pub(crate) fn quit() {
+    for keeper in KEEPERS.with(|k| k.take()) {
+        if let Some(keeper) = keeper.upgrade() {
+            keeper.borrow_mut().store();
+        }
     }
 }
 

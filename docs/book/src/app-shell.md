@@ -2,6 +2,10 @@
 
 ## `App`
 
+`App` says how your app starts. GPUI has a type of the same name for the
+running app, the one in `cx: &mut gpui::App`. The prelude has Ripplet's, so
+write GPUI's as `gpui::App`.
+
 ```rust,no_run
 # use ripplet::prelude::*;
 # macro_rules! include_bytes { ($path:literal) => { b"" } }
@@ -40,7 +44,7 @@ adjust them, or skip them and style everything yourself; nothing in Ripplet
 depends on them.
 
 `Theme` is `#[non_exhaustive]`: build one by starting from `Theme::dark()` or
-`Theme::light()` and setting fields, so a colour added in a later 1.x release
+`Theme::light()` and setting fields, so a colour added in a later release
 doesn't break your code.
 
 ## Default font
@@ -87,6 +91,12 @@ disposes everything it created; a component inside can close its own
 window with `window.remove_window()`. With `quit_on_close` (the default),
 the app quits when the last window closes.
 
+`await` what `open_window` returns to have the window's handle, or the reason
+why it couldn't be opened; ignore it, and a toast tells the user.
+
+Shortcuts and commands work in the window they were registered in. A command
+for the whole app says so: `Command::new("app.quit", "Quit").in_every_window()`.
+
 ### Reopening where they were
 
 `NewWindow::remember("settings")` opens a window where it was last time, with
@@ -105,7 +115,7 @@ state come back: there, the desktop alone decides where windows go.
 
 ## Application menus
 
-`set_app_menus(cx, menus)` sets the app's menus from `AppMenu`s of the
+`app_menus_once(cx, menus)` sets the app's menus from `AppMenu`s of the
 same `MenuItem`s as `menu` and `context_menu`. On macOS they become the
 native menu bar. Linux and Windows have no native application menu bar,
 so put `menu_bar()` at the top of your window: it draws the same menus
@@ -119,11 +129,11 @@ there, and nothing on macOS.
 # fn body() -> Div { div() }
 # let state = State;
 component_with(move |_, cx| {
-    set_app_menus(cx, vec![
+    app_menus_once(cx, vec![
         AppMenu::new("File", vec![
-            MenuItem::new("New chat", move || state.new_chat()).hint("Ctrl+N"),
+            MenuItem::new("New chat", move || state.new_chat()).keys("mod-n"),
             MenuItem::separator(),
-            MenuItem::with_app("Quit", |_, cx| cx.quit()),
+            MenuItem::with_app("Quit", |_, cx| cx.quit()).keys("mod-q"),
         ]),
     ]);
     move |_, _| div().size_full().flex().flex_col().child(menu_bar()).child(body())
@@ -131,6 +141,16 @@ component_with(move |_, cx| {
 # ;
 ```
 
-Native menus don't follow signals by themselves: call `set_app_menus`
-again when labels or `disabled` states should change. `hint` text is shown
-in `menu_bar`; it doesn't bind the key (use `shortcut` for that).
+Native menus don't follow signals by themselves: call `app_menus_once`
+again when labels or `disabled` states should change, or use `app_menus`,
+which does. `keys` shows a shortcut beside the item; it doesn't make it (use
+`shortcut` or a command for that).
+
+On macOS, the first menu is shown under the app's name. Ripplet puts one there
+with what every Mac app has: Hide, Hide Others, Show All, and your item called
+"Quit", moved out of its menu. To fill it yourself, with About and Preferences
+say, give a menu made with `AppMenu::application(items)`; other systems don't
+show it.
+
+`menu_bar` works by keyboard too: F10 opens it, and Left and Right go from one
+menu to the next. If you draw a bar of your own, `menu_bar_keys` adds those.

@@ -1,23 +1,23 @@
-//! Panes that share the room between them: [`share_space`].
+//! Panes that share the room between them: [`fit_panes`].
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ripplet_reactive::{Signal, watch};
 
-/// A pane of [`share_space`]: its size, limits and whether it is shown.
-pub struct SharedPane {
+/// A pane of [`fit_panes`]: its size, limits and whether it is shown.
+pub struct FitPane {
     size: Signal<f32>,
     min: f32,
     max: f32,
     open: Rc<dyn Fn() -> bool>,
 }
 
-impl SharedPane {
+impl FitPane {
     /// A pane that is always shown. `size` is the signal its
     /// [`split`](crate::split) has.
     pub fn new(size: Signal<f32>, min: f32, max: f32) -> Self {
-        SharedPane { size, min, max, open: Rc::new(|| true) }
+        FitPane { size, min, max, open: Rc::new(|| true) }
     }
 
     /// The pane takes no room while `open` returns false. Reactive.
@@ -49,9 +49,9 @@ impl SharedPane {
 /// # fn main() {
 /// component(|| {
 ///     let (left, right) = (signal(240.), signal(320.));
-///     let space = share_space(
+///     let space = fit_panes(
 ///         || window_size().0 - 400., // the page's least width
-///         vec![SharedPane::new(left, 160., 480.), SharedPane::new(right, 200., 900.)],
+///         vec![FitPane::new(left, 160., 480.), FitPane::new(right, 200., 900.)],
 ///     );
 ///     move |_, _| {
 ///         let main = split("left", left, files(), page()).min(160.).max(space.most(0));
@@ -60,8 +60,8 @@ impl SharedPane {
 /// });
 /// # }
 /// ```
-pub fn share_space(room: impl Fn() -> f32 + 'static, panes: Vec<SharedPane>) -> SharedSpace {
-    let space = SharedSpace { room: Rc::new(room), panes: Rc::new(panes) };
+pub fn fit_panes(room: impl Fn() -> f32 + 'static, panes: Vec<FitPane>) -> PaneSpace {
+    let space = PaneSpace { room: Rc::new(room), panes: Rc::new(panes) };
     let sizes: Vec<f32> = space.panes.iter().map(|p| p.size.get_untracked()).collect();
     // What was asked for, and what the signals were last set to here: a
     // signal that differs from that was changed by the user.
@@ -108,14 +108,14 @@ pub fn share_space(room: impl Fn() -> f32 + 'static, panes: Vec<SharedPane>) -> 
     space
 }
 
-/// Returned by [`share_space`].
+/// Returned by [`fit_panes`].
 #[derive(Clone)]
-pub struct SharedSpace {
+pub struct PaneSpace {
     room: Rc<dyn Fn() -> f32>,
-    panes: Rc<Vec<SharedPane>>,
+    panes: Rc<Vec<FitPane>>,
 }
 
-impl SharedSpace {
+impl PaneSpace {
     /// The largest size pane `index` can be dragged to now, for
     /// [`Split::max`](crate::Split::max). Reactive.
     pub fn most(&self, index: usize) -> f32 {
