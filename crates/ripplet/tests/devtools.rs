@@ -254,7 +254,7 @@ fn the_overview_says_why_a_component_redrew(cx: &mut TestAppContext) {
     ripplet::devtools::enable();
     let cx = mount_app(cx, move || {
         component(move || {
-            let double = memo(move |_| count.get() * 2);
+            let double = derived_with_previous(move |_| count.get() * 2);
             move |_, _| div().child(double.get().to_string())
         })
     });

@@ -8,13 +8,13 @@ closure does, and only when something it read changed.
 | You know | In Ripplet |
 |---|---|
 | `createSignal` / `useState` | `let count = signal(0)` (`Copy`; `get`, `set`, `update`) |
-| `createMemo` / `useMemo` | `derived(move \|\| ..)`, `memo(move \|prev\| ..)` |
+| `createMemo` / `useMemo` | `derived(move \|\| ..)`, `derived_with_previous(move \|prev\| ..)` |
 | `createEffect` / `useEffect` | `effect(move \|\| ..)`, `watch(deps, f, immediate)` |
 | cleanup function | `on_cleanup(move \|\| ..)` |
 | component function | `component(\|\| { setup; move \|_, _\| render })` |
 | props | function arguments, or `component_props(props, \|props\| ..)` |
 | `key` | `.key(id)` |
-| `<For each>` / `items.map` | `for_each(items, key, row)` |
+| `<For each>` / `items.map` | `keyed(items, key, row)` |
 | `createContext` / `useContext` | `provide_context(v)`, `use_context::<T>()` |
 | `createResource` / React Query | `resource(source, fetcher)` |
 | `<Suspense>` | `resource.view(loading, ready)` |
@@ -26,7 +26,7 @@ closure does, and only when something it read changed.
 | `<Link href>` | `link("/users/7")` |
 | `useRouter()` | `use_navigator()` |
 | `layout.tsx` | `Router::layout(..)` |
-| `next/font` | `App::new(..).font(include_bytes!(..))` |
+| `next/font` | `RippletApp::new(..).font(include_bytes!(..))` |
 | React.memo | `.cached(style)` (see [Performance](performance.md)) |
 | Testing Library | `ripplet::testing::{mount, click, type_text, press}` |
 

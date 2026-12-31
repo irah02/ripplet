@@ -39,7 +39,7 @@ items.iter().map(|item| row(item.id).key(("row", item.id)))
 # ;
 ```
 
-Or use [`for_each`](lists.md), which keys rows for you. Changing a component's
+Or use [`keyed`](lists.md), which keys rows for you. Changing a component's
 key is also the way to throw away its state and start fresh.
 
 ## Props

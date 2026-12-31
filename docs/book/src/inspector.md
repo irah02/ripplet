@@ -11,7 +11,7 @@ Derive `Inspect` next to [`Store`](stores.md) and Ripplet builds the panel:
 # impl ripplet::inspector::Choices for Shape {
 #     fn choices() -> Vec<(Self, SharedString)> { vec![] }
 # }
-#[derive(Store, Inspect, Clone, Default, PartialEq)]
+#[derive(FieldStore, Inspect, Clone, Default, PartialEq)]
 struct Brush {
     #[inspect(min = 1, max = 500, step = 1, suffix = "px")]
     size: f32,

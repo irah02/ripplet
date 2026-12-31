@@ -1,12 +1,12 @@
-//! `recovery`: unsaved work survives the app ending without saving.
+//! `crash_recovery`: unsaved work survives the app ending without saving.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{Task, TestAppContext};
+use ripplet::crash_recovery::{Backup, Recoverable, Recovery, Snapshot, start_in};
 use ripplet::prelude::*;
 use ripplet::reactive::Root;
-use ripplet::recovery::{Backup, Recoverable, Recovery, Snapshot, start_in};
 use ripplet::testing::{click, exists, mount, press, settle};
 use ripplet::unsaved::{Documents, Guard, Saved, guard};
 
@@ -67,7 +67,7 @@ impl Recoverable for Notes {
         if !slow.get_untracked() {
             return Task::ready(Some(snapshot));
         }
-        spawn_local(async move {
+        spawn_ui(async move {
             while slow.get_untracked() {
                 sleep(Duration::from_millis(5)).await;
             }
@@ -238,7 +238,7 @@ fn one_that_fails_does_not_stop_the_others(cx: &mut TestAppContext) {
     notes.write(2, "good");
     let result = std::rc::Rc::new(std::cell::RefCell::new(None));
     let (task, told) = (recovery.back_up(), result.clone());
-    spawn_local(async move { *told.borrow_mut() = Some(task.await) }).detach();
+    spawn_ui(async move { *told.borrow_mut() = Some(task.await) }).detach();
     cx.run_until_parked();
     assert!(result.take().unwrap().unwrap_err().starts_with("note 1: "));
     assert_eq!(std::fs::read_to_string(session.join("2.data")).unwrap(), "good");

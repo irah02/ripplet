@@ -38,7 +38,7 @@
 //! }
 //!
 //! fn main() {
-//!     App::new("Notes").run(root);
+//!     RippletApp::new("Notes").run(root);
 //! }
 //! ```
 //!
@@ -253,7 +253,7 @@ impl Updates {
             std::thread::spawn(move || install.tidy(&folder));
         }
         if updates.automatic {
-            let looking = spawn_local(async move {
+            let looking = spawn_ui(async move {
                 // Not while the first file is still opening.
                 sleep(Duration::from_secs(4)).await;
                 loop {

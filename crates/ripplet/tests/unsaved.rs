@@ -50,7 +50,7 @@ impl Documents for Docs {
     fn save(&self, id: &u32) -> Task<Saved> {
         let (docs, id) = (*self, *id);
         docs.say("save", &id);
-        spawn_local(async move {
+        spawn_ui(async move {
             until(|| docs.saves.with_untracked(|s| s.is_some())).await;
             let saved = docs.saves.get_untracked().unwrap();
             if saved == Saved::Yes {
@@ -74,7 +74,7 @@ impl Documents for Docs {
     }
     fn busy(&self) -> Option<Task<()>> {
         let writing = self.writing;
-        writing.get().then(|| spawn_local(until(move || !writing.get_untracked())))
+        writing.get().then(|| spawn_ui(until(move || !writing.get_untracked())))
     }
 }
 

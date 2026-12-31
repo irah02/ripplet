@@ -198,7 +198,7 @@ fn app_menus_reach_the_platform_and_run_their_items(cx: &mut TestAppContext) {
     let cx = mount(cx, move || {
         let l = l.clone();
         component_with(move |_, cx| {
-            set_app_menus(cx, app_menus(l.clone()));
+            app_menus_once(cx, app_menus(l.clone()));
             move |_, _| div().size_full()
         })
     });
@@ -230,7 +230,7 @@ fn menu_bar_draws_the_app_menus_in_the_window(cx: &mut TestAppContext) {
     let cx = mount(cx, move || {
         let l = l.clone();
         component_with(move |_, cx| {
-            set_app_menus(cx, app_menus(l.clone()));
+            app_menus_once(cx, app_menus(l.clone()));
             move |_, _| div().size_full().flex().flex_col().child(menu_bar())
         })
     });
@@ -350,7 +350,7 @@ fn the_arrow_keys_go_into_submenus_and_back(cx: &mut TestAppContext) {
 fn pointing_at_another_name_in_the_menu_bar_goes_to_it(cx: &mut TestAppContext) {
     let cx = mount(cx, || {
         component_with(|_, cx| {
-            set_app_menus(
+            app_menus_once(
                 cx,
                 vec![
                     AppMenu::new("File", vec![MenuItem::new("Open", || {})]),
@@ -437,7 +437,7 @@ fn a_select_closes_from_its_trigger_and_long_lists_stay_in_the_window(cx: &mut T
 fn triggers_stay_in_cached_rows(cx: &mut TestAppContext) {
     let cx = mount(cx, || {
         component(|| {
-            let rows = for_each(
+            let rows = keyed(
                 || vec![1u64],
                 |n| *n,
                 |_| {
@@ -575,7 +575,7 @@ fn a_menu_bar_works_by_keyboard(cx: &mut TestAppContext) {
                 MenuItem::new(label, move || into.borrow_mut().push(label))
             };
             let more = MenuItem::submenu("More", vec![item("Deep")]);
-            set_app_menus(
+            app_menus_once(
                 cx,
                 vec![AppMenu::new("File", vec![more, item("New")]), AppMenu::new("Edit", vec![item("Undo")])],
             );

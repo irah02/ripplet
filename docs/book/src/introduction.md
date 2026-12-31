@@ -20,7 +20,7 @@ with hand-written GPUI views in either direction.
 use ripplet::prelude::*;
 
 fn main() {
-    App::new("Counter").run(|| {
+    RippletApp::new("Counter").run(|| {
         component(|| {
             let count = signal(0);
             move |_, _| {

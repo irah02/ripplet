@@ -87,13 +87,13 @@ impl Choices for Shape {
     }
 }
 
-#[derive(Store, Inspect, Clone, Debug, PartialEq)]
+#[derive(FieldStore, Inspect, Clone, Debug, PartialEq)]
 pub struct Tip {
     pub shape: Shape,
     pub soft: bool,
 }
 
-#[derive(Store, Inspect, Clone, Debug, PartialEq)]
+#[derive(FieldStore, Inspect, Clone, Debug, PartialEq)]
 pub struct Brush {
     pub name: String,
     #[inspect(min = 1, max = 500, step = 1, suffix = "px")]

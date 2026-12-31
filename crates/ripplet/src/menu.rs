@@ -684,7 +684,7 @@ impl MenuHighlight {
         if open <= level {
             return go();
         }
-        crate::spawn_local(async move {
+        crate::spawn_ui(async move {
             crate::sleep(CROSSING).await;
             if self.turn.is_alive() && self.turn.get_untracked() == turn {
                 go();

@@ -1,4 +1,4 @@
-//! Application menus: [`set_app_menus`] and [`menu_bar`].
+//! Application menus: [`app_menus_once`] and [`menu_bar`].
 //!
 //! On macOS the menus become the native menu bar. Linux and Windows have no
 //! native application menu bar, so render [`menu_bar`] at the top of the
@@ -17,7 +17,7 @@
 //! # fn main() {
 //! # let state = State;
 //! component_with(move |_, cx| {
-//!     set_app_menus(cx, vec![
+//!     app_menus_once(cx, vec![
 //!         AppMenu::new("File", vec![
 //!             MenuItem::new("New chat", move || state.new_chat()).hint("Ctrl+N"),
 //!             MenuItem::separator(),
@@ -85,7 +85,7 @@ fn action_of(item: &RunMenuItem) -> Option<Action> {
 struct Registry {
     menus: Vec<AppMenu>,
     actions: Vec<(Action, Option<SharedString>)>,
-    /// Bumped on every `set_app_menus`, so `menu_bar` re-renders.
+    /// Bumped on every `app_menus_once`, so `menu_bar` re-renders.
     revision: Signal<u64>,
 }
 
@@ -202,10 +202,10 @@ fn bind_shown_keys(actions: &[(Action, Option<SharedString>)], cx: &mut gpui::Ap
 /// whenever items should change (labels, `disabled`): the native menu bar
 /// doesn't track signals by itself.
 ///
-/// On macOS an app with [`quit_on_close(false)`](crate::App::quit_on_close)
+/// On macOS an app with [`quit_on_close(false)`](crate::RippletApp::quit_on_close)
 /// keeps its menus when its last window is closed. Items work there too, but
 /// signals made in that window are gone: use only state made outside it.
-pub fn set_app_menus(cx: &mut gpui::App, menus: Vec<AppMenu>) {
+pub fn app_menus_once(cx: &mut gpui::App, menus: Vec<AppMenu>) {
     let mac = cfg!(target_os = "macos");
     let shown = if mac { mac_menus(menus.clone()) } else { menus.clone() };
     let (native, revision) = with_registry(|r| {
@@ -278,7 +278,7 @@ pub fn app_menus(cx: &mut gpui::App, build: impl Fn() -> Vec<AppMenu> + 'static)
         // Not inside whatever update triggered this effect: GPUI's app is
         // borrowed there.
         let app = app.clone();
-        crate::spawn_local(async move { app.update(|cx| set_app_menus(cx, menus)) }).detach();
+        crate::spawn_ui(async move { app.update(|cx| app_menus_once(cx, menus)) }).detach();
     });
 }
 
@@ -349,7 +349,7 @@ pub fn menu_bar_keys(menus: impl Fn() -> Vec<Signal<bool>> + 'static) {
     }
 }
 
-/// An in-window menu bar showing the menus from [`set_app_menus`]. Renders
+/// An in-window menu bar showing the menus from [`app_menus_once`]. Renders
 /// nothing on macOS, where they're in the native menu bar.
 #[track_caller]
 pub fn menu_bar() -> Component {
@@ -454,7 +454,7 @@ mod tests {
             crate::init(cx);
             let item =
                 MenuItem::with_app("New window", move |window, _| into.borrow_mut().push(window.is_some()));
-            set_app_menus(cx, vec![AppMenu::new("File", vec![item])]);
+            app_menus_once(cx, vec![AppMenu::new("File", vec![item])]);
             cx.dispatch_action(&RunMenuItem { id: FIRST, keys: None });
         });
         cx.run_until_parked();
@@ -492,7 +492,7 @@ mod tests {
         };
         cx.update(|cx| {
             crate::init(cx);
-            set_app_menus(cx, vec![AppMenu::new("File", vec![item("Save").keys("cmd-s")])]);
+            app_menus_once(cx, vec![AppMenu::new("File", vec![item("Save").keys("cmd-s")])]);
             let actions = with_registry(|r| r.actions.clone());
             bind_shown_keys(&actions, cx);
             let save = RunMenuItem { id: FIRST, keys: Some("cmd-s".into()) };
@@ -500,7 +500,7 @@ mod tests {
             assert_eq!(keymap.borrow().bindings_for_action(&save).count(), 1);
             cx.dispatch_action(&save);
             // Another item is in its place now: the old keys must not run it.
-            set_app_menus(cx, vec![AppMenu::new("File", vec![item("Delete").keys("cmd-d")])]);
+            app_menus_once(cx, vec![AppMenu::new("File", vec![item("Delete").keys("cmd-d")])]);
         });
         cx.run_until_parked();
         cx.update(|cx| cx.dispatch_action(&RunMenuItem { id: FIRST, keys: Some("cmd-s".into()) }));

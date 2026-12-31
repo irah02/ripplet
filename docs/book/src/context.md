@@ -27,5 +27,5 @@ fn profile_menu() -> Component {
   moment you call it; event handlers and async tasks run outside the tree.
 * A good pattern is a small `Copy` struct of signals (like `Session` above):
   provided once, and every reader gets fine-grained updates.
-* `App` provides the [`Theme`](app-shell.md) this way. Override it for a
+* `RippletApp` provides the [`Theme`](app-shell.md) this way. Override it for a
   subtree with `provide_context(theme)`.

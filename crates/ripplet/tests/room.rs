@@ -1,4 +1,4 @@
-//! `measure`, `share_space`, `reduced_motion` and the slider's track.
+//! `measure`, `fit_panes`, `reduced_motion` and the slider's track.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -57,11 +57,11 @@ fn shared_panes_give_way_and_come_back(cx: &mut TestAppContext) {
     let (_root, (left, right, room, open)) = ripplet::Root::new(|| {
         let (left, right) = (signal(240f32), signal(420f32));
         let (room, open) = (signal(776f32), signal(true));
-        let space = share_space(
+        let space = fit_panes(
             move || room.get(),
             vec![
-                SharedPane::new(left, 160., 480.),
-                SharedPane::new(right, 300., 1200.).open_when(move || open.get()),
+                FitPane::new(left, 160., 480.),
+                FitPane::new(right, 300., 1200.).open_when(move || open.get()),
             ],
         );
         assert_eq!((space.most(0), space.most(1)), (476., 616.));

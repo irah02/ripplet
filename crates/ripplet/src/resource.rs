@@ -31,7 +31,7 @@ use std::rc::Rc;
 use gpui::{AnyElement, IntoElement, ParentElement, SharedString, Styled, Task, div};
 use ripplet_reactive::{Signal, effect, on_cleanup, signal, untrack};
 
-use crate::scheduler::spawn_local;
+use crate::scheduler::spawn_ui;
 
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -180,7 +180,7 @@ where
         // Only `source` is a dependency: signals the fetcher reads while
         // building its future must not trigger refetches.
         let future = untrack(|| fetcher(input));
-        let task = spawn_local(async move {
+        let task = spawn_ui(async move {
             let next = match future.await {
                 Ok(value) => AsyncState::Ready(value),
                 Err(error) => AsyncState::Failed(error.to_string().into()),

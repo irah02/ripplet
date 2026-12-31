@@ -27,7 +27,7 @@ fn for_each_keeps_row_state_across_reorders_and_cached_rows_rerender_alone(cx: &
             let items = signal((1..=3).map(|id| Item { id, label: format!("item{id}") }).collect::<Vec<_>>());
             handle2.set(Some(items));
             let renders = renders2.clone();
-            let rows = for_each(
+            let rows = keyed(
                 move || items.get(),
                 |item| item.id,
                 move |item: Memo<Item>| {
@@ -483,12 +483,12 @@ fn two_for_each_lists_with_the_same_keys_keep_separate_rows(cx: &mut TestAppCont
     let cx = mount(cx, || {
         component(|| {
             provide_context(Tag("ctx"));
-            let a = for_each(
+            let a = keyed(
                 || vec![1u32, 2],
                 |k| *k,
                 |k: Memo<u32>| counter_row(format!("a{}", k.get_untracked())),
             );
-            let b = for_each(
+            let b = keyed(
                 || vec![1u32, 2],
                 |k| *k,
                 |k: Memo<u32>| counter_row(format!("b{}", k.get_untracked())),

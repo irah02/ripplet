@@ -1,6 +1,6 @@
 # Lists
 
-## Keyed lists: `for_each`
+## Keyed lists: `keyed`
 
 ```rust,no_run
 # use ripplet::prelude::*;
@@ -9,13 +9,13 @@
 # fn todo_row(_: Memo<Todo>) -> Component { component(|| |_, _| div()) }
 component(move || {
     let todos = signal(Vec::<Todo>::new());
-    let rows = for_each(move || todos.get(), |t| t.id, |todo: Memo<Todo>| todo_row(todo));
+    let rows = keyed(move || todos.get(), |t| t.id, |todo: Memo<Todo>| todo_row(todo));
     move |_, _| div().flex().flex_col().children(rows.render())
 })
 # ;
 ```
 
-* Create the `ForEach` in **setup**, call `rows.render()` in render.
+* Create the `Keyed` in **setup**, call `rows.render()` in render.
 * Each key gets its own child component. It is created when the key first
   appears and kept, with its signals, focus and scroll position, while the key
   stays in the list, even when items move.
@@ -34,7 +34,7 @@ long lists, cache the rows so GPUI skips the ones that didn't change:
 # struct Todo { id: u64, title: String, done: bool }
 # fn todo_row(_: Memo<Todo>) -> Component { component(|| |_, _| div()) }
 # let todos = signal(Vec::<Todo>::new());
-for_each(move || todos.get(), |t| t.id, todo_row).cached_rows(StyleRefinement::default().w_full().h(px(44.)))
+keyed(move || todos.get(), |t| t.id, todo_row).cached_rows(StyleRefinement::default().w_full().h(px(44.)))
 # ;
 ```
 

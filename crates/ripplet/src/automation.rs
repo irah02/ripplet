@@ -2,7 +2,7 @@
 //! [commands](crate::command): every registered command (unless marked
 //! [`no_automation`](crate::Command::no_automation)) is available.
 //!
-//! Turn it on with [`App::automation`](crate::App::automation), then start
+//! Turn it on with [`RippletApp::automation`](crate::RippletApp::automation), then start
 //! the app with one of these flags:
 //!
 //! * `--mcp`: an [MCP](https://modelcontextprotocol.io) server on stdin and
@@ -185,7 +185,7 @@ fn watch_tool_list() {
                 // One notification for a burst of changes (a view mounting
                 // registers several commands).
                 let pending = pending.clone();
-                crate::spawn_local(async move {
+                crate::spawn_ui(async move {
                     crate::sleep(std::time::Duration::from_millis(50)).await;
                     pending.set(false);
                     write_line(&json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }));

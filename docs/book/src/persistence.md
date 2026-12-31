@@ -18,7 +18,7 @@ per app:
 | macOS | `~/Library/Application Support/<app>/state.json` |
 | Windows | `%APPDATA%\<app>\state.json` |
 
-`<app>` is the `App::app_id` if set, otherwise the window title. Writes are
+`<app>` is the `RippletApp::app_id` if set, otherwise the window title. Writes are
 batched (250 ms), atomic (write then rename), and flushed when the app quits.
 Several running copies of an app can share the file: each writes only the
 values it changed. If two change the same one, the later write counts, and a

@@ -5,7 +5,7 @@
 //!
 //! ```no_run
 //! # use ripplet::prelude::*;
-//! #[derive(Store, Inspect, Clone, PartialEq)]
+//! #[derive(FieldStore, Inspect, Clone, PartialEq)]
 //! struct Brush {
 //!     #[inspect(min = 1.0, max = 500.0, suffix = "px")]
 //!     size: f32,

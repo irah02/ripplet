@@ -27,7 +27,7 @@ owned by the scope that created it (usually a component). When the scope is
 disposed the value is dropped, and later writes are silently ignored, which is
 what you want for a late async reply.
 
-`create_signal(v)` returns a read/write pair if you want to hand out read-only
+`split_signal(v)` returns a read/write pair if you want to hand out read-only
 access.
 
 ## Derived values
@@ -42,7 +42,7 @@ let full = derived(move || format!("{} {}", first.get(), last.get()));
 A derived value (`Memo<T>`) is lazy and cached. It recomputes only when one of
 its inputs changed, and it notifies its own readers only if the new value is
 `!=` the old one, so a chain of memos stops propagating as soon as nothing
-actually changed. `memo(|previous| ..)` also receives the previous value.
+actually changed. `derived_with_previous(|previous| ..)` also receives the previous value.
 
 ## Debouncing and throttling
 

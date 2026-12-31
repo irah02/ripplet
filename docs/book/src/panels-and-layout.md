@@ -137,7 +137,7 @@ div().flex().gap_2().text_color(t.muted).child(icon(Icon::Layers)).child("Layers
 
 `ui::icon_button(id, icon, label, selected)` is a square toolbar button; the
 label is its tooltip and accessible name. Add your own SVGs with
-[`App::assets`](app-shell.md).
+[`RippletApp::assets`](app-shell.md).
 
 ## A theme for tools
 
@@ -150,6 +150,6 @@ your own views. The other themes keep a density of 1.0.
 ```rust,no_run
 # use ripplet::prelude::*;
 # fn app() -> Component { component(|| |_, _| div()) }
-App::new("Studio").theme(Theme::studio()).run(app)
+RippletApp::new("Studio").theme(Theme::studio()).run(app)
 # ;
 ```

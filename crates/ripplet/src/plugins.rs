@@ -2,18 +2,18 @@
 //!
 //! A [`Plugin`] has a `start` function that sets it up as a component's
 //! setup does: it registers commands and shortcuts, creates signals and
-//! effects, and adds views to the app's [`slot`]s. Switching the plugin off
+//! effects, and adds views to places in the app ([`plugin_views`]). Switching the plugin off
 //! undoes all of it at once, because everything it created belongs to one
 //! scope.
 //!
 //! ```no_run
-//! use ripplet::plugins::{Plugin, Plugins, contribute, slot};
+//! use ripplet::plugins::{Plugin, Plugins, add_plugin_view, plugin_views};
 //! use ripplet::prelude::*;
 //!
 //! fn word_count(text: Signal<String>) -> Plugin {
 //!     Plugin::new("word-count", "Word count", move || {
 //!         let words = derived(move || text.with(|t| t.split_whitespace().count()));
-//!         contribute("status-bar", move || div().child(format!("{} words", words.get())));
+//!         add_plugin_view("status-bar", move || div().child(format!("{} words", words.get())));
 //!     })
 //! }
 //!
@@ -22,7 +22,7 @@
 //!         let text = signal(String::new());
 //!         let plugins = Plugins::new([word_count(text)]);
 //!         plugins.enable("word-count");
-//!         move |_, _| div().child(text_area(text)).children(slot("status-bar"))
+//!         move |_, _| div().child(text_area(text)).children(plugin_views("status-bar"))
 //!     })
 //! }
 //! # fn main() {}
@@ -86,7 +86,7 @@ type View = Rc<dyn Fn() -> AnyElement>;
 #[derive(Clone)]
 struct Contribution {
     serial: u64,
-    slot: SharedString,
+    place: SharedString,
     owner: Option<NodeId>,
     view: View,
 }
@@ -106,7 +106,7 @@ pub struct Plugins {
 
 impl Plugins {
     /// Makes `plugins` available, all switched off, and gives the current
-    /// component and those inside it their [`slot`]s. Call it in the setup
+    /// component and those inside it their [`plugin_views`]. Call it in the setup
     /// of the app's root component.
     pub fn new(plugins: impl IntoIterator<Item = Plugin>) -> Plugins {
         provide_context(Slots { views: signal(Vec::new()), next: signal(0) });
@@ -186,16 +186,16 @@ impl Plugins {
     }
 }
 
-/// Adds a view to the slot named `slot` until the current scope ends: for
+/// Adds a view to the place named `place` until the current scope ends: for
 /// use in a plugin's start function, or a component's setup. Needs
 /// [`Plugins`] in a component around it.
-pub fn contribute<E: IntoElement>(slot: impl Into<SharedString>, view: impl Fn() -> E + 'static) {
+pub fn add_plugin_view<E: IntoElement>(place: impl Into<SharedString>, view: impl Fn() -> E + 'static) {
     let slots: Slots = expect_context();
     let serial = slots.next.get_untracked();
     untrack(|| {
         slots.next.set(serial + 1);
         let view: View = Rc::new(move || view().into_any_element());
-        let new = Contribution { serial, slot: slot.into(), owner: current_owner(), view };
+        let new = Contribution { serial, place: place.into(), owner: current_owner(), view };
         slots.views.update(|v| v.push(new));
     });
     on_cleanup(move || {
@@ -205,11 +205,11 @@ pub fn contribute<E: IntoElement>(slot: impl Into<SharedString>, view: impl Fn()
     });
 }
 
-/// The views contributed to the slot named `name`, in the order they came.
-/// Call in render: `.children(slot("sidebar"))`. Empty without [`Plugins`].
-pub fn slot(name: &str) -> Vec<AnyElement> {
+/// The views plugins added to the place named `name`, in the order they came.
+/// Call in render: `.children(plugin_views("sidebar"))`. Empty without [`Plugins`].
+pub fn plugin_views(name: &str) -> Vec<AnyElement> {
     let Some(slots) = use_context::<Slots>() else { return Vec::new() };
-    let views = slots.views.with(|v| v.iter().filter(|c| c.slot == name).cloned().collect::<Vec<_>>());
+    let views = slots.views.with(|v| v.iter().filter(|c| c.place == name).cloned().collect::<Vec<_>>());
     views
         .into_iter()
         .map(|Contribution { serial, owner, view, .. }| {

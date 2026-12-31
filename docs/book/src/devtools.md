@@ -6,7 +6,7 @@ re-rendered, how often, and why.
 ## Turning them on
 
 Run the app with `RIPPLET_DEVTOOLS=1` (or call `.devtools(true)` on the
-`App`), then press **Ctrl+Shift+D** (**⌘⇧D** on macOS) to show the panel.
+`RippletApp`), then press **Ctrl+Shift+D** (**⌘⇧D** on macOS) to show the panel.
 `RIPPLET_DEVTOOLS=open` starts with it shown, `RIPPLET_DEVTOOLS=graph`
 starts on the Graph tab, and `RIPPLET_DEVTOOLS=perf` starts with the
 performance HUD on. While devtools are off, their hooks cost one flag check.
@@ -49,7 +49,7 @@ The Performance tab measures how expensive frames are:
   which one to cache or make cheaper.
 
 The HUD is a compact overlay with the same numbers over the app. Turn it on
-with `App::perf_hud(true)`, `RIPPLET_DEVTOOLS=perf`, or the `devtools.perf_hud`
+with `RippletApp::perf_hud(true)`, `RIPPLET_DEVTOOLS=perf`, or the `devtools.perf_hud`
 command (**Ctrl+Shift+H**, **⌘⇧H** on macOS); the command toggles it at
 runtime. When the HUD is off, it costs nothing; when devtools are off, all
 their hooks are one flag check.

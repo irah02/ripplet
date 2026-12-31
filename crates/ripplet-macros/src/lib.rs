@@ -1,5 +1,5 @@
 //! Derive macros for [Ripplet](https://docs.rs/ripplet). Use them through
-//! `ripplet`: `use ripplet::prelude::*; #[derive(Store)]`.
+//! `ripplet`: `use ripplet::prelude::*; #[derive(FieldStore)]`.
 
 #![warn(missing_docs)]
 use proc_macro::TokenStream;
@@ -7,23 +7,30 @@ use proc_macro2::Span;
 use quote::{format_ident, quote};
 use syn::{Data, DeriveInput, Error, Field, Fields, Generics, parse_macro_input, parse_quote};
 
-/// Generates a field-level store: `#[derive(Store)] struct Doc { .. }` makes
+/// Generates a field-level store: `#[derive(FieldStore)] struct Doc { .. }` makes
 /// `DocStore`, a `Copy` struct with one signal per field, so readers of one
 /// field don't re-render when another changes. See `ripplet::FieldStore`.
 ///
-/// Mark a field `#[store(nested)]` when its type also derives `Store`: it
+/// Mark a field `#[store(nested)]` when its type also derives `FieldStore`: it
 /// becomes that type's store instead of a single signal.
 ///
 /// The struct may be generic: a field of type `T` needs what any field needs
 /// (`T: Clone + PartialEq + 'static`), which the generated code asks for.
-#[proc_macro_derive(Store, attributes(store))]
-pub fn derive_store(input: TokenStream) -> TokenStream {
+#[proc_macro_derive(FieldStore, attributes(store))]
+pub fn derive_field_store(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     expand(input).unwrap_or_else(Error::into_compile_error).into()
 }
 
+/// Renamed to [`FieldStore`](macro@FieldStore).
+#[deprecated(since = "3.0.0", note = "renamed to `#[derive(FieldStore)]`, as `store()` is something else")]
+#[proc_macro_derive(Store, attributes(store))]
+pub fn derive_store(input: TokenStream) -> TokenStream {
+    derive_field_store(input)
+}
+
 /// Generates `ripplet::inspector::Inspect` for a struct's field store
-/// (derive `Store` too), so `inspector(id, store)` shows each field with an
+/// (derive `FieldStore` too), so `inspector(id, store)` shows each field with an
 /// editor. Field options: `#[inspect(label = "..", min = 0.0, max = 1.0,
 /// step = 0.1, suffix = "px", section = "..", skip)]`. A `#[store(nested)]`
 /// field becomes a section of its own fields.
@@ -215,11 +222,11 @@ fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             _ => {
                 return Err(Error::new(
                     Span::call_site(),
-                    "#[derive(Store)] needs a struct with named fields",
+                    "#[derive(FieldStore)] needs a struct with named fields",
                 ));
             }
         },
-        _ => return Err(Error::new(Span::call_site(), "#[derive(Store)] only works on structs")),
+        _ => return Err(Error::new(Span::call_site(), "#[derive(FieldStore)] only works on structs")),
     };
     let generics = store_generics(&input.generics, fields, false);
     let (impl_g, ty_g, where_c) = generics.split_for_impl();

@@ -42,7 +42,7 @@ Then `src/main.rs`:
 use ripplet::prelude::*;
 
 fn main() {
-    App::new("Hello").size(640., 480.).run(app);
+    RippletApp::new("Hello").size(640., 480.).run(app);
 }
 
 fn app() -> Component {
@@ -63,7 +63,7 @@ fn app() -> Component {
 
 ## What just happened
 
-* `App::new(..).run(root)` starts GPUI, installs Ripplet and opens a window.
+* `RippletApp::new(..).run(root)` starts GPUI, installs Ripplet and opens a window.
 * `component(|| { setup; render })` is a component. The outer closure (setup)
   runs **once**; it creates the `name` signal. It returns the render closure.
 * The render closure reads `name.get()`. Ripplet records that read, so when

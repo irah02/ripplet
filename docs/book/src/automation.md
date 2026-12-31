@@ -1,13 +1,13 @@
 # Automation and AI agents
 
 Every [command](commands.md) can also be run by scripts and AI agents. Opt
-in with `App::automation(true)`; nothing changes unless the app is started
+in with `RippletApp::automation(true)`; nothing changes unless the app is started
 with one of the flags below.
 
 ```rust,no_run
 # use ripplet::prelude::*;
 # fn root() -> Component { component(|| |_, _| div()) }
-App::new("Notes").automation(true).run(root);
+RippletApp::new("Notes").automation(true).run(root);
 ```
 
 ## MCP: let an AI agent use your app

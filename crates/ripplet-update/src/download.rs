@@ -16,7 +16,7 @@ use crate::release;
 ///     "f69d836209b78eb8c66e75e3cda491e26ea838a3674257e9d4e5703cbaf55c8b",
 /// );
 /// // Blocks, so run it as a task: it reports progress and can be cancelled.
-/// let fetching = task(move |ctx| {
+/// let fetching = cancellable_task(move |ctx| {
 ///     Some(voice.fetch("Notes/1.4", &folder.join("voice-1.bin"), |done| {
 ///         ctx.progress(done);
 ///         !ctx.cancelled()

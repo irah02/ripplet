@@ -1,4 +1,4 @@
-//! Field-level stores: `#[derive(Store)]` gives a struct a companion store
+//! Field-level stores: `#[derive(FieldStore)]` gives a struct a companion store
 //! with one signal per field.
 //!
 //! A [`Store<T>`](crate::Store) is one signal: everything that reads it
@@ -8,11 +8,11 @@
 //!
 //! ```no_run
 //! # use ripplet::prelude::*;
-//! # #[derive(Store, Clone, PartialEq)]
+//! # #[derive(FieldStore, Clone, PartialEq)]
 //! # struct Brush {
 //! #     size: f32,
 //! # }
-//! #[derive(Store, Clone, PartialEq)]
+//! #[derive(FieldStore, Clone, PartialEq)]
 //! struct Doc {
 //!     title: String,
 //!     zoom: f32,
@@ -37,7 +37,7 @@
 
 use crate::history::UndoHistory;
 
-/// A struct with a field-level store. Implemented by `#[derive(Store)]`.
+/// A struct with a field-level store. Implemented by `#[derive(FieldStore)]`.
 pub trait FieldStore: Sized + 'static {
     /// The generated `<Type>Store`.
     type Store: FieldStoreOps<Value = Self>;

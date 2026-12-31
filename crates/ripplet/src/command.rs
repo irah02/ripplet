@@ -536,7 +536,7 @@ pub fn run(id: &str, args: Args) -> CommandResult {
     }
     let handler = command.handler.clone().expect("checked on register");
     let _trace = crate::trace::command(id);
-    crate::recorder::around(id, &args, || match command.history {
+    crate::flight_recorder::around(id, &args, || match command.history {
         Some(history) => {
             let mut result = Ok(Value::Null);
             history.transact(command.label.clone(), || result = handler(&args));

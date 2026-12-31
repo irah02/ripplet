@@ -18,10 +18,10 @@ use crate::ui::Theme;
 /// #     component(|| move |_, _| div())
 /// # }
 /// # fn main() {
-/// ripplet::App::new("My app").size(900., 640.).run(|| app_root());
+/// ripplet::RippletApp::new("My app").size(900., 640.).run(|| app_root());
 /// # }
 /// ```
-pub struct App {
+pub struct RippletApp {
     title: SharedString,
     width: f32,
     height: f32,
@@ -37,7 +37,7 @@ pub struct App {
     flight_recorder: bool,
     #[cfg(feature = "persist")]
     remember_window: bool,
-    // AssertUnwindSafe: the builder is plain configuration; keeps `App`
+    // AssertUnwindSafe: the builder is plain configuration; keeps `RippletApp`
     // UnwindSafe as it was in 1.0.
     assets: Option<std::panic::AssertUnwindSafe<Box<dyn gpui::AssetSource>>>,
     hooks: std::panic::AssertUnwindSafe<Hooks>,
@@ -57,12 +57,12 @@ type OnStart = Box<dyn FnOnce(&Theme, &mut gpui::App) + Send + Sync>;
 type WrapWindow =
     std::sync::Arc<dyn Fn(gpui::AnyView, &mut gpui::Window, &mut gpui::App) -> gpui::AnyView + Send + Sync>;
 
-impl App {
+impl RippletApp {
     /// An app whose first window is titled `title`. Configure it with the
     /// builder methods, then call [`run`](Self::run).
     pub fn new(title: impl Into<SharedString>) -> Self {
         let env = std::env::var_os("RIPPLET_DEVTOOLS");
-        App {
+        RippletApp {
             title: title.into(),
             width: 960.0,
             height: 640.0,
@@ -103,7 +103,7 @@ impl App {
     /// #     component(|| move |_, _| div())
     /// # }
     /// # fn main() {
-    /// ripplet::App::new("My app").perf_hud(true).run(app_root);
+    /// ripplet::RippletApp::new("My app").perf_hud(true).run(app_root);
     /// # }
     /// ```
     pub fn perf_hud(mut self, on: bool) -> Self {
@@ -122,7 +122,7 @@ impl App {
     /// Keeps the last commands and tracked signals, and saves them when the
     /// app panics or on the "Save recording" command, to replay as a test.
     /// Off by default, as recordings hold what the user did and typed. See
-    /// [`crate::recorder`].
+    /// [`crate::flight_recorder`].
     pub fn flight_recorder(mut self, on: bool) -> Self {
         self.flight_recorder = on;
         self
@@ -149,7 +149,7 @@ impl App {
     /// #     component(|| move |_, _| div())
     /// # }
     /// # fn main() {
-    /// ripplet::App::new("Viewer")
+    /// ripplet::RippletApp::new("Viewer")
     ///     .on_open_files(|files| {
     ///         for file in files {
     ///             ripplet::command::trigger("file.open", Args::new().with("path", file));
@@ -259,7 +259,7 @@ impl App {
     /// reads them. Code to run once the app is up goes in
     /// [`on_start`](Self::on_start).
     pub fn run(self, root: impl FnOnce() -> Component + 'static) {
-        let App {
+        let RippletApp {
             title,
             width,
             height,
@@ -329,7 +329,7 @@ impl App {
                 .detach();
             }
             if flight_recorder {
-                crate::recorder::install();
+                crate::flight_recorder::install();
             }
             for f in on_start {
                 f(&theme, cx);
@@ -401,7 +401,7 @@ fn file_path(url: &str) -> Option<PathBuf> {
     path.has_root().then_some(path)
 }
 
-/// What every window inherits from [`App`]: set once by [`App::run`].
+/// What every window inherits from [`RippletApp`]: set once by [`RippletApp::run`].
 #[derive(Clone)]
 struct WindowDefaults {
     theme: Theme,
@@ -798,7 +798,7 @@ pub(crate) fn app_name() -> Option<String> {
     APP_NAME.with(|n| n.borrow().clone())
 }
 
-/// What [`App::version`] said.
+/// What [`RippletApp::version`] said.
 pub(crate) fn app_version() -> Option<String> {
     APP_VERSION.with(|v| v.borrow().clone())
 }
@@ -826,8 +826,8 @@ pub fn data_dir_for(app: &str) -> Option<std::path::PathBuf> {
 }
 
 /// The running app's data folder (see [`data_dir_for`]), named after its
-/// [`App::app_id`] or title, created if missing. Put databases, caches and
-/// downloads here. `None` before [`App::run`] or if no home folder is known.
+/// [`RippletApp::app_id`] or title, created if missing. Put databases, caches and
+/// downloads here. `None` before [`RippletApp::run`] or if no home folder is known.
 pub fn app_data_dir() -> Option<std::path::PathBuf> {
     let name = APP_NAME.with(|n| n.borrow().clone())?;
     let dir = data_dir_for(&name)?;
@@ -872,8 +872,8 @@ fn prefer_display_gpu() {
     if !installed {
         return;
     }
-    // SAFETY: called at the start of `App::run`, before GPUI starts its
-    // threads. `App::run` tells callers not to use the environment on
+    // SAFETY: called at the start of `RippletApp::run`, before GPUI starts its
+    // threads. `RippletApp::run` tells callers not to use the environment on
     // threads of their own meanwhile.
     unsafe {
         std::env::set_var("VK_LOADER_DRIVERS_SELECT", choice.driver_glob);

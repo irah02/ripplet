@@ -22,18 +22,18 @@ fn plugins_switch_on_and_off_whole(cx: &mut TestAppContext) {
                     );
                     on_cleanup(move || cleaned.update(|c| *c += 1));
                     let double = derived(move || count.get() * 2);
-                    contribute("bar", move || {
+                    add_plugin_view("bar", move || {
                         let selector = format!("double-{}", double.get());
                         div().debug_selector(move || selector.clone()).child("x")
                     });
                 }),
                 Plugin::new("broken", "Broken", || {
-                    contribute("bar", || div().debug_selector(|| "broken".into()));
+                    add_plugin_view("bar", || div().debug_selector(|| "broken".into()));
                     panic!("no luck");
                 }),
             ]);
             out.set(Some(plugins));
-            move |_, _| div().children(slot("bar"))
+            move |_, _| div().children(plugin_views("bar"))
         })
     });
     let plugins = slot_plugins.get().unwrap();

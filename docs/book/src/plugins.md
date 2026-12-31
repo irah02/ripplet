@@ -2,7 +2,7 @@
 
 A plugin is a part of the app that can be switched on and off while it runs.
 Its start function is like a component's setup: it registers commands and
-shortcuts, makes signals and effects, and adds views to the app's *slots*.
+shortcuts, makes signals and effects, and adds views to the places the app has for them.
 Everything it creates belongs to it, so switching it off removes all of it,
 and there is nothing to write for that.
 
@@ -12,15 +12,15 @@ and there is nothing to write for that.
 fn word_count(text: Signal<String>) -> Plugin {
     Plugin::new("word-count", "Word count", move || {
         let words = derived(move || text.with(|t| t.split_whitespace().count()));
-        contribute("status-bar", move || div().child(format!("{} words", words.get())));
+        add_plugin_view("status-bar", move || div().child(format!("{} words", words.get())));
         command::register(Command::new("words.copy", "Copy word count")
             .run(move || clipboard::write_text(words.get().to_string())));
     })
 }
 ```
 
-The app creates its `Plugins` in the root component and says where the slots
-are:
+The app creates its `Plugins` in the root component and says where their
+views go:
 
 ```rust,no_run
 # use ripplet::prelude::*;
@@ -32,7 +32,7 @@ are:
 let plugins = Plugins::new([word_count(text), spell_check(text)]);
 plugins.enable("word-count");
 
-move |_, _| div().child(editor(text)).child(div().flex().children(slot("status-bar")))
+move |_, _| div().child(editor(text)).child(div().flex().children(plugin_views("status-bar")))
 # });
 ```
 

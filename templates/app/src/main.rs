@@ -4,7 +4,7 @@
 use ripplet::prelude::*;
 
 fn main() {
-    App::new("{{app_title}}")
+    RippletApp::new("{{app_title}}")
         .app_id("dev.example.{{crate_name}}")
         .size(720., 480.)
         .run(app);
@@ -15,7 +15,7 @@ fn app() -> Component {
     component_with(|_, cx| {
         // Saved to disk, so the count survives restarts.
         let count = persisted("count", 0i64);
-        set_app_menus(
+        app_menus_once(
             cx,
             vec![
                 AppMenu::new(

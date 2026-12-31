@@ -1,12 +1,12 @@
 //! Background tasks with reactive progress, results and cancellation.
 //!
-//! Use [`task`] for CPU-heavy or blocking work that should report progress
+//! Use [`cancellable_task`] for CPU-heavy or blocking work that should report progress
 //! and can be cancelled:
 //!
 //! ```no_run
 //! # use ripplet::prelude::*;
 //! # fn main() {
-//! let extraction = task(|ctx: TaskCtx| {
+//! let extraction = cancellable_task(|ctx: TaskCtx| {
 //!     for i in 0..100 {
 //!         if ctx.cancelled() {
 //!             return None;
@@ -25,7 +25,7 @@
 //! the returned [`TaskHandle`] cancels the task too, so a component that
 //! keeps the handle has its work stopped when it unmounts.
 //!
-//! [`restartable`] is the "latest wins" variant: it reruns whenever its
+//! [`latest_task`] is the "latest wins" variant: it reruns whenever its
 //! reactive source changes, cancelling the previous run, and publishes only
 //! the newest result. Add [`TaskHandle::debounce`] to wait for a quiet period
 //! before starting, as for a search or filter preview:
@@ -35,7 +35,7 @@
 //! # use std::time::Duration;
 //! # fn main() {
 //! let query = signal(String::new());
-//! let preview = restartable(query, |query, ctx: TaskCtx| {
+//! let preview = latest_task(query, |query, ctx: TaskCtx| {
 //!     if ctx.cancelled() {
 //!         return None;
 //!     }
@@ -56,7 +56,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use ripplet_reactive::{Effect, Memo, ReadSignal, Signal, current_owner, on_cleanup, signal, watch};
 
-use crate::scheduler::{sleep, spawn_background, spawn_local};
+use crate::scheduler::{sleep, spawn_background, spawn_ui};
 
 /// The state of a [`TaskHandle`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -72,7 +72,7 @@ pub enum TaskStatus {
     Failed,
 }
 
-/// Context passed to a [`task`] or [`restartable`] closure running on the
+/// Context passed to a [`cancellable_task`] or [`latest_task`] closure running on the
 /// background executor. Progress updates are delivered to the handle's
 /// reactive signals on the UI thread.
 pub struct TaskCtx {
@@ -102,7 +102,7 @@ impl std::fmt::Debug for TaskCtx {
     }
 }
 
-/// A reactive input that [`restartable`], [`crate::debounced`] and
+/// A reactive input that [`latest_task`], [`crate::debounced`] and
 /// [`crate::throttled`] can watch: a [`Signal`], [`ReadSignal`], [`Memo`], or
 /// any closure that reads signals.
 pub trait TaskSource<S> {
@@ -161,9 +161,9 @@ struct Inner<T: 'static> {
     cancelled: RefCell<Arc<AtomicBool>>,
     /// The background work and its UI-side listener for the current run.
     tasks: RefCell<RunTasks>,
-    /// For [`restartable`]: the effect watching the source.
+    /// For [`latest_task`]: the effect watching the source.
     effect: RefCell<Option<Effect>>,
-    /// For [`restartable`]: the debounce setting, read reactively by the
+    /// For [`latest_task`]: the debounce setting, read reactively by the
     /// effect so calling [`TaskHandle::debounce`] reconfigures it.
     debounce: Option<Signal<Option<Duration>>>,
 }
@@ -196,15 +196,15 @@ impl<T: 'static> TaskHandle<T> {
         self.inner.status.set(TaskStatus::Cancelled);
     }
 
-    /// Delays each [`restartable`] run by `delay`, restarting the debounce
-    /// timer whenever the source changes. Has no effect on a single [`task`].
+    /// Delays each [`latest_task`] run by `delay`, restarting the debounce
+    /// timer whenever the source changes. Has no effect on a single [`cancellable_task`].
     ///
     /// ```no_run
     /// # use ripplet::prelude::*;
     /// # use std::time::Duration;
     /// # fn main() {
     /// # let query = signal(String::new());
-    /// let preview = restartable(query, |query, ctx: TaskCtx| {
+    /// let preview = latest_task(query, |query, ctx: TaskCtx| {
     ///     if ctx.cancelled() { return None }
     ///     Some(query.len())
     /// })
@@ -294,7 +294,7 @@ fn begin_run<T: Send + 'static>(
 
     let generation = inner.generation.get();
     let weak = Rc::downgrade(inner);
-    let timer = spawn_local(async move {
+    let timer = spawn_ui(async move {
         sleep(delay).await;
         let Some(inner) = weak.upgrade() else { return };
         if inner.generation.get() != generation || inner.cancelled.borrow().load(Ordering::Acquire) {
@@ -341,7 +341,7 @@ fn start_run<T: Send + 'static>(
     });
 
     let listener_weak = Rc::downgrade(inner);
-    let listener = spawn_local(async move {
+    let listener = spawn_ui(async move {
         while let Some(event) = rx.next().await {
             let Some(inner) = listener_weak.upgrade() else { break };
             if inner.generation.get() != generation || inner.cancelled.borrow().load(Ordering::Acquire) {
@@ -390,7 +390,7 @@ fn start_run<T: Send + 'static>(
 /// ```no_run
 /// # use ripplet::prelude::*;
 /// # fn main() {
-/// let t = task(|ctx: TaskCtx| {
+/// let t = cancellable_task(|ctx: TaskCtx| {
 ///     for i in 0..100 {
 ///         if ctx.cancelled() {
 ///             return None;
@@ -401,7 +401,9 @@ fn start_run<T: Send + 'static>(
 /// });
 /// # }
 /// ```
-pub fn task<T: Send + 'static>(work: impl FnOnce(TaskCtx) -> Option<T> + Send + 'static) -> TaskHandle<T> {
+pub fn cancellable_task<T: Send + 'static>(
+    work: impl FnOnce(TaskCtx) -> Option<T> + Send + 'static,
+) -> TaskHandle<T> {
     let inner = new_inner(None);
     begin_run(&inner, work, None);
     TaskHandle { inner }
@@ -421,7 +423,7 @@ pub fn task<T: Send + 'static>(work: impl FnOnce(TaskCtx) -> Option<T> + Send + 
 /// # use std::time::Duration;
 /// # fn main() {
 /// let query = signal(String::new());
-/// let preview = restartable(query, |query, ctx: TaskCtx| {
+/// let preview = latest_task(query, |query, ctx: TaskCtx| {
 ///     if ctx.cancelled() {
 ///         return None;
 ///     }
@@ -431,7 +433,7 @@ pub fn task<T: Send + 'static>(work: impl FnOnce(TaskCtx) -> Option<T> + Send + 
 /// # }
 /// # fn filter_previews(query: &str) -> Vec<String> { vec![query.to_owned()] }
 /// ```
-pub fn restartable<S, T, F>(source: impl TaskSource<S> + 'static, work: F) -> TaskHandle<T>
+pub fn latest_task<S, T, F>(source: impl TaskSource<S> + 'static, work: F) -> TaskHandle<T>
 where
     S: Clone + PartialEq + Send + 'static,
     T: Send + 'static,

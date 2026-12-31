@@ -21,7 +21,7 @@ Give the app a stable id and a title:
 ```rust,no_run
 # use ripplet::prelude::*;
 # fn app() -> Component { component(|| |_, _| div()) }
-App::new("Notes").app_id("com.example.Notes").run(app);
+RippletApp::new("Notes").app_id("com.example.Notes").run(app);
 ```
 
 * The **title** is the window title and the name notifications show.
@@ -82,7 +82,7 @@ people's Macs without warnings, sign it with a Developer ID certificate
 (`codesign`) and notarize it (`xcrun notarytool`), then ship it in a
 `.dmg` or `.zip`.
 
-`set_app_menus` becomes the native menu bar there; `menu_bar()` draws
+`app_menus_once` becomes the native menu bar there; `menu_bar()` draws
 nothing, so the same code works on every platform.
 
 ## Windows

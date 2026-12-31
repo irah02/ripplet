@@ -3,9 +3,9 @@
 | You want to | Use |
 | --- | --- |
 | load a value, and load it again when something changes | `resource` |
-| compute it again on a background thread, where only the newest result counts | `restartable` |
-| do one long piece of work, with progress and Cancel | `task` |
-| `await` something on the UI thread, and set signals | `spawn_local` |
+| compute it again on a background thread, where only the newest result counts | `latest_task` |
+| do one long piece of work, with progress and Cancel | `cancellable_task` |
+| `await` something on the UI thread, and set signals | `spawn_ui` |
 | the same, but only while a document or a window exists | `spawn_for` |
 | get slow work off the UI thread, inside one of the above | `spawn_background` |
 | receive what another thread or a library sends | `channel` or `listen` |
@@ -68,7 +68,7 @@ let textures = resource(|| (), |_| async {
 });
 ```
 
-`spawn_local(future)` runs a future on the UI thread (it may read and write
+`spawn_ui(future)` runs a future on the UI thread (it may read and write
 signals), and `sleep(duration)` is a timer. Keep the returned task alive, or
 `.detach()` it, or drop it in `on_cleanup` to cancel.
 
@@ -92,14 +92,14 @@ spawn_for(images, async move {
 ### Tasks with progress and cancellation
 
 For synchronous work that reports progress and can be stopped — extracting a
-batch of PDF pages, decoding many files — use `task`. It runs on the
+batch of PDF pages, decoding many files — use `cancellable_task`. It runs on the
 background executor and returns a reactive handle:
 
 ```rust,no_run
 # use ripplet::prelude::*;
 # fn extract_page(_: usize) {}
 # let (n, pages) = (3, 3);
-let extraction = task(move |ctx: TaskCtx| {
+let extraction = cancellable_task(move |ctx: TaskCtx| {
     for i in 0..n {
         if ctx.cancelled() {
             return None;
@@ -122,10 +122,10 @@ handle in a component setup (and move it into render, or store it in a signal)
 and the work stops when the component unmounts. Check `ctx.cancelled()`
 between chunks so the background thread returns quickly.
 
-### Latest wins: `restartable`
+### Latest wins: `latest_task`
 
 When only the newest result matters — filter previews while typing, search
-results, a rendered page after zooming — `restartable(source, work)` reruns
+results, a rendered page after zooming — `latest_task(source, work)` reruns
 whenever `source` changes, cancels the previous run, and never publishes a
 stale result:
 
@@ -134,7 +134,7 @@ stale result:
 # use std::time::Duration;
 # fn filter_previews(_: &str) -> Vec<u8> { vec![] }
 let query = signal(String::new());
-let previews = restartable(query, |query, ctx: TaskCtx| {
+let previews = latest_task(query, |query, ctx: TaskCtx| {
     if ctx.cancelled() {
         return None;
     }
@@ -147,7 +147,7 @@ let previews = restartable(query, |query, ctx: TaskCtx| {
 `.debounce(..)` a run starts as soon as the source changes; with it, rapid
 changes coalesce and the run starts after the quiet period. The handle has
 the same `progress()`, `status()`, `result()` and `cancel()` methods as
-`task`, and cancels the current run when dropped.
+`cancellable_task`, and cancels the current run when dropped.
 
 ## Data from other threads: `channel` and `listen`
 

@@ -28,7 +28,7 @@ pub fn mount(cx: &mut TestAppContext, root: impl FnOnce() -> Component + 'static
     vcx
 }
 
-/// Like [`mount`], plus the toast layer [`crate::App`] adds.
+/// Like [`mount`], plus the toast layer [`crate::RippletApp`] adds.
 pub fn mount_app(
     cx: &mut TestAppContext,
     root: impl FnOnce() -> Component + 'static,
@@ -159,15 +159,18 @@ pub fn trace() -> Trace {
     Trace::start()
 }
 
-/// Plays a [`Recording`](crate::recorder::Recording) to the mounted app: sets
+/// Plays a [`Recording`](crate::flight_recorder::Recording) to the mounted app: sets
 /// the tracked signals as they were, runs each command, and compares what
 /// they did with the recording. Fails at the first step that goes
 /// differently, saying how.
 ///
 /// A command that panicked when recorded is run too, so the test panics until
 /// the bug is fixed.
-pub fn replay(cx: &mut VisualTestContext, recording: &crate::recorder::Recording) -> Result<(), String> {
-    crate::recorder::replay(recording, |what| {
+pub fn replay(
+    cx: &mut VisualTestContext,
+    recording: &crate::flight_recorder::Recording,
+) -> Result<(), String> {
+    crate::flight_recorder::replay(recording, |what| {
         let _step = crate::trace::step(|| format!("replay({what})"));
         cx.run_until_parked();
     })

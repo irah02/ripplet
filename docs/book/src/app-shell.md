@@ -1,12 +1,12 @@
 # Fonts, theming and the app shell
 
-## `App`
+## `RippletApp`
 
 ```rust,no_run
 # use ripplet::prelude::*;
 # macro_rules! include_bytes { ($path:literal) => { b"" } }
 # fn root() -> Component { component(|| |_, _| div()) }
-App::new("Atlas")
+RippletApp::new("Atlas")
     .app_id("dev.example.Atlas")     // Wayland app_id / X11 WM_CLASS, persistence folder
     .size(1200., 800.)
     .theme(Theme::light())
@@ -45,7 +45,7 @@ doesn't break your code.
 
 ## Default font
 
-`App::font_family("Inter")` sets the font every text inherits. Without it,
+`RippletApp::font_family("Inter")` sets the font every text inherits. Without it,
 macOS and Windows use the system UI font; on Linux, where GPUI's system font
 often doesn't resolve, Ripplet picks the first installed of Inter, Noto Sans,
 Cantarell, Ubuntu, DejaVu Sans, Liberation Sans, Roboto and Open Sans.
@@ -97,12 +97,12 @@ for the whole app says so: `Command::new("app.quit", "Quit").in_every_window()`.
 
 `NewWindow::remember("settings")` opens a window where it was last time, with
 the size it had, maximized or full screen if it was. For the app's first
-window, it is `App::remember_window()`:
+window, it is `RippletApp::remember_window()`:
 
 ```rust,no_run
 # use ripplet::prelude::*;
 # fn root() -> Component { component(|| |_, _| div()) }
-App::new("Notes").size(900., 600.).remember_window().run(root);
+RippletApp::new("Notes").size(900., 600.).remember_window().run(root);
 ```
 
 The size you give is for the first time. If the display is gone, or smaller
@@ -111,7 +111,7 @@ state come back: there, the desktop alone decides where windows go.
 
 ## Application menus
 
-`set_app_menus(cx, menus)` sets the app's menus from `AppMenu`s of the
+`app_menus_once(cx, menus)` sets the app's menus from `AppMenu`s of the
 same `MenuItem`s as `menu` and `context_menu`. On macOS they become the
 native menu bar. Linux and Windows have no native application menu bar,
 so put `menu_bar()` at the top of your window: it draws the same menus
@@ -125,7 +125,7 @@ there, and nothing on macOS.
 # fn body() -> Div { div() }
 # let state = State;
 component_with(move |_, cx| {
-    set_app_menus(cx, vec![
+    app_menus_once(cx, vec![
         AppMenu::new("File", vec![
             MenuItem::new("New chat", move || state.new_chat()).keys("mod-n"),
             MenuItem::separator(),
@@ -137,7 +137,7 @@ component_with(move |_, cx| {
 # ;
 ```
 
-Native menus don't follow signals by themselves: call `set_app_menus`
+Native menus don't follow signals by themselves: call `app_menus_once`
 again when labels or `disabled` states should change, or use `app_menus`,
 which does. `keys` shows a shortcut beside the item; it doesn't make it (use
 `shortcut` or a command for that).

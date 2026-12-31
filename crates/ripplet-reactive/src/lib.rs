@@ -4,8 +4,8 @@
 //!
 //! | Solid                | ripplet-reactive               |
 //! |----------------------|-----------------------------|
-//! | `createSignal`       | [`signal`] / [`create_signal`] |
-//! | `createMemo`         | [`memo`] / [`derived`]      |
+//! | `createSignal`       | [`signal`] / [`split_signal`] |
+//! | `createMemo`         | [`derived_with_previous`] / [`derived`]      |
 //! | `createEffect`       | [`effect`] / [`watch`]      |
 //! | `createRoot`         | [`Root::new`]               |
 //! | `onCleanup`          | [`on_cleanup`]              |
@@ -119,10 +119,17 @@ pub fn signal<T: 'static>(value: T) -> Signal<T> {
     Signal { id, _ty: PhantomData }
 }
 
-/// Solid-style split signal: `let (count, set_count) = create_signal(0);`
+/// Solid-style split signal: `let (count, set_count) = split_signal(0);`
+#[track_caller]
+pub fn split_signal<T: 'static>(value: T) -> (ReadSignal<T>, WriteSignal<T>) {
+    signal(value).split()
+}
+
+/// Renamed to [`split_signal`].
+#[deprecated(since = "3.0.0", note = "renamed to `split_signal`")]
 #[track_caller]
 pub fn create_signal<T: 'static>(value: T) -> (ReadSignal<T>, WriteSignal<T>) {
-    signal(value).split()
+    split_signal(value)
 }
 
 impl<T: 'static> Signal<T> {
@@ -348,7 +355,7 @@ impl<T> Copy for Memo<T> {}
 
 /// A memo that receives its previous value (Solid's `createMemo(prev => ...)`).
 #[track_caller]
-pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Memo<T> {
+pub fn derived_with_previous<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Memo<T> {
     let made = std::panic::Location::caller();
     let recompute: runtime::Recompute = Rc::new(move |cell: &RefCell<Box<dyn Any>>| {
         let mismatch = "ripplet: memo type mismatch";
@@ -378,10 +385,17 @@ pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Me
     Memo { id, _ty: PhantomData }
 }
 
+/// Renamed to [`derived_with_previous`].
+#[deprecated(since = "3.0.0", note = "renamed to `derived_with_previous`; `derived` is the one without")]
+#[track_caller]
+pub fn memo<T: PartialEq + 'static>(f: impl Fn(Option<&T>) -> T + 'static) -> Memo<T> {
+    derived_with_previous(f)
+}
+
 /// Shorthand for a memo that ignores its previous value.
 #[track_caller]
 pub fn derived<T: PartialEq + 'static>(f: impl Fn() -> T + 'static) -> Memo<T> {
-    memo(move |_| f())
+    derived_with_previous(move |_| f())
 }
 
 impl<T: 'static> Memo<T> {
@@ -653,7 +667,7 @@ pub struct NodeStats {
     pub scopes: usize,
     /// Signals created with [`signal`] (including store and map entries).
     pub signals: usize,
-    /// Memos created with [`memo`] or [`derived`].
+    /// Memos created with [`derived_with_previous`] or [`derived`].
     pub memos: usize,
     /// Effects created with [`effect`] or [`watch`].
     pub effects: usize,
@@ -675,7 +689,7 @@ pub enum NodeKind {
     Scope,
     /// A writable value: [`signal`].
     Signal,
-    /// A cached derived value: [`memo`] or [`derived`].
+    /// A cached derived value: [`derived_with_previous`] or [`derived`].
     Memo,
     /// A side effect that re-runs on change: [`effect`] or [`watch`].
     Effect,

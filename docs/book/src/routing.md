@@ -7,7 +7,7 @@
 # fn product(_: String) -> Div { div() }
 # fn docs(_: String) -> Div { div() }
 # fn not_found(_: &str) -> Div { div() }
-App::new("Shop").run(|| {
+RippletApp::new("Shop").run(|| {
     Router::new()
         .route("/", |_| home())
         .route("/products/:id", |p| product(p.get("id").unwrap()))

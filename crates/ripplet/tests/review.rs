@@ -41,7 +41,7 @@ fn showing_a_number_field_does_not_round_its_value(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn inspecting_a_number_does_not_change_it(cx: &mut TestAppContext) {
-    #[derive(Store, Inspect, Clone, PartialEq)]
+    #[derive(FieldStore, Inspect, Clone, PartialEq)]
     struct Precise {
         ratio: f64,
         id: i64,

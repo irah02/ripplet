@@ -102,7 +102,7 @@ where
 {
     let owner = current_owner();
     let handler = Rc::new(RefCell::new(handler));
-    let task = crate::spawn_local(async move {
+    let task = crate::spawn_ui(async move {
         // Fused: the drain below can see the end, and polling again after it
         // panics for some streams.
         let mut stream = Box::pin(stream.fuse());
@@ -174,7 +174,7 @@ mod tokio_support {
     }
 
     /// Runs `future` on tokio right away; `.await` the result from UI code
-    /// (a [`crate::spawn_local`] task, a resource fetcher, an event handler's
+    /// (a [`crate::spawn_ui`] task, a resource fetcher, an event handler's
     /// task). A panic in `future` is resumed where the result is awaited.
     ///
     /// ```no_run

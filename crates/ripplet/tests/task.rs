@@ -1,5 +1,5 @@
 //! Headless tests for background tasks: progress, cancellation and
-//! latest-wins restartable work.
+//! latest-wins latest_task work.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,7 +17,7 @@ fn quiet_panics() {
 fn task_reports_progress_status_and_result_in_render(cx: &mut TestAppContext) {
     let cx = mount(cx, || {
         component(|| {
-            let extraction = task(|ctx: TaskCtx| {
+            let extraction = cancellable_task(|ctx: TaskCtx| {
                 for i in 1..=4 {
                     if ctx.cancelled() {
                         return None;
@@ -45,7 +45,7 @@ fn dropping_a_task_handle_cancels_it(cx: &mut TestAppContext) {
     let cx = mount(cx, || component(|| move |_, _| div().size(px(10.))));
     let ran = Arc::new(AtomicBool::new(false));
     let ran_work = ran.clone();
-    let handle = task(move |ctx: TaskCtx| {
+    let handle = cancellable_task(move |ctx: TaskCtx| {
         if ctx.cancelled() {
             return None;
         }
@@ -60,7 +60,7 @@ fn dropping_a_task_handle_cancels_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn cancel_marks_the_status_and_ignores_the_result(cx: &mut TestAppContext) {
     let cx = mount(cx, || component(|| move |_, _| div().size(px(10.))));
-    let handle = task(|ctx: TaskCtx| {
+    let handle = cancellable_task(|ctx: TaskCtx| {
         if ctx.cancelled() {
             return None;
         }
@@ -77,7 +77,7 @@ fn cancel_marks_the_status_and_ignores_the_result(cx: &mut TestAppContext) {
 fn task_panic_marks_it_failed(cx: &mut TestAppContext) {
     quiet_panics();
     let cx = mount(cx, || component(|| move |_, _| div().size(px(10.))));
-    let handle = task(|_ctx: TaskCtx| -> Option<u32> { panic!("work exploded") });
+    let handle = cancellable_task(|_ctx: TaskCtx| -> Option<u32> { panic!("work exploded") });
     settle(cx);
     assert_eq!(handle.status(), TaskStatus::Failed);
     assert_eq!(handle.result(), None);
@@ -89,7 +89,7 @@ fn restartable_cancels_previous_runs_and_publishes_the_latest_result(cx: &mut Te
     let source = signal(1u32);
     let runs = Arc::new(Mutex::new(Vec::new()));
     let runs_work = runs.clone();
-    let handle = restartable(source, move |value, ctx: TaskCtx| {
+    let handle = latest_task(source, move |value, ctx: TaskCtx| {
         if ctx.cancelled() {
             return None;
         }
@@ -110,7 +110,7 @@ fn restartable_debounce_waits_for_a_quiet_period(cx: &mut TestAppContext) {
     let source = signal(1u32);
     let runs = Arc::new(Mutex::new(Vec::new()));
     let runs_work = runs.clone();
-    let handle = restartable(
+    let handle = latest_task(
         move || source.get(),
         move |value, ctx: TaskCtx| {
             if ctx.cancelled() {
@@ -149,7 +149,7 @@ fn progress_reported_in_a_tight_loop_reaches_the_ui_coalesced(cx: &mut TestAppCo
     static DONE: AtomicBool = AtomicBool::new(false);
     let cx = mount(cx, || {
         component(|| {
-            let work = std::rc::Rc::new(task(|ctx: TaskCtx| {
+            let work = std::rc::Rc::new(cancellable_task(|ctx: TaskCtx| {
                 for i in 0..=200_000u32 {
                     ctx.progress(i as f32 / 200_000.0);
                 }
@@ -191,7 +191,7 @@ fn the_first_run_is_debounced_too(cx: &mut TestAppContext) {
     let cx = mount(cx, || component(|| move |_, _| div().size(px(10.))));
     let (runs, source) = (Arc::new(Mutex::new(0)), signal(1u32));
     let count = runs.clone();
-    let handle = restartable(source, move |value, _| {
+    let handle = latest_task(source, move |value, _| {
         *count.lock().unwrap() += 1;
         Some(value)
     })
@@ -209,7 +209,7 @@ fn a_task_stops_with_its_scope_even_if_the_handle_stays(cx: &mut TestAppContext)
     let ran = Arc::new(AtomicBool::new(false));
     let ran_work = ran.clone();
     let (root, _handle) = ripplet::reactive::Root::new(|| {
-        task(move |ctx: TaskCtx| {
+        cancellable_task(move |ctx: TaskCtx| {
             ran_work.store(!ctx.cancelled(), Ordering::SeqCst);
             Some(1u32)
         })

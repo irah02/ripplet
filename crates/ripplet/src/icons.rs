@@ -824,7 +824,7 @@ fn file(name: &str) -> Option<&'static [u8]> {
 }
 
 /// Serves Ripplet's assets (the icons), then falls back to the app's own
-/// asset source, if it set one with [`App::assets`](crate::App::assets).
+/// asset source, if it set one with [`RippletApp::assets`](crate::RippletApp::assets).
 /// Ripplet's icons, then each further source in order (the app's own
 /// assets first). A source that fails or has nothing for a path passes it
 /// on; the last failure is reported if none had it.

@@ -7,18 +7,18 @@
 //!
 //! ```no_run
 //! # use ripplet::prelude::*;
-//! # use ripplet::recorder;
+//! # use ripplet::flight_recorder;
 //! fn app() -> Component {
 //!     component(|| {
 //!         let cart = signal(Vec::<String>::new());
-//!         recorder::track("cart", cart);
+//!         flight_recorder::track("cart", cart);
 //!         // …
 //! #       |_, _| div()
 //!     })
 //! }
 //!
 //! fn main() {
-//!     App::new("Shop").flight_recorder(true).run(app);
+//!     RippletApp::new("Shop").flight_recorder(true).run(app);
 //! }
 //! ```
 //!
@@ -252,7 +252,7 @@ pub fn is_on() -> bool {
 }
 
 /// Turns the recorder on, for this thread's app. An app does it with
-/// [`App::flight_recorder`](crate::App::flight_recorder).
+/// [`RippletApp::flight_recorder`](crate::RippletApp::flight_recorder).
 pub fn start() {
     if is_on() {
         return;

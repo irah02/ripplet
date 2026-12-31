@@ -7,7 +7,7 @@
 //! ```no_run
 //! # use ripplet::prelude::*;
 //! use ripplet::gpui::Task;
-//! use ripplet::recovery::{self, Backup, Recoverable, Snapshot};
+//! use ripplet::crash_recovery::{self, Backup, Recoverable, Snapshot};
 //! # use ripplet::unsaved::{self, Documents, Saved};
 //! # #[derive(Clone, Copy)]
 //! # struct Notes { open: SignalMap<u32, String>, changed: SignalMap<u32, bool> }
@@ -38,7 +38,7 @@
 //!         let notes = Notes { open: signal_map(), changed: signal_map() };
 //!         let guard = unsaved::guard(notes);
 //!         guard.watch(window, cx);
-//!         let recovery = recovery::start(notes);
+//!         let recovery = crash_recovery::start(notes);
 //!         move |_, _| div().size_full().child(guard.dialog()).child(recovery.dialog())
 //!     })
 //! }
@@ -78,7 +78,7 @@ use serde_json::Value;
 use crate::ui::{Variant, button, use_theme};
 use crate::unsaved::Documents;
 use crate::{
-    Component, Signal, batch, effect, modal, on_cleanup, signal, sleep, spawn_background, spawn_local, toast,
+    Component, Signal, batch, effect, modal, on_cleanup, signal, sleep, spawn_background, spawn_ui, toast,
     untrack,
 };
 
@@ -205,7 +205,7 @@ fn start_at<D: Recoverable>(root: Option<PathBuf>, documents: D) -> Recovery<D> 
         }
         untrack(|| state.forget_finished());
     });
-    let task = spawn_local(async move {
+    let task = spawn_ui(async move {
         let mut failing = false;
         loop {
             sleep(recovery.every.get_untracked()).await;
@@ -398,7 +398,7 @@ impl<D: Recoverable> Recovery<D> {
     /// those that couldn't be; the others are safe.
     pub fn back_up(&self) -> Task<Result<(), String>> {
         let state = self.state.get_untracked();
-        spawn_local(async move {
+        spawn_ui(async move {
             let Some(store) = state.store.clone() else {
                 return Err("there is no folder for it".into());
             };
@@ -449,7 +449,7 @@ impl<D: Recoverable> Recovery<D> {
         }
         self.restoring.set(true);
         let (recovery, state) = (*self, self.state.get_untracked());
-        spawn_local(async move {
+        spawn_ui(async move {
             let (mut opened, mut failed, mut errors) = (Vec::new(), Vec::new(), Vec::new());
             for offer in recovery.offers.get_untracked() {
                 let from = offer.clone();
