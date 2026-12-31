@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
-[Semantic Versioning](https://semver.org/). What 2.x promises, and how GPUI upgrades are versioned, is in
+[Semantic Versioning](https://semver.org/). What 3.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
 
 ## [3.0.0] - Unreleased

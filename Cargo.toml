@@ -5,7 +5,7 @@ members = ["crates/ripplet-reactive", "crates/ripplet-macros", "crates/ripplet",
 exclude = ["templates"]
 
 [workspace.package]
-version = "2.4.3"
+version = "3.0.0"
 edition = "2024"
 # Checked by the `msrv` CI job. See docs/book/src/stability.md.
 rust-version = "1.100"
@@ -20,8 +20,8 @@ gpui = "0.3.0"
 gpui_platform_apple = { version = "0.3.0", features = ["font-kit"] }
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11", "font-kit"] }
 futures = "0.3"
-ripplet-reactive = { path = "crates/ripplet-reactive", version = "2.4.3" }
-ripplet-macros = { path = "crates/ripplet-macros", version = "2.4.3" }
+ripplet-reactive = { path = "crates/ripplet-reactive", version = "3.0.0" }
+ripplet-macros = { path = "crates/ripplet-macros", version = "3.0.0" }
 
 # Dependencies (GPUI, renderer) are optimised even in debug builds so apps
 # stay smooth during development; our own crates still compile fast.
