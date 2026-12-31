@@ -67,6 +67,25 @@ databases, caches and downloads next to it:
 let db = ripplet::app_data_dir().expect("no home folder").join("app.db");
 ```
 
+## Files opened from the desktop
+
+On Linux and Windows, a file opened with your app arrives as an argument
+(`std::env::args_os()`). On macOS it never does: Finder tells the running app,
+also about the file it is started with. `on_open_files` hears of those, once
+the first window is open:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# fn root() -> Component { component(|| |_, _| div()) }
+App::new("Viewer")
+    .on_open_files(|files| {
+        for file in files {
+            ripplet::command::trigger("file.open", Args::new().with("path", file));
+        }
+    })
+    .run(root);
+```
+
 ## More windows
 
 `open_window(cx, NewWindow::new(title), root)` opens another window from

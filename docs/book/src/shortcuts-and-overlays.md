@@ -40,6 +40,10 @@ modal(confirm, "Delete project?", move || {
 The dialog is open while the signal is true. Escape and a click on the backdrop
 close it. Its title and body stay current as the parent re-renders.
 
+`wide_modal(open, title, max_width, body)` is a `modal` that may grow wider
+than 560 pixels, for a grid or a picker. Both stay inside the window, and
+scroll when it is too small for them.
+
 ## Toasts
 
 ```rust,no_run

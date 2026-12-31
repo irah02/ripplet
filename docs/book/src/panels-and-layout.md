@@ -29,6 +29,32 @@ split("main", sidebar, file_tree(), editor())
 * Splits nest: a vertical split inside the second pane of a horizontal one
   gives the classic three-panel layout.
 
+### Panes that make room for each other
+
+With a panel on each side, dragging one wide can squeeze the page between
+them. `fit_panes` keeps a least width free: the pane dragged last gets the
+size it was dragged to, the others shrink as far as their least, and grow back
+when there is room again:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# fn files() -> Div { div() }
+# fn page() -> Div { div() }
+# fn notes() -> Div { div() }
+# component(|| {
+let (left, right) = (signal(240.0f32), signal(320.0f32)); // in setup
+let space = fit_panes(
+    || window_size().0 - 400., // the page keeps 400 pixels
+    vec![FitPane::new(left, 160., 480.), FitPane::new(right, 200., 900.)],
+);
+
+move |_, _| {
+    let main = split("left", left, files(), page()).min(160.).max(space.most(0));
+    split("right", right, main, notes()).size_second().min(200.).max(space.most(1))
+}
+# });
+```
+
 ## Tabs
 
 `tab_bar(id, value, tabs)` switches a `Signal<T>` between tabs. Render the
