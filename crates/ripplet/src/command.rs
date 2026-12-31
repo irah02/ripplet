@@ -556,7 +556,7 @@ pub(crate) fn run_automated(id: &str, args: Args) -> CommandResult {
         }
     }
     // As for one that doesn't exist.
-    if !commands().iter().any(|c| c.id == id && c.automatable) {
+    if !find(id).is_some_and(|c| c.info().automatable) {
         return Err(format!("no command `{id}`"));
     }
     let _reset = Reset(AUTOMATED.with(|a| a.replace(true)));
@@ -583,15 +583,16 @@ pub(crate) fn report(result: CommandResult) {
     }
 }
 
-/// Every registered command (the newest per id), sorted by category and
-/// label. Reactive: re-runs when commands come and go, or when the
+/// Every registered command, sorted by category and label. Of several with one
+/// id it is the one [`run`] would take: that of the window the user is in, else
+/// the newest. Reactive: re-runs when commands come and go, or when the
 /// `enabled_when` conditions read change.
 pub fn commands() -> Vec<CommandInfo> {
     revision().get();
-    let all: Vec<Command> = REGISTRY.with(|r| r.borrow().iter().map(|e| e.command.clone()).collect());
-    let mut seen = std::collections::HashSet::new();
-    let mut infos: Vec<CommandInfo> =
-        all.iter().rev().filter(|c| seen.insert(c.id.clone())).map(Command::info).collect();
+    let ids: std::collections::HashSet<SharedString> =
+        REGISTRY.with(|r| r.borrow().iter().map(|e| e.command.id.clone()).collect());
+    let found: Vec<Command> = ids.iter().filter_map(|id| find(id)).collect();
+    let mut infos: Vec<CommandInfo> = found.iter().map(Command::info).collect();
     infos.sort_by(|a, b| (&a.category, &a.label).cmp(&(&b.category, &b.label)));
     infos
 }

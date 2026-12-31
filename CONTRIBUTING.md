@@ -41,7 +41,7 @@ Ripplet follows SemVer for its own API (see the book's *Stability and versioning
 
 ## Releasing
 
-1. `cargo semver-checks -p ripplet -p ripplet-reactive` passes.
+1. `cargo semver-checks -p ripplet -p ripplet-reactive -p ripplet-gpui-component -p ripplet-update` passes.
 2. Version bumped in the workspace `Cargo.toml` (there also for `ripplet-reactive` and `ripplet-macros`, and for `ripplet` in the `Cargo.toml` of `ripplet-update` and `ripplet-gpui-component`), and for a new major version in the README, the guide, the site and `templates/app`.
 3. `CHANGELOG.md`: move *Unreleased* under the new version and date.
 4. Publish `ripplet-reactive`, then `ripplet-macros`, then `ripplet`, then

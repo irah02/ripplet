@@ -93,6 +93,23 @@ thread_local! {
     static REGISTRY: RefCell<Option<Registry>> = const { RefCell::new(None) };
 }
 
+impl Registry {
+    /// Keeps `menus` and what their items run; gives them for the native bar.
+    fn run_instead(&mut self, menus: Vec<AppMenu>) -> Vec<gpui::Menu> {
+        let mac = cfg!(target_os = "macos");
+        let shown = if mac { mac_menus(menus.clone()) } else { menus.clone() };
+        self.menus = menus;
+        self.actions.clear();
+        let actions = &mut self.actions;
+        shown.iter().map(|m| gpui::Menu::new(m.name.clone()).items(native_items(&m.items, actions))).collect()
+    }
+
+    /// The items of the menu at `i` in the window's own bar, as they are now.
+    fn items(&self, i: usize) -> Vec<MenuItem> {
+        self.menus.iter().filter(|m| !m.application).nth(i).map(|m| m.items.clone()).unwrap_or_default()
+    }
+}
+
 fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
     REGISTRY.with(|r| {
         let mut r = r.borrow_mut();
@@ -176,18 +193,25 @@ fn mac_menus(mut menus: Vec<AppMenu>) -> Vec<AppMenu> {
 /// Has the native menus show the shortcuts of `actions`. The keys reach the
 /// app's own shortcuts before these bindings.
 fn bind_shown_keys(actions: &[(Action, Option<SharedString>)], cx: &mut gpui::App) {
-    thread_local! {
-        static BOUND: RefCell<HashSet<(usize, SharedString)>> = RefCell::default();
-    }
-    let new = actions.iter().enumerate().filter_map(|(id, (_, keys))| {
-        let keys = keys.clone()?;
-        // One that types text stays with the text fields.
-        if !["mod-", "cmd-", "ctrl-"].iter().any(|m| keys.to_lowercase().contains(m)) {
-            return None;
-        }
-        BOUND.with_borrow_mut(|b| b.insert((id, keys.clone()))).then_some((id, keys))
-    });
+    /// What this app has bound already.
+    #[derive(Default)]
+    struct Bound(HashSet<(usize, SharedString)>);
+    impl gpui::Global for Bound {}
+    let bound = &mut cx.default_global::<Bound>().0;
+    let new: Vec<_> = actions
+        .iter()
+        .enumerate()
+        .filter_map(|(id, (_, keys))| {
+            let keys = keys.clone()?;
+            // One that types text stays with the text fields.
+            if !["mod-", "cmd-", "ctrl-"].iter().any(|m| keys.to_lowercase().contains(m)) {
+                return None;
+            }
+            bound.insert((id, keys.clone())).then_some((id, keys))
+        })
+        .collect();
     let bindings: Vec<_> = new
+        .into_iter()
         .map(|(id, keys)| {
             let native = keys.to_lowercase().replace("mod-", "cmd-").replace("option-", "alt-");
             let outside_text = Some("!RippletInput");
@@ -207,16 +231,7 @@ fn bind_shown_keys(actions: &[(Action, Option<SharedString>)], cx: &mut gpui::Ap
 /// signals made in that window are gone: use only state made outside it.
 pub fn app_menus_once(cx: &mut gpui::App, menus: Vec<AppMenu>) {
     let mac = cfg!(target_os = "macos");
-    let shown = if mac { mac_menus(menus.clone()) } else { menus.clone() };
-    let (native, revision) = with_registry(|r| {
-        r.actions.clear();
-        let native: Vec<gpui::Menu> = shown
-            .iter()
-            .map(|m| gpui::Menu::new(m.name.clone()).items(native_items(&m.items, &mut r.actions)))
-            .collect();
-        r.menus = menus;
-        (native, r.revision)
-    });
+    let (native, revision) = with_registry(|r| (r.run_instead(menus), r.revision));
     // Outside the registry's borrow: this may run effects that read the menus.
     revision.update(|n| *n += 1);
     if mac {
@@ -226,7 +241,7 @@ pub fn app_menus_once(cx: &mut gpui::App, menus: Vec<AppMenu>) {
     cx.set_menus(native);
 }
 
-/// What people see of a menu: its name and each item's label, hint,
+/// What people see of a menu: its name and each item's label, hint, keys,
 /// disabled and danger state.
 type MenuShape = (SharedString, Vec<ItemShape>);
 
@@ -234,6 +249,7 @@ type MenuShape = (SharedString, Vec<ItemShape>);
 struct ItemShape {
     label: SharedString,
     hint: Option<SharedString>,
+    keys: Option<SharedString>,
     disabled: bool,
     danger: bool,
     children: Vec<ItemShape>,
@@ -245,6 +261,7 @@ fn shapes(items: &[MenuItem]) -> Vec<ItemShape> {
         .map(|i| ItemShape {
             label: i.label.clone(),
             hint: i.hint.clone(),
+            keys: i.keys.clone(),
             disabled: i.disabled,
             danger: i.danger,
             children: shapes(&i.children),
@@ -255,7 +272,8 @@ fn shapes(items: &[MenuItem]) -> Vec<ItemShape> {
 /// Keeps the application's menus up to date: `build` runs now and again
 /// whenever a signal it read changes, such as a command's
 /// [`enabled_when`](crate::Command::enabled_when) condition or a command
-/// appearing. Menus are only replaced when something visible changed.
+/// appearing. Menus are only replaced when something visible changed; what the
+/// items do is always that of the last build.
 /// Lives as long as the current component or scope.
 ///
 /// ```no_run
@@ -271,14 +289,19 @@ pub fn app_menus(cx: &mut gpui::App, build: impl Fn() -> Vec<AppMenu> + 'static)
     ripplet_reactive::effect(move || {
         let menus = build();
         let shape: Vec<_> = menus.iter().map(|m| (m.name.clone(), shapes(&m.items))).collect();
-        if last.as_ref() == Some(&shape) {
-            return;
-        }
+        let same = last.as_ref() == Some(&shape);
         last = Some(shape);
         // Not inside whatever update triggered this effect: GPUI's app is
         // borrowed there.
         let app = app.clone();
-        crate::spawn_local(async move { app.update(|cx| app_menus_once(cx, menus)) }).detach();
+        crate::spawn_local(async move {
+            if same {
+                with_registry(|r| r.run_instead(menus));
+            } else {
+                app.update(|cx| app_menus_once(cx, menus));
+            }
+        })
+        .detach();
     });
 }
 
@@ -422,8 +445,7 @@ pub fn menu_bar() -> Component {
                         // The menu does it. This says that it can be pressed.
                         .on_click(|_, _, _| {})
                         .child(m.name.clone());
-                    let items = m.items;
-                    menu(("ripplet-menubar-menu", i), open, trigger, move || items.clone())
+                    menu(("ripplet-menubar-menu", i), open, trigger, move || with_registry(|r| r.items(i)))
                 }))
                 .into_any_element()
         }

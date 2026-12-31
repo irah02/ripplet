@@ -20,6 +20,7 @@ fn document(name: &'static str, log: Log) -> Component {
         let plain = note("shortcut");
         shortcut("ctrl-j", move |_, _| plain());
         command::register(Command::new("doc.save", "Save").keys("ctrl-s").run(note("save")));
+        command::register(Command::new("doc.named", format!("Save {name}")).run(|| ()));
         if name == "first" {
             command::register(
                 Command::new("app.quit", "Quit").keys("ctrl-q").in_every_window().run(note("quit")),
@@ -83,6 +84,13 @@ fn a_command_runs_in_the_window_the_user_is_in(cx: &mut TestAppContext) {
         command::run("doc.save", Args::new()).unwrap();
     }
     assert_eq!(*log.borrow(), ["save first", "save second", "save first"]);
+    // The list, and so the palette, has the command that would run.
+    for (window, name) in [(first, "Save first"), (second, "Save second")] {
+        window.update(cx, |_, window, _| window.activate_window()).unwrap();
+        cx.run_until_parked();
+        let label = command::commands().into_iter().find(|c| c.id == "doc.named").unwrap().label;
+        assert_eq!(label, name);
+    }
 }
 
 #[gpui::test]

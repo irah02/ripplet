@@ -79,6 +79,11 @@ one.
 
 ### Fixed
 
+- `command::commands` and the palette list the command of the window the user is in when two windows have one with the same id, as `command::run` always took it.
+- `app_menus` runs what the last build gave, also when the menus look the same as before, and shows a changed shortcut.
+- On a Mac, a second app on one thread, as in tests, has its menu shortcuts as well.
+- A point added at the very edge of `curves` stays between the two ends.
+- `selectable_text` is as wide as its text, not as wide as it could be.
 - A long toast wraps inside its box. It ran out of the window on one line.
 - Text replaced while someone selects in it with the mouse could end the app, if it had letters such as "é".
 - ↑ and ↓ work in a `number_field`, with Shift for ten times as much. They only moved the cursor before.

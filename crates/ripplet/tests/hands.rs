@@ -91,6 +91,11 @@ fn pressing_an_empty_curve_keeps_it_a_curve(cx: &mut TestAppContext) {
     drag(cx, "tone-curves", (0.5, 0.5), (0.5, 0.3), 2);
     let now = points.get_untracked();
     assert_eq!((now.len(), now[0], now[2]), (3, (0., 0.), (1., 1.)), "{now:?}");
+    // Pressed on the right edge, the end stays the end.
+    drag(cx, "tone-curves", (0.998, 0.5), (0.998, 0.4), 2);
+    let now = points.get_untracked();
+    assert_eq!((now.len(), now[3]), (4, (1., 1.)), "{now:?}");
+    assert!(now[2].0 < 1., "{now:?}");
 }
 
 #[gpui::test]

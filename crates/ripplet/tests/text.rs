@@ -180,6 +180,24 @@ fn selectable_text_selects_and_copies_but_never_edits(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn selectable_text_is_no_wider_than_its_words(cx: &mut TestAppContext) {
+    let cx = mount(cx, move || {
+        component(move || {
+            move |_, _| {
+                div()
+                    .w(px(400.))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .child(div().debug_selector(|| "short".into()).child(selectable_text("Short")))
+            }
+        })
+    });
+    let wide = f32::from(cx.debug_bounds("short").unwrap().size.width);
+    assert!((10.0..200.0).contains(&wide), "{wide}");
+}
+
+#[gpui::test]
 fn selectable_text_wraps_inside_a_narrow_parent(cx: &mut TestAppContext) {
     let long = "word ".repeat(80);
     let cx = mount(cx, move || {

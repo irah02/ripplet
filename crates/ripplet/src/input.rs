@@ -1996,7 +1996,8 @@ impl Element for TextElement {
                     Mode::MultiLine { min_rows, max_rows } => (min_rows, max_rows),
                     _ => (1, usize::MAX),
                 };
-                if input.mode.read_only() {
+                let read_only = input.mode.read_only();
+                if read_only {
                     // Shrink to the text, like a plain text element.
                     style.size.width = gpui::Length::Auto;
                 }
@@ -2012,7 +2013,12 @@ impl Element for TextElement {
                         });
                         let layout = shaped.shape(&text, &runs, &text_style, width, window);
                         let rows = layout.rows.clamp(min_rows, max_rows);
-                        size(width.unwrap_or_else(|| layout.width()), layout.line_height * rows as f32)
+                        let wide = match (known.width, width) {
+                            // As wide as its text, not as what it could have.
+                            (None, Some(most)) if read_only => layout.width().ceil().min(most),
+                            _ => width.unwrap_or_else(|| layout.width().ceil()),
+                        };
+                        size(wide, layout.line_height * rows as f32)
                     });
                 (layout_id, ())
             }

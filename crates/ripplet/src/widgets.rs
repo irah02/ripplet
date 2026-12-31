@@ -992,10 +992,12 @@ impl IntoElement for Curves {
                             let index = match near {
                                 Some(i) => i,
                                 None => {
+                                    // Between the two ends, also when pressed on the very edge.
                                     let at = pts.iter().position(|p| p.0 > x).unwrap_or(pts.len());
-                                    recorder.edit(&key, || {
-                                        points.update(|p| p.insert(at, (x.clamp(0., 1.), y.clamp(0., 1.))))
-                                    });
+                                    let at = at.clamp(1, pts.len() - 1);
+                                    let (lo, hi) = (pts[at - 1].0 + 0.01, pts[at].0 - 0.01);
+                                    let new = (x.clamp(lo, hi.max(lo)), y.clamp(0., 1.));
+                                    recorder.edit(&key, || points.update(|p| p.insert(at, new)));
                                     at
                                 }
                             };

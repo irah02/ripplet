@@ -681,3 +681,32 @@ fn a_trigger_can_open_its_menu_itself_or_refuse(cx: &mut TestAppContext) {
     press(cx, "enter");
     assert!(!open.get_untracked(), "it said no");
 }
+
+#[gpui::test]
+fn a_menu_that_looks_the_same_runs_what_was_built_last(cx: &mut TestAppContext) {
+    let log: Log = Rc::default();
+    let l = log.clone();
+    let which = signal("first");
+    let cx = mount(cx, move || {
+        let l = l.clone();
+        component_with(move |_, cx| {
+            ripplet::app_menus(cx, move || {
+                let (l, name) = (l.clone(), which.get());
+                vec![AppMenu::new("File", vec![MenuItem::new("Close", move || l.borrow_mut().push(name))])]
+            });
+            move |_, _| div().size_full().flex().flex_col().child(menu_bar())
+        })
+    });
+    settle(cx);
+    which.set("second");
+    settle(cx);
+    let mut menus = cx.update(|_, cx| cx.get_menus()).expect("menus set");
+    let gpui::OwnedMenuItem::Action { action, .. } = menus.pop().unwrap().items.remove(0) else { panic!() };
+    cx.update(|window, cx| window.dispatch_action(action, cx));
+    settle(cx);
+    if !cfg!(target_os = "macos") {
+        click(cx, "menubar-File");
+        click(cx, "menu-item-Close");
+    }
+    assert!(!log.borrow().is_empty() && log.borrow().iter().all(|n| *n == "second"), "{log:?}");
+}
