@@ -443,6 +443,9 @@ mod tests {
 
     use super::*;
 
+    /// The id of the first item given: a Mac has the application's own four before it.
+    const FIRST: usize = if cfg!(target_os = "macos") { 4 } else { 0 };
+
     #[gpui::test]
     fn an_item_runs_without_a_window(cx: &mut gpui::TestAppContext) {
         let ran: Rc<RefCell<Vec<bool>>> = Rc::default();
@@ -452,7 +455,7 @@ mod tests {
             let item =
                 MenuItem::with_app("New window", move |window, _| into.borrow_mut().push(window.is_some()));
             set_app_menus(cx, vec![AppMenu::new("File", vec![item])]);
-            cx.dispatch_action(&RunMenuItem { id: 0, keys: None });
+            cx.dispatch_action(&RunMenuItem { id: FIRST, keys: None });
         });
         cx.run_until_parked();
         assert_eq!(*ran.borrow(), [false]);
@@ -492,7 +495,7 @@ mod tests {
             set_app_menus(cx, vec![AppMenu::new("File", vec![item("Save").keys("cmd-s")])]);
             let actions = with_registry(|r| r.actions.clone());
             bind_shown_keys(&actions, cx);
-            let save = RunMenuItem { id: 0, keys: Some("cmd-s".into()) };
+            let save = RunMenuItem { id: FIRST, keys: Some("cmd-s".into()) };
             let keymap = cx.key_bindings();
             assert_eq!(keymap.borrow().bindings_for_action(&save).count(), 1);
             cx.dispatch_action(&save);
@@ -500,7 +503,7 @@ mod tests {
             set_app_menus(cx, vec![AppMenu::new("File", vec![item("Delete").keys("cmd-d")])]);
         });
         cx.run_until_parked();
-        cx.update(|cx| cx.dispatch_action(&RunMenuItem { id: 0, keys: Some("cmd-s".into()) }));
+        cx.update(|cx| cx.dispatch_action(&RunMenuItem { id: FIRST, keys: Some("cmd-s".into()) }));
         cx.run_until_parked();
         assert_eq!(*ran.borrow(), [] as [&str; 0], "Save ran after the menus had changed");
     }

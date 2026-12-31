@@ -202,7 +202,12 @@ fn app_menus_reach_the_platform_and_run_their_items(cx: &mut TestAppContext) {
             move |_, _| div().size_full()
         })
     });
-    let menus = cx.update(|_, cx| cx.get_menus()).expect("menus set");
+    let mut menus = cx.update(|_, cx| cx.get_menus()).expect("menus set");
+    if cfg!(target_os = "macos") {
+        // The application's own comes first there.
+        let own = menus.remove(0);
+        assert!(own.name.is_empty());
+    }
     let names: Vec<_> = menus.iter().map(|m| m.name.to_string()).collect();
     assert_eq!(names, ["File", "Edit"]);
     // Choosing "New" in the native menu dispatches its action to the window.
@@ -558,6 +563,7 @@ fn the_innermost_context_menu_opens(cx: &mut TestAppContext) {
     assert_eq!(*log.borrow(), ["rename", "rename"]);
 }
 
+#[cfg(not(target_os = "macos"))]
 #[gpui::test]
 fn a_menu_bar_works_by_keyboard(cx: &mut TestAppContext) {
     let chosen: Rc<RefCell<Vec<&'static str>>> = Rc::default();

@@ -121,7 +121,7 @@ jobs:
             -e '/^gpui = /s/"[0-9.]*"/{ git = "https:\/\/github.com\/zed-industries\/gpui", branch = "main" }/' \
             -e '/^gpui_platform\(_apple\)\? = /s/version = "[0-9.]*"/git = "https:\/\/github.com\/zed-industries\/gpui", branch = "main"/' \
             Cargo.toml
-          cargo tree --workspace --prefix none --format '{p}' | sed 's, (\*)$,,' | grep -E '^gpui(_platform)? ' | sort -u | tee gpui.txt
+          cargo tree --color never --workspace --prefix none --format '{p}' | sed 's, (\*)$,,' | grep -E '^gpui(_platform)? ' | sort -u | tee gpui.txt
           # Fail rather than test the released GPUI again without saying so.
           [ "$(grep -c 'github.com/zed-industries/gpui' gpui.txt)" = 2 ] && [ "$(wc -l < gpui.txt)" = 2 ]
       - run: cargo test --workspace
