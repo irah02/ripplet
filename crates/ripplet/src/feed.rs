@@ -227,7 +227,13 @@ where
             return;
         }
         if let Some((old, new_len)) = changed_range(&applied, &next) {
-            self.inner.state.borrow().splice(old, new_len);
+            // The same items with other contents, such as an answer still being
+            // written, keep the place within them.
+            if old.len() == new_len && applied.keys[old.clone()] == next.keys[old.clone()] {
+                self.inner.state.borrow().remeasure_items(old);
+            } else {
+                self.inner.state.borrow().splice(old, new_len);
+            }
         }
         if applied.keys.len() != next.keys.len() {
             // A new page arrived: allow `on_reach_start` to fire again.
@@ -263,7 +269,8 @@ where
             inner.fired_at.set(Some(count));
             let load = inner.on_reach_start.borrow().clone();
             if let Some(load) = load {
-                load();
+                // GPUI is still busy with the list here: `load` may scroll it.
+                crate::scheduler::with_app_later(move |_| load());
             }
         });
     }

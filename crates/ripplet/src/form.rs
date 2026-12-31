@@ -116,9 +116,16 @@ impl Form {
     /// Hides errors again (e.g. after a successful submit and clearing the fields).
     pub fn reset(&self) {
         self.submitted.set(false);
-        for touched in untrack(|| self.touched.get()) {
+        let all = untrack(|| self.touched.get());
+        for touched in &all {
             touched.set(false);
         }
+        // Fields cleared in the same batch count as edited only after it.
+        crate::scheduler::with_app_later(move |_| {
+            for touched in all.iter().filter(|t| t.is_alive()) {
+                touched.set(false);
+            }
+        });
     }
 
     /// Whether submit was attempted (tracked).

@@ -282,10 +282,10 @@ impl ListHandle {
 
     /// Forgets every row's measured height, for when rows changed size
     /// without the row count changing (say, a text size setting changed).
-    /// Rows in view are measured again as they're drawn.
+    /// Rows in view are measured again as they're drawn, and the list stays
+    /// where it is.
     pub fn remeasure(&self) {
-        let count = self.count.get();
-        self.state.splice(0..count, count);
+        self.state.remeasure();
     }
 
     /// The underlying GPUI list state, for anything this handle doesn't cover.

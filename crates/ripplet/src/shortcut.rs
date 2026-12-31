@@ -203,7 +203,9 @@ pub(crate) fn library_shortcut(
 /// Installed by [`crate::init`].
 pub(crate) fn install(cx: &mut App) {
     cx.intercept_keystrokes(|event, window, cx| {
-        let typing = event.context_stack.iter().any(|c| c.contains(crate::input::KEY_CONTEXT));
+        let within = |context: &str| event.context_stack.iter().any(|c| c.contains(context));
+        let typing = within(crate::input::KEY_CONTEXT)
+            || (within(crate::input::READING_CONTEXT) && crate::input::reading_uses(&event.keystroke));
         // A field that wants Escape comes before the dialog around it.
         let escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
         if typing && escape && crate::focus::cancel_editor(window, cx) {

@@ -331,6 +331,9 @@ fn dropdown<T: Clone + PartialEq + 'static>(
                             open.set(false);
                         }
                     })
+                    // Tab goes on, and the list doesn't stay behind.
+                    .capture_action(move |_: &crate::focus::FocusNext, _, _| open.set(false))
+                    .capture_action(move |_: &crate::focus::FocusPrev, _, _| open.set(false))
                     .on_key_down(move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
                         let key = event.keystroke.key.as_str();
                         let handled = if open.get_untracked() {
@@ -428,7 +431,6 @@ fn dropdown<T: Clone + PartialEq + 'static>(
 /// An empty label is omitted. A text field, select or slider in it is called
 /// by the label for screen readers, and the error is read when it appears.
 pub fn field(label: impl Into<SharedString>, control: impl IntoElement, error: Option<SharedString>) -> Div {
-    let t = use_theme();
     let label = label.into();
     let control = crate::labelled(label.clone(), control);
     div()
@@ -441,7 +443,23 @@ pub fn field(label: impl Into<SharedString>, control: impl IntoElement, error: O
             }),
         )
         .child(control)
-        .when_some_child(error.map(|e| div().text_xs().text_color(t.danger).child(e)))
+        .when_some_child(error.map(|e| {
+            crate::component::component_props(e, |error| {
+                move |_, _| {
+                    let (t, error) = (use_theme(), error.get());
+                    div()
+                        .id("ripplet-field-error")
+                        .role(Role::Alert)
+                        .aria_label(error.clone())
+                        .a11y_synthetic_children(|tree| {
+                            tree.parent_node().set_live(gpui::accesskit::Live::Polite)
+                        })
+                        .text_xs()
+                        .text_color(t.danger)
+                        .child(error)
+                }
+            })
+        }))
 }
 
 /// Small conditional-styling helpers (GPUI's `FluentBuilder` equivalents,

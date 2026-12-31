@@ -77,6 +77,23 @@ one.
 
 ### Fixed
 
+- Text replaced while someone selects in it with the mouse could end the app, if it had letters such as "é".
+- ↑ and ↓ work in a `number_field`, with Shift for ten times as much. They only moved the cursor before.
+- An edit in a `DataGrid` stays with its row when rows are added or removed meanwhile. It could change another record.
+- `ListHandle::remeasure` keeps the list where it is; it went to the top.
+- A message in a feed that grows while it is read keeps its place, and `on_reach_start` may scroll the feed.
+- The arrow keys go on from tab to tab in a `dock`, and Delete closes one if the dock is `closable`.
+- `curves` and `gradient_editor` can be used from the keyboard, as can sorting and column widths in a `DataGrid`, which
+  also scrolls sideways to the chosen cell.
+- `selectable_text` leaves undo, Enter and the app's single-key shortcuts to the app.
+- `number_field`, `color_picker` and `curves` follow a changed range, step, label, size or colour.
+- A colour typed as `#123456` is one step to undo, and doesn't become `#112233` on the way.
+- Pressing an empty curve no longer makes it flat.
+- A line break in the value of a `text_input` is shown as a space. It hid the text and the cursor.
+- A double click on the right half of a word's last letter selects the word.
+- An open `select` closes when Tab leaves it.
+- Screen readers are told of the error under a `field`, the rows of a `tree`, and the cells and headings of a grid.
+- Clearing a form's values and calling `reset` in one `batch` no longer shows the errors.
 - In the dialogs about unsaved and recovered work, pressing Enter at once chose "Don't save" and "Delete them", as
   those buttons had the keyboard. It is now "Save" and "Restore".
 - A `context_menu` kept the items of its first render: after a tab was closed, "Close" on another could close the wrong

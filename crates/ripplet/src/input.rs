@@ -81,6 +81,9 @@ actions!(
 );
 
 pub(crate) const KEY_CONTEXT: &str = "RippletInput";
+/// Text that can be selected but not changed: it leaves undo, Enter and the
+/// app's plain keys to the app.
+pub(crate) const READING_CONTEXT: &str = "RippletReading";
 
 /// `cmd-` on macOS, `ctrl-` elsewhere (GPUI's `secondary-` needs OS info
 /// that `KeyBinding::new` does not pass).
@@ -110,6 +113,31 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("delete", Delete, ctx),
         KeyBinding::new(word!("backspace"), DeleteWordLeft, ctx),
         KeyBinding::new(word!("delete"), DeleteWordRight, ctx),
+        KeyBinding::new(secondary!("v"), Paste, ctx),
+        KeyBinding::new(secondary!("x"), Cut, ctx),
+        KeyBinding::new(secondary!("z"), Undo, ctx),
+        KeyBinding::new(secondary!("shift-z"), Redo, ctx),
+        KeyBinding::new("enter", Enter, ctx),
+        KeyBinding::new("shift-enter", Newline, ctx),
+        KeyBinding::new(secondary!("enter"), Submit, ctx),
+    ]);
+    if cfg!(target_os = "macos") {
+        cx.bind_keys([KeyBinding::new("cmd-backspace", DeleteToLineStartMac, ctx)]);
+    } else {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-y", Redo, ctx),
+            KeyBinding::new("shift-insert", Paste, ctx),
+            KeyBinding::new("shift-delete", Cut, ctx),
+        ]);
+    }
+    for ctx in [KEY_CONTEXT, READING_CONTEXT] {
+        bind_reading_keys(cx, Some(ctx));
+    }
+}
+
+/// The keys that move, select and copy.
+fn bind_reading_keys(cx: &mut App, ctx: Option<&str>) {
+    cx.bind_keys([
         KeyBinding::new("left", Left, ctx),
         KeyBinding::new("right", Right, ctx),
         KeyBinding::new(word!("left"), WordLeft, ctx),
@@ -135,23 +163,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-pageup", SelectPageUp, ctx),
         KeyBinding::new("shift-pagedown", SelectPageDown, ctx),
         KeyBinding::new(secondary!("a"), SelectAll, ctx),
-        KeyBinding::new(secondary!("v"), Paste, ctx),
         KeyBinding::new(secondary!("c"), Copy, ctx),
-        KeyBinding::new(secondary!("x"), Cut, ctx),
-        KeyBinding::new(secondary!("z"), Undo, ctx),
-        KeyBinding::new(secondary!("shift-z"), Redo, ctx),
-        KeyBinding::new("enter", Enter, ctx),
-        KeyBinding::new("shift-enter", Newline, ctx),
-        KeyBinding::new(secondary!("enter"), Submit, ctx),
     ]);
-    if !cfg!(target_os = "macos") {
-        cx.bind_keys([
-            KeyBinding::new("ctrl-y", Redo, ctx),
-            KeyBinding::new("ctrl-insert", Copy, ctx),
-            KeyBinding::new("shift-insert", Paste, ctx),
-            KeyBinding::new("shift-delete", Cut, ctx),
-        ]);
-    } else {
+    if cfg!(target_os = "macos") {
         cx.bind_keys([
             KeyBinding::new("cmd-left", Home, ctx),
             KeyBinding::new("cmd-right", End, ctx),
@@ -161,8 +175,20 @@ pub(crate) fn bind_keys(cx: &mut App) {
             KeyBinding::new("cmd-down", DocEnd, ctx),
             KeyBinding::new("cmd-shift-up", SelectDocStart, ctx),
             KeyBinding::new("cmd-shift-down", SelectDocEnd, ctx),
-            KeyBinding::new("cmd-backspace", DeleteToLineStartMac, ctx),
         ]);
+    } else {
+        cx.bind_keys([KeyBinding::new("ctrl-insert", Copy, ctx)]);
+    }
+}
+
+/// Whether text that can only be read has a use for this key.
+pub(crate) fn reading_uses(key: &gpui::Keystroke) -> bool {
+    let command = if cfg!(target_os = "macos") { key.modifiers.platform } else { key.modifiers.control };
+    match key.key.as_str() {
+        "left" | "right" | "up" | "down" | "home" | "end" | "pageup" | "pagedown" => true,
+        "a" | "c" => command && !key.modifiers.shift && !key.modifiers.alt,
+        "insert" => key.modifiers.control,
+        _ => false,
     }
 }
 
@@ -636,7 +662,7 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
                     Mode::MultiLine { .. } => "ripplet-text-area",
                     Mode::ReadOnly => "ripplet-selectable-text",
                 })
-                .key_context(KEY_CONTEXT)
+                .key_context(if mode.read_only() { READING_CONTEXT } else { KEY_CONTEXT })
                 .track_focus(&focus_handle)
                 .role(match mode {
                     Mode::SingleLine if masked => gpui::Role::PasswordInput,
@@ -1307,7 +1333,9 @@ impl InputState {
             self.drag = None;
             return;
         }
-        let from = from.start.min(self.content.len())..from.end.min(self.content.len());
+        // The text may have been replaced since the press.
+        let inside = |at: usize| self.content.floor_char_boundary(at.min(self.content.len()));
+        let from = inside(from.start)..inside(from.end);
         let to = self.unit_at(by, self.index_for_mouse_position(event.position));
         let (fixed, moving) =
             if to.start < from.start { (from.end, to.start) } else { (from.start, to.end.max(from.end)) };
@@ -1503,6 +1531,9 @@ impl InputState {
     fn display_text(&self) -> String {
         if self.masked {
             std::iter::repeat_n(BULLET, self.content.chars().count()).collect()
+        } else if matches!(self.mode, Mode::SingleLine) {
+            // A second line would be out of sight, and the cursor with it.
+            self.content.replace(['\n', '\r'], " ")
         } else {
             self.content.clone()
         }
@@ -1633,12 +1664,17 @@ impl InputState {
         if self.masked {
             return (0, self.content.len());
         }
+        // A press on the right half of a word's last letter is at its end,
+        // and still on the word.
+        let mut before = None;
         for (i, w) in self.content.split_word_bound_indices() {
-            if offset >= i && offset < i + w.len() {
-                return (i, i + w.len());
+            if is_word(w) && offset == i + w.len() {
+                before = Some((i, offset));
+            } else if offset >= i && offset < i + w.len() {
+                return before.filter(|_| !is_word(w)).unwrap_or((i, i + w.len()));
             }
         }
-        (offset, offset)
+        before.unwrap_or((offset, offset))
     }
 }
 

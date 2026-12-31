@@ -32,13 +32,15 @@
 //! a panel should remember while it is behind another belongs in signals
 //! outside it.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Bounds, CursorStyle, DragMoveEvent, ElementId, FontWeight, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Point, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement, Styled, Window, canvas, div, px,
+    AnyElement, App, Bounds, CursorStyle, DragMoveEvent, ElementId, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Point, RenderOnce,
+    Role, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, px,
 };
 use ripplet_reactive::{Signal, signal};
 use serde::{Deserialize, Serialize};
@@ -300,17 +302,27 @@ pub struct Dock {
     /// While a tab is dragged: the front panel of the group under it, and
     /// where in that group it would go.
     over: Signal<Option<(SharedString, DockZone)>>,
+    /// The focus of each group's tab bar, by the panel in front.
+    bars: Signal<Bars>,
 }
+
+type Bars = Rc<RefCell<HashMap<SharedString, FocusHandle>>>;
 
 impl Dock {
     /// A dock arranged by `layout`. Changing the signal rearranges it.
     pub fn new(layout: Signal<DockLayout>) -> Dock {
-        Dock { layout, size: signal((0., 0.)), over: signal(None) }
+        Dock { layout, size: signal((0., 0.)), over: signal(None), bars: signal(Bars::default()) }
     }
 
     /// The arrangement, to read or change.
     pub fn layout(&self) -> Signal<DockLayout> {
         self.layout
+    }
+
+    fn bar(&self, front: &SharedString, cx: &App) -> FocusHandle {
+        let bars = self.bars.get_untracked();
+        let mut bars = bars.borrow_mut();
+        bars.entry(front.clone()).or_insert_with(|| cx.focus_handle().tab_stop(true)).clone()
     }
 
     /// Brings a panel to the front, adding it if it was closed.
@@ -415,7 +427,7 @@ fn place(d: gpui::Div, a: Area) -> gpui::Div {
 }
 
 impl RenderOnce for DockView {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let DockView { id, state, layout, size, over, panels, title, closable, theme: t } = self;
         let selector = id.to_string();
         let whole = Area { x: 0., y: 0., w: size.0, h: size.1 };
@@ -512,18 +524,29 @@ impl RenderOnce for DockView {
             let bar = div()
                 .id(ElementId::Name(bar.into()))
                 .role(Role::TabList)
-                .focusable()
-                .tab_stop(true)
+                .track_focus(&state.bar(&front, cx))
                 .focus_visible(move |s| focus_ring(s, &t))
                 .on_key_down(move |e: &KeyDownEvent, window, cx| {
                     let step = match e.keystroke.key.as_str() {
                         _ if keys.is_empty() => return,
+                        "delete" | "backspace" if closable => {
+                            let beside = keys.get(active + 1).or_else(|| keys.get(active.wrapping_sub(1)));
+                            if let Some(beside) = beside {
+                                window.focus(&state.bar(beside, cx), cx);
+                            }
+                            state.close(&keys[active]);
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            return;
+                        }
                         "right" => 1,
                         "left" => keys.len() - 1,
                         _ => return,
                     };
                     if let Some(next) = keys.get((active + step) % keys.len().max(1)) {
                         state.show(next);
+                        // The bar is another one with another panel in front.
+                        window.focus(&state.bar(next, cx), cx);
                     }
                     window.prevent_default();
                     cx.stop_propagation();
