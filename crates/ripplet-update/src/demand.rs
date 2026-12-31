@@ -381,14 +381,15 @@ mod tests {
         std::fs::remove_file(to.join("a.bin")).unwrap();
         ask();
         settle(cx);
-        let need = Need::new("voice", "Listen", "It speaks another language.", files.clone());
+        let need = Need::new("listen", "Listen", "It speaks another language.", files.clone());
         parts.need(need, count(&used));
         settle(cx);
+        assert!(cx.debug_bounds("listen-yes").is_some(), "the new question is shown");
         assert_eq!((used.get(), declined.get()), (1, 3));
         let heard = ripplet::testing::screen_reader(cx);
         assert!(heard.iter().any(|s| s.value.starts_with("It speaks another language.")), "{heard:#?}");
         assert!(!heard.iter().any(|s| s.value.starts_with("It reads to you.")), "{heard:#?}");
-        click(cx, "voice-yes");
+        click(cx, "listen-yes");
         settle(cx);
         assert_eq!((used.get(), declined.get()), (2, 3));
 
