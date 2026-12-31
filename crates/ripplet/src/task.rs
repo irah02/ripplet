@@ -60,6 +60,7 @@ use crate::scheduler::{sleep, spawn_background, spawn_local};
 
 /// The state of a [`TaskHandle`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum TaskStatus {
     /// The task is queued or running (or waiting for a debounce delay).
     Running,

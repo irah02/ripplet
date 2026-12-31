@@ -101,6 +101,7 @@ impl Snapshot {
 
 /// A backup to open again.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Backup {
     /// What the document was called.
     pub name: String,

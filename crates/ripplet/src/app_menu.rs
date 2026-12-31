@@ -122,6 +122,10 @@ fn native_items(items: &[MenuItem], actions: &mut Vec<Action>) -> Vec<gpui::Menu
 /// Sets the application's menus, replacing any set before. Call it again
 /// whenever items should change (labels, `disabled`): the native menu bar
 /// doesn't track signals by itself.
+///
+/// On macOS an app with [`quit_on_close(false)`](crate::App::quit_on_close)
+/// keeps its menus when its last window is closed. Items work there too, but
+/// signals made in that window are gone: use only state made outside it.
 pub fn set_app_menus(cx: &mut gpui::App, menus: Vec<AppMenu>) {
     let (native, revision) = with_registry(|r| {
         r.actions.clear();
@@ -194,15 +198,23 @@ pub fn app_menus(cx: &mut gpui::App, build: impl Fn() -> Vec<AppMenu> + 'static)
 }
 
 /// App-wide fallback for [`RunMenuItem`], for when no window element
-/// handled it (nothing focused yet): runs the item in the active window
-/// once the current dispatch is done.
+/// handled it (nothing focused yet, or no window open): runs the item in the
+/// active window, if there is one, once the current dispatch is done.
 pub(crate) fn install(cx: &mut gpui::App) {
     cx.on_action(|item: &RunMenuItem, cx| {
         let item = item.clone();
         cx.defer(move |cx| {
             let window = cx.active_window().or_else(|| cx.windows().first().copied());
-            if let Some(window) = window {
-                let _ = window.update(cx, |_, window, cx| run_menu_item(&item, window, cx));
+            match window {
+                Some(window) => {
+                    let _ = window.update(cx, |_, window, cx| run_menu_item(&item, window, cx));
+                }
+                // On macOS the menus stay when every window is closed.
+                None => {
+                    if let Some(action) = with_registry(|r| r.actions.get(item.id).cloned()) {
+                        action(None, cx);
+                    }
+                }
             }
         });
     });
@@ -211,7 +223,7 @@ pub(crate) fn install(cx: &mut gpui::App) {
 /// Handler for [`RunMenuItem`], installed on every window's root.
 pub(crate) fn run_menu_item(item: &RunMenuItem, window: &mut gpui::Window, cx: &mut gpui::App) {
     if let Some(action) = with_registry(|r| r.actions.get(item.id).cloned()) {
-        action(window, cx);
+        crate::menu::run_action(&action, window, cx);
     }
 }
 
@@ -295,3 +307,26 @@ trait WhenOpen: Styled + Sized {
     }
 }
 impl<T: Styled> WhenOpen for T {}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    #[gpui::test]
+    fn an_item_runs_without_a_window(cx: &mut gpui::TestAppContext) {
+        let ran: Rc<RefCell<Vec<bool>>> = Rc::default();
+        let into = ran.clone();
+        cx.update(|cx| {
+            crate::init(cx);
+            let item =
+                MenuItem::with_app("New window", move |window, _| into.borrow_mut().push(window.is_some()));
+            set_app_menus(cx, vec![AppMenu::new("File", vec![item])]);
+            cx.dispatch_action(&RunMenuItem { id: 0 });
+        });
+        cx.run_until_parked();
+        assert_eq!(*ran.borrow(), [false]);
+    }
+}

@@ -76,7 +76,13 @@ pub fn command_palette() -> Component {
         let while_open = move || open.get();
         let key = |keys: &str, handler: Handler| {
             let chord = Chord::parse(keys).expect("valid");
-            shortcut::register_entry(chord, Some(Rc::new(while_open)), TextPolicy::Override, handler);
+            shortcut::register_entry(
+                chord,
+                Some(Rc::new(while_open)),
+                TextPolicy::Override,
+                crate::here::of_scope(),
+                handler,
+            );
         };
         let step = move |delta: isize| {
             let len = matches.with(Vec::len);

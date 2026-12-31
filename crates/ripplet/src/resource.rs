@@ -19,6 +19,7 @@
 //!     AsyncState::Loading => "Loading…".into_any_element(),
 //!     AsyncState::Ready(u) => u.name.into_any_element(),
 //!     AsyncState::Failed(e) => e.into_any_element(),
+//!     _ => gpui::Empty.into_any_element(),
 //! };
 //! # }
 //! ```
@@ -33,6 +34,7 @@ use ripplet_reactive::{Signal, effect, on_cleanup, signal, untrack};
 use crate::scheduler::spawn_local;
 
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 /// The state of an async value: loading, loaded, or failed.
 pub enum AsyncState<T> {
     /// The first load is in progress.

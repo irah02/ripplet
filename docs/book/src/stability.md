@@ -30,12 +30,11 @@ variants:
 |------|-----------------|
 | `ui::Theme` | `let mut t = Theme::dark(); t.accent = …;` |
 | `ui::Variant`, `ToastKind`, `ImageData` | use the variants; add a `_ =>` arm when you `match` |
+| `AsyncState`, `TaskStatus`, `Prop`, `unsaved::Saved` | use the variants; add a `_ =>` arm when you `match` |
 | `animation::Spring`, `animation::Tween` | `Spring::new`, `Spring::with_params`, `Tween::new` |
 | `paint::PixelBuffer` | `PixelBuffer::from_bgra`, `PixelBuffer::from_rgba` |
-| `Toast`, `devtools::Snapshot`, `devtools::PerfSnapshot`, `devtools::ComponentStats`, `reactive::NodeStats` | produced by Ripplet; read their fields |
+| `Toast`, `devtools::Snapshot`, `devtools::PerfSnapshot`, `devtools::ComponentStats`, `reactive::NodeStats`, `recovery::Backup` | produced by Ripplet; read their fields |
 
-`AsyncState` (`Loading` / `Ready` / `Failed`) and `Prop` are exhaustive: you
-can `match` them without a wildcard, and that will stay true for all of 3.x.
 
 ### Not covered
 
@@ -94,6 +93,15 @@ Most apps only change the version number.
 * **`select` returns a `Select`**, so that it can be named for screen readers.
   As a child it works as before; where a `Component` is needed, add
   `.into_component()`.
+* **`match` on `AsyncState`, `TaskStatus`, `Prop` or `unsaved::Saved`** needs a
+  `_ =>` arm.
+* **Shortcuts work in their own window.** An app with several windows adds
+  `.in_every_window()` to commands such as Quit.
+* **`MenuItem::with_app` and notification handlers** get an
+  `Option<&mut Window>`. Those that ignore the window need no change.
+* **`open_window` returns a future** that gives the window. Put a `;` after
+  the call where it was the last line of a closure.
+* **`set_if_changed` is gone**: use `set`.
 
 ## Upgrading to 2.0
 
@@ -106,7 +114,7 @@ effect that clears a signal it reads and re-runs itself forever.
   satisfied`): the type isn't `PartialEq`. Derive it if the type is yours,
   or call `set_always`, which keeps the 1.x behaviour.
 * **`set_if_changed`** is now the same as `set`; it is deprecated, so replace
-  it with `set`.
+  it with `set` (3.0 removed it).
 * **A `set` that should re-run readers with the same value** (to "refresh"):
   rare, and it compiles, so search for it. Use `set_always`, or better, a
   counter or an `Option` the reader clears back to `None`.

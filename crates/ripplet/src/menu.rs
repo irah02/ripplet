@@ -217,7 +217,12 @@ impl<T: ParentElement> WhenOpen for T {}
 // Menus
 // ===========================================================================
 
-pub(crate) type Action = Rc<dyn Fn(&mut Window, &mut App)>;
+/// Runs what was chosen in `window`.
+pub(crate) fn run_action(action: &Action, window: &mut Window, cx: &mut App) {
+    crate::here::acting_in(window.window_handle().window_id(), || action(Some(window), cx));
+}
+
+pub(crate) type Action = Rc<dyn Fn(Option<&mut Window>, &mut App)>;
 
 /// One entry of a [`menu`] or [`context_menu`].
 #[derive(Clone)]
@@ -238,7 +243,8 @@ impl MenuItem {
     }
 
     /// Like [`new`](Self::new), for actions that need the window or app,
-    /// such as copying to the clipboard:
+    /// such as copying to the clipboard. The window is `None` for an item of
+    /// the menu bar on macOS chosen while the app has no window open.
     ///
     /// ```no_run
     /// # use ripplet::gpui::ClipboardItem;
@@ -250,7 +256,7 @@ impl MenuItem {
     /// ```
     pub fn with_app(
         label: impl Into<SharedString>,
-        action: impl Fn(&mut Window, &mut App) + 'static,
+        action: impl Fn(Option<&mut Window>, &mut App) + 'static,
     ) -> Self {
         MenuItem {
             label: label.into(),
@@ -581,6 +587,7 @@ fn menu_key(
         chord,
         Some(Rc::new(open)),
         crate::shortcut::TextPolicy::Override,
+        crate::here::of_scope(),
         Rc::new(handler),
     );
 }
@@ -738,9 +745,9 @@ impl MenuHighlight {
                 let list = items_at(&all, &rows, rows.len().saturating_sub(1));
                 let chosen =
                     list.zip(rows.last()).and_then(|(list, &i)| list.get(i)).filter(|i| i.selectable());
-                if let Some(action) = chosen.and_then(|i| i.action.clone()) {
+                if let Some(action) = &chosen.and_then(|i| i.action.clone()) {
                     open.set(false);
-                    action(window, cx);
+                    run_action(action, window, cx);
                 }
             },
         );
@@ -829,7 +836,7 @@ fn menu_list(open: Signal<bool>, highlight: MenuHighlight, items: &[MenuItem], l
                             }
                             open.set(false);
                             if let Some(action) = &action {
-                                action(window, cx);
+                                run_action(action, window, cx);
                             }
                         })
                 })

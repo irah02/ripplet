@@ -32,6 +32,7 @@ match user.state() {
     AsyncState::Loading => ui::muted("Loading…"),
     AsyncState::Ready(u) => div().child(u.name),
     AsyncState::Failed(message) => div().child(message),
+    _ => div(),
 }
 # ;
 # }

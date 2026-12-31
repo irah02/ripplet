@@ -84,6 +84,7 @@ pub struct Command {
     in_palette: bool,
     automatable: bool,
     yields_to_text: bool,
+    every_window: bool,
     handler: Option<Handler>,
 }
 
@@ -104,6 +105,7 @@ impl Command {
             in_palette: true,
             automatable: true,
             yields_to_text: false,
+            every_window: false,
             handler: None,
         }
     }
@@ -173,6 +175,13 @@ impl Command {
     /// keeps its own meaning for the keys (`mod-z`, `mod-c`, `mod-a`…).
     pub fn yield_to_text_input(mut self) -> Self {
         self.yields_to_text = true;
+        self
+    }
+
+    /// The shortcut works in all of the app's windows, not only in the one
+    /// the command is registered in. For Quit, say.
+    pub fn in_every_window(mut self) -> Self {
+        self.every_window = true;
         self
     }
 
@@ -387,6 +396,7 @@ impl CommandInfo {
 
 struct Entry {
     serial: u64,
+    window: Option<gpui::WindowId>,
     command: Command,
 }
 
@@ -433,6 +443,7 @@ pub fn register(command: Command) {
             chord,
             Some(Rc::new(move || enabled.as_ref().is_none_or(|f| f()))),
             if command.yields_to_text { TextPolicy::Yield } else { TextPolicy::Default },
+            crate::here::of_scope().filter(|_| !command.every_window),
             Rc::new(move |_, _| report(run(&id, Args::new()))),
         );
     }
@@ -440,7 +451,7 @@ pub fn register(command: Command) {
         s.set(s.get() + 1);
         s.get()
     });
-    REGISTRY.with(|r| r.borrow_mut().push(Entry { serial, command }));
+    REGISTRY.with(|r| r.borrow_mut().push(Entry { serial, window: crate::here::of_scope(), command }));
     bump();
     on_cleanup(move || {
         let removed = REGISTRY.try_with(|r| r.borrow_mut().retain(|e| e.serial != serial)).is_ok();
@@ -450,8 +461,18 @@ pub fn register(command: Command) {
     });
 }
 
+/// The newest command `id`: the one of the window the user is in, if that has
+/// one.
 fn find(id: &str) -> Option<Command> {
-    REGISTRY.with(|r| r.borrow().iter().rev().find(|e| e.command.id == id).map(|e| e.command.clone()))
+    let here = crate::here::current();
+    REGISTRY.with(|r| {
+        let r = r.borrow();
+        let named = || r.iter().rev().filter(|e| e.command.id == id);
+        named()
+            .find(|e| here.is_some() && e.window == here)
+            .or_else(|| named().next())
+            .map(|e| e.command.clone())
+    })
 }
 
 thread_local! {

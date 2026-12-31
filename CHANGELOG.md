@@ -31,6 +31,19 @@ the book's *Stability and versioning* chapter.
   do that). Code that never did this needs no change.
 - `select` returns a `Select`, which can be named, instead of a `Component`. Used as a child, nothing changes;
   `.into_component()` gives the component where one is needed.
+- **Shortcuts and commands act in the window they are used in.** With two windows open, a shortcut ran in the one
+  opened last. One registered outside every window still works in all of them, and so does a command with the new
+  `Command::in_every_window()`: give it to Quit, say.
+- `open_window` returns an `OpeningWindow`: await it for the window's handle, or for why it couldn't be opened. Ignore
+  it, and the user is told of an error in a toast, as before.
+- `MenuItem::with_app`, `Notification::on_click` and `Notification::action` give the window as an `Option`. It is `None`
+  when the app has no window open, as on a Mac after closing the last one; before, nothing happened then.
+- `AsyncState`, `TaskStatus`, `Prop`, `unsaved::Saved` and `recovery::Backup` are `#[non_exhaustive]`, so that they can
+  grow without breaking apps: a `match` on them needs a `_ =>` arm.
+
+### Removed
+
+- `Signal::set_if_changed`, deprecated since 2.0: `set` does the same.
 
 ### Fixed
 

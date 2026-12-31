@@ -70,6 +70,7 @@ use crate::{Component, Signal, batch, modal, signal, spawn_local, toast, untrack
 
 /// How saving went.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Saved {
     /// It is on disk: go on.
     Yes,

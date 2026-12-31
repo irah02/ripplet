@@ -208,7 +208,7 @@ impl RenderOnce for Component {
                         slot
                     }
                     None => {
-                        let entity = cx.new(|cx| Mounted::new(location, parent, setup, window, cx));
+                        let entity = cx.new(|cx| Mounted::new(location, parent, setup, false, window, cx));
                         let guard = entity.read(cx)._root.dispose_guard();
                         MountedSlot { entity, kind, _guard: guard }
                     }
@@ -265,11 +265,15 @@ impl Mounted {
         location: &'static Location<'static>,
         parent: Option<NodeId>,
         setup: SetupFn,
+        standalone: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let entity_id = cx.entity_id();
         let (root, (boundary, render)) = Root::with_parent(parent, || {
+            if standalone || parent.is_none() {
+                crate::here::provide(window);
+            }
             // Counted when the scope is disposed: that's the unmount, even
             // when GPUI drops the view itself later.
             crate::devtools::mounted(location);
@@ -298,7 +302,7 @@ impl Mounted {
     /// Mounts a component as a standalone GPUI view, e.g. as a window root
     /// or inside an existing GPUI app: `cx.new(|cx| Mounted::from_component(c, window, cx))`.
     pub fn from_component(component: Component, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::new(component.location, component.parent, component.setup, window, cx)
+        Self::new(component.location, component.parent, component.setup, true, window, cx)
     }
 
     /// Keeps an extra reactive scope alive as long as this view.

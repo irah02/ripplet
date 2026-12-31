@@ -265,13 +265,6 @@ impl<T: PartialEq + 'static> Signal<T> {
         // never leaves stale data behind.
         self.replace(value, |old, new| old != new, std::panic::Location::caller());
     }
-
-    /// The same as [`Signal::set`], which now skips equal values itself.
-    #[deprecated(since = "2.0.0", note = "`set` now skips equal values; use `set`")]
-    #[track_caller]
-    pub fn set_if_changed(&self, value: T) {
-        self.set(value);
-    }
 }
 
 /// The read half of a split signal.
@@ -792,6 +785,7 @@ pub fn expect_context<T: Clone + 'static>() -> T {
 
 /// A component input that may be static or reactive. Components that read a
 /// prop with [`Prop::get`] inside their render closure stay up to date.
+#[non_exhaustive]
 pub enum Prop<T: 'static> {
     /// A plain value that never changes.
     Static(T),

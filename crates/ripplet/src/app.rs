@@ -341,7 +341,14 @@ impl App {
             let window = NewWindow::new(title).size(width, height);
             #[cfg(feature = "persist")]
             let window = if remember_window { window.remember("main") } else { window };
-            open_window(cx, window, root);
+            let opening = open_window(cx, window, root);
+            cx.spawn(async move |_| {
+                if opening.await.is_err() {
+                    // Nothing to see and nothing to close: don't run on unseen.
+                    std::process::exit(1);
+                }
+            })
+            .detach();
             cx.activate(true);
             if let Some((f, mut receive)) = opened {
                 cx.spawn(async move |_| {
@@ -486,8 +493,13 @@ impl NewWindow {
 /// does not inherit context from the component that opened it: pass the
 /// state it needs into `root` (Ripplet state is `Copy`). Closing it
 /// disposes everything it created. A component inside it can close it
-/// with `window.remove_window()`.
-pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Component + 'static) {
+/// with `window.remove_window()`, and code outside it with the handle that
+/// awaiting the result gives.
+pub fn open_window(
+    cx: &mut gpui::App,
+    new: NewWindow,
+    root: impl FnOnce() -> Component + 'static,
+) -> OpeningWindow {
     let defaults = WINDOW_DEFAULTS.with(|d| d.borrow().clone()).unwrap_or(WindowDefaults {
         theme: Theme::dark(),
         font_family: None,
@@ -517,7 +529,6 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
         app_id: defaults.app_id,
         ..Default::default()
     };
-    let first = cx.windows().is_empty();
     let opened = cx.open_window(options, move |window, cx| {
         let shell = shell(theme, font_family, root, window, cx);
         #[cfg(feature = "persist")]
@@ -530,16 +541,37 @@ pub fn open_window(cx: &mut gpui::App, new: NewWindow, root: impl FnOnce() -> Co
         };
         cx.new(|_| Frame(view))
     });
+    let (tell, result) = futures::channel::oneshot::channel();
     cx.spawn(async move |cx| {
-        let Err(why) = opened.await else { return };
-        eprintln!("The window couldn't be opened: {why:#}");
-        if first {
-            // Nothing to see and nothing to close: don't run on unseen.
-            std::process::exit(1);
+        let opened = opened.await.map(gpui::AnyWindowHandle::from).map_err(|why| format!("{why:#}"));
+        if let Err(why) = &opened {
+            eprintln!("The window couldn't be opened: {why}");
         }
-        cx.update(|_| _ = crate::overlay::toast::error("The window couldn't be opened"));
+        // Nobody waits for the answer: tell the user.
+        if let Err(Err(_)) = tell.send(opened) {
+            cx.update(|_| _ = crate::overlay::toast::error("The window couldn't be opened"));
+        }
     })
     .detach();
+    OpeningWindow(result)
+}
+
+/// A window on its way, from [`open_window`]. Await it for the window, or for
+/// why it couldn't be opened; drop it to have the user told of an error in a
+/// toast. The window opens either way.
+pub struct OpeningWindow(futures::channel::oneshot::Receiver<Result<gpui::AnyWindowHandle, String>>);
+
+impl std::future::Future for OpeningWindow {
+    type Output = Result<gpui::AnyWindowHandle, String>;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context,
+    ) -> std::task::Poll<Self::Output> {
+        std::pin::Pin::new(&mut self.0)
+            .poll(cx)
+            .map(|r| r.unwrap_or_else(|_| Err("the app is quitting".into())))
+    }
 }
 
 /// A window's shell around `root()`, in a scope that provides the theme.
@@ -552,6 +584,7 @@ pub(crate) fn shell(
 ) -> Entity<Shell> {
     let (theme_root, (root, size)) = ripplet_reactive::Root::new(|| {
         ripplet_reactive::provide_context(theme);
+        crate::here::provide(window);
         let size = ripplet_reactive::signal((0., 0.));
         ripplet_reactive::provide_context(WindowSize(size));
         (root(), size)
@@ -594,6 +627,13 @@ impl Shell {
         cx: &mut gpui::Context<Self>,
     ) -> Self {
         let toaster = crate::overlay::toaster();
+        crate::here::activated(window);
+        cx.observe_window_activation(window, |_, window, _| {
+            if window.is_window_active() {
+                crate::here::activated(window);
+            }
+        })
+        .detach();
         let focus = cx.focus_handle();
         let shell = Shell {
             root: cx.new(|cx| Mounted::from_component(root, window, cx)),

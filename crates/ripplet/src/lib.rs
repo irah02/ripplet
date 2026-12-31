@@ -60,6 +60,7 @@ mod field_store;
 pub mod focus;
 pub mod form;
 pub mod grid;
+mod here;
 pub mod history;
 pub mod icons;
 mod image;
@@ -103,7 +104,7 @@ pub mod unsaved;
 pub mod viewport;
 pub mod widgets;
 
-pub use app::{App, NewWindow, app_data_dir, data_dir_for, open_window, window_size};
+pub use app::{App, NewWindow, OpeningWindow, app_data_dir, data_dir_for, open_window, window_size};
 pub use app_menu::{AppMenu, app_menus, menu_bar, set_app_menus};
 pub use boundary::{ErrorReset, error_boundary, suspense};
 pub use bridge::{Sender, channel, listen};

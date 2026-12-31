@@ -79,8 +79,8 @@ impl Notification {
     }
 
     /// Runs when the user clicks the notification, in the app's active
-    /// window. Without it, a click just brings the app to the front.
-    pub fn on_click(mut self, f: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static) -> Self {
+    /// window, or with `None` if no window is open. Without it, a click just brings the app to the front.
+    pub fn on_click(mut self, f: impl Fn(Option<&mut gpui::Window>, &mut gpui::App) + 'static) -> Self {
         self.on_click = Some(std::rc::Rc::new(f));
         self
     }
@@ -90,7 +90,7 @@ impl Notification {
     pub fn action(
         mut self,
         label: impl Into<SharedString>,
-        f: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+        f: impl Fn(Option<&mut gpui::Window>, &mut gpui::App) + 'static,
     ) -> Self {
         self.actions.push((label.into(), std::rc::Rc::new(f)));
         self
@@ -157,12 +157,15 @@ pub(crate) fn install(cx: &mut gpui::App) {
         cx.spawn(async move |cx| {
             cx.update(|cx| {
                 let Some(window) = cx.active_window().or_else(|| cx.windows().first().copied()) else {
+                    if let Some(handler) = handler {
+                        handler(None, cx);
+                    }
                     return;
                 };
                 let _ = window.update(cx, |_, window, cx| {
                     window.activate_window();
                     if let Some(handler) = handler {
-                        handler(window, cx);
+                        crate::menu::run_action(&handler, window, cx);
                     }
                 });
             })
