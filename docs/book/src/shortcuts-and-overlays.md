@@ -71,7 +71,11 @@ while `open` is true. Escape and clicks outside close it, and it stays
 inside the window. Toggle `open` yourself, usually from the trigger's click.
 
 `menu(id, open, trigger, items)` is a popover holding a list of
-`MenuItem`s. Up and Down move the highlight, skipping disabled items and
+`MenuItem`s. It opens and closes by itself when `trigger` is clicked, or when
+Enter or Space is pressed on one that has the focus, such as a `ui::button`.
+`open` is there to open it from elsewhere, or to know. A trigger that changes
+`open` in its own click handler is left to it, and one that must not open the
+menu now calls `cx.stop_propagation()` in that handler. Up and Down move the highlight, skipping disabled items and
 separators; Enter or a click chooses an item and closes the menu.
 `context_menu(id, child, items)` opens the same list at the pointer when
 `child` is right-clicked.
@@ -83,8 +87,8 @@ separators; Enter or a click chooses an item and closes the menu.
 # fn delete() {}
 # let can_archive = signal(true);
 let open = signal(false);
-let trigger = ui::button("more", "⋯", Variant::Ghost).on_click(move |_, _, _| open.update(|o| *o = !*o));
-menu("more", open, trigger, move || vec![
+let trigger = ui::button("more", "⋯", Variant::Ghost);
+menu("more-menu", open, trigger, move || vec![
     MenuItem::new("Rename", rename).hint("F2"),
     MenuItem::new("Archive", archive).disabled(!can_archive.get()),
     MenuItem::separator(),

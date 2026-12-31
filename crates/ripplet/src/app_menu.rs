@@ -419,7 +419,8 @@ pub fn menu_bar() -> Component {
                                 open.set(true);
                             }
                         })
-                        .on_click(move |_, _, _| open.update(|o| *o = !*o))
+                        // The menu does it. This says that it can be pressed.
+                        .on_click(|_, _, _| {})
                         .child(m.name.clone());
                     let items = m.items;
                     menu(("ripplet-menubar-menu", i), open, trigger, move || items.clone())

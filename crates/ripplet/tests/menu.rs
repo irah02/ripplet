@@ -607,3 +607,77 @@ fn a_menu_bar_works_by_keyboard(cx: &mut TestAppContext) {
     press(cx, "enter");
     assert_eq!(*chosen.borrow(), ["Deep", "Undo"]);
 }
+
+/// Mounts a menu below what `trigger` makes.
+fn mount_trigger<T: IntoElement>(
+    cx: &mut TestAppContext,
+    open: Signal<bool>,
+    trigger: impl Fn() -> T + 'static,
+) -> &mut gpui::VisualTestContext {
+    ripplet::testing::mount_app(cx, move || {
+        component(move || {
+            move |_, _| {
+                div().size_full().child(menu("m", open, trigger(), || vec![MenuItem::new("One", || {})]))
+            }
+        })
+    })
+}
+
+#[gpui::test]
+fn a_menu_opens_from_a_trigger_without_a_handler(cx: &mut TestAppContext) {
+    let open = signal(false);
+    let cx = mount_trigger(cx, open, || {
+        div().id("more").debug_selector(|| "more".into()).size(px(30.)).child("More")
+    });
+    for _ in 0..2 {
+        click(cx, "more");
+        assert!(exists(cx, "menu-item-One"), "a click opens it");
+        click(cx, "more");
+        assert!(!exists(cx, "menu-item-One"), "and another closes it");
+    }
+    click(cx, "more");
+    click(cx, "menu-item-One");
+    assert!(!open.get_untracked(), "choosing closes it");
+    // Opened by something else after a click closed it, it stays open.
+    click(cx, "more");
+    click(cx, "more");
+    open.set(true);
+    settle(cx);
+    assert!(exists(cx, "menu-item-One"));
+}
+
+#[gpui::test]
+fn a_menu_opens_by_keyboard_and_for_a_screen_reader(cx: &mut TestAppContext) {
+    let open = signal(false);
+    let cx = mount_trigger(cx, open, || ui::button("more", "More", ui::Variant::Ghost));
+    press(cx, "tab");
+    for key in ["enter", "space"] {
+        press(cx, key);
+        assert!(open.get_untracked(), "{key} opens it");
+        press(cx, "escape");
+        assert!(!open.get_untracked());
+    }
+    let button = ripplet::testing::screen_reader(cx).into_iter().find(|s| s.name == "More").unwrap();
+    assert!(button.clickable, "{button:?}");
+}
+
+#[gpui::test]
+fn a_trigger_can_open_its_menu_itself_or_refuse(cx: &mut TestAppContext) {
+    let (open, refuse) = (signal(false), signal(false));
+    let cx = mount_trigger(cx, open, move || {
+        ui::button("more", "More", ui::Variant::Ghost).on_click(move |_, _, cx| {
+            if refuse.get_untracked() { cx.stop_propagation() } else { open.update(|o| *o = !*o) }
+        })
+    });
+    for expected in [true, false, true, false] {
+        click(cx, "more");
+        assert_eq!(open.get_untracked(), expected, "toggled once");
+    }
+    press(cx, "tab enter");
+    assert!(open.get_untracked(), "once by keyboard too");
+    press(cx, "escape");
+    refuse.set(true);
+    click(cx, "more");
+    press(cx, "enter");
+    assert!(!open.get_untracked(), "it said no");
+}

@@ -123,6 +123,10 @@ pub(crate) struct Press {
     trigger: Rc<Cell<Bounds<Pixels>>>,
     /// The press under way closed the popover from there.
     closed: Rc<Cell<bool>>,
+    /// Whether it was open when the press, or the key on the trigger, began.
+    before: Rc<Cell<bool>>,
+    /// Enter or Space is down on the trigger.
+    key: Rc<Cell<bool>>,
 }
 
 impl Press {
@@ -143,15 +147,49 @@ impl Press {
 
     /// `trigger`, watched for its place and for new presses.
     pub(crate) fn over(&self, trigger: gpui::Div, open: Signal<bool>) -> gpui::Div {
-        let (place, closed) = (self.trigger.clone(), self.closed.clone());
+        let (place, closed, before) = (self.trigger.clone(), self.closed.clone(), self.before.clone());
         trigger
             .relative()
             .capture_any_mouse_down(move |_, _, _| {
+                before.set(open.get_untracked());
                 if !open.get_untracked() {
                     closed.set(false);
                 }
             })
             .child(canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {}).absolute().inset_0())
+    }
+
+    /// Has a click on `trigger`, or Enter or Space while it has the focus, open and close the
+    /// menu, unless the trigger's own handler just did.
+    fn toggles(&self, id: ElementId, trigger: gpui::Div, open: Signal<bool>) -> gpui::Stateful<gpui::Div> {
+        let toggle = {
+            let Press { closed, before, .. } = self.clone();
+            move || {
+                if before.get() {
+                    open.set(false);
+                    closed.set(false);
+                } else if !open.get_untracked() {
+                    open.set(true);
+                }
+            }
+        };
+        let activates = |key: &gpui::Keystroke| {
+            matches!(key.key.as_str(), "enter" | "space") && !key.modifiers.modified()
+        };
+        let (before, down, up, on_key) =
+            (self.before.clone(), self.key.clone(), self.key.clone(), toggle.clone());
+        trigger
+            .id(id)
+            .on_click(move |_, _, _| toggle())
+            .on_key_down(move |e, window, _| {
+                down.set(activates(&e.keystroke) && !window.default_prevented());
+                before.set(open.get_untracked());
+            })
+            .on_key_up(move |e, window, _| {
+                if up.take() && activates(&e.keystroke) && !window.default_prevented() {
+                    on_key();
+                }
+            })
     }
 
     /// Closes the popover on a press outside it, unless `inside` accepts the
@@ -161,7 +199,7 @@ impl Press {
         open: Signal<bool>,
         inside: impl Fn(Point<Pixels>) -> bool + 'static,
     ) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static {
-        let Press { trigger, closed } = self.clone();
+        let Press { trigger, closed, .. } = self.clone();
         move |e, _, _| {
             if !inside(e.position) {
                 open.set(false);
@@ -357,8 +395,14 @@ impl MenuItem {
     }
 }
 
-/// A dropdown menu below `trigger`, open while `open` is true. Arrow keys
-/// move the highlight, Enter chooses, Escape or a click outside closes.
+/// A dropdown menu below `trigger`, open while `open` is true. A click on
+/// `trigger` opens and closes it, as do Enter and Space when it can have the
+/// focus, like a [`ui::button`](crate::ui::button). Arrow keys move the
+/// highlight, Enter chooses, Escape or a click outside closes.
+///
+/// A trigger that changes `open` when it is clicked is left to it. One that
+/// must not open the menu now stops the click: `cx.stop_propagation()`.
+///
 /// `items` is called each time the menu renders, so it can depend on state.
 #[track_caller]
 pub fn menu<T: IntoElement>(
@@ -381,7 +425,9 @@ pub fn menu<T: IntoElement>(
         move |_: &mut Window, _: &mut App| {
             let (trigger, items) = props.with(|p| (p.trigger.borrow_mut().take(), p.items.clone()));
             let t = use_theme();
-            press.over(div().flex().flex_col().children(trigger), open).when_open(open.get(), || {
+            let named = ElementId::NamedChild(std::sync::Arc::new(id.clone()), "trigger".into());
+            let trigger = press.over(div().flex().flex_col().children(trigger), open);
+            press.toggles(named, trigger, open).when_open(open.get(), || {
                 let trigger = press.trigger.clone();
                 let list = list(open, highlight, items, move || trigger.get().bottom());
                 deferred(

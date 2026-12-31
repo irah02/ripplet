@@ -9,6 +9,8 @@ the book's *Stability and versioning* chapter.
 
 ### Added
 
+- `menu` opens and closes by itself when its trigger is clicked, or by Enter and Space on a focused one. Forgetting the
+  click handler left a menu that never opened. Triggers that toggle `open` themselves work as before.
 - `spawn_for(signal, future)` runs a future only for as long as the signal, memo or scope lives. A file picker or
   download that is still open when its document closes no longer panics on the document's signals.
 - `ripplet_update::Download` fetches a file you know the size and SHA-256 of, with progress and cancelling. It
