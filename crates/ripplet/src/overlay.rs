@@ -28,7 +28,7 @@ use gpui::{
     AnyElement, App, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, anchored, deferred, div, point, px,
 };
-use ripplet_reactive::{Root, Signal, signal};
+use ripplet_reactive::{Root, Signal, effect, signal};
 
 use crate::component::{Component, component};
 use crate::focus;
@@ -219,7 +219,9 @@ pub fn toaster() -> Component {
 }
 
 /// A modal dialog shown while `open` is true. Escape and clicks on the
-/// backdrop close it. `body` is re-rendered reactively.
+/// backdrop close it. `body` is re-rendered reactively. What doesn't fit the
+/// window is reached by scrolling, below the title. [`close_when`] closes it
+/// together with what it is about.
 #[track_caller]
 pub fn modal<E: IntoElement>(
     open: Signal<bool>,
@@ -227,6 +229,29 @@ pub fn modal<E: IntoElement>(
     body: impl Fn() -> E + 'static,
 ) -> Component {
     wide_modal(open, title, 560., body)
+}
+
+/// Closes a dialog when what it is about is `gone`: a document that was closed
+/// or is no longer the one in front, a selection that was dropped. Left open,
+/// its buttons would change something else.
+///
+/// Call it in a component's setup, once for each dialog. `gone` is asked only
+/// while the dialog is open, and again whenever a signal it reads changes, so
+/// say what the dialog is about before opening it.
+///
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn setup(active: Signal<Option<u64>>) {
+/// let (rename, renaming) = (signal(false), signal(None::<u64>));
+/// close_when(rename, move || renaming.get() != active.get());
+/// # }
+/// ```
+pub fn close_when(open: Signal<bool>, gone: impl Fn() -> bool + 'static) {
+    effect(move || {
+        if open.get() && gone() {
+            open.set(false);
+        }
+    });
 }
 
 /// A [`modal`] that may grow to `max_width` logical pixels (560 for
@@ -294,10 +319,9 @@ pub fn wide_modal<E: IntoElement>(
                 .aria_label(title.clone())
                 .min_w(px(320.))
                 .max_w(px(max_width.min(f32::from(viewport.width) - 48.).max(320.)))
-                .p_5()
+                .max_h(px((f32::from(viewport.height) - 48.).max(160.)))
                 .flex()
                 .flex_col()
-                .gap_3()
                 .rounded(t.corner(12.))
                 .bg(t.surface)
                 .border_1()
@@ -306,8 +330,28 @@ pub fn wide_modal<E: IntoElement>(
                 .text_color(t.text)
                 // Clicks inside the card must not reach the backdrop.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(div().text_lg().font_weight(gpui::FontWeight::SEMIBOLD).child(title.clone()))
-                .child(body());
+                .child(
+                    div()
+                        .flex_none()
+                        .px_5()
+                        .pt_5()
+                        .pb_2()
+                        .text_lg()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(title.clone()),
+                )
+                // Its margins are inside, so what a control draws around
+                // itself isn't cut off.
+                .child(
+                    div()
+                        .id("ripplet-modal-body")
+                        .min_h_0()
+                        .overflow_scroll()
+                        .px_5()
+                        .pt_1()
+                        .pb_5()
+                        .child(body()),
+                );
             let card = focus::trap_focus(card, card_focus.clone());
             deferred(
                 anchored().position(point(px(0.), px(0.))).child(

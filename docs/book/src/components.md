@@ -42,6 +42,10 @@ items.iter().map(|item| row(item.id).key(("row", item.id)))
 Or use [`keyed`](lists.md), which keys rows for you. Changing a component's
 key is also the way to throw away its state and start fresh.
 
+In a debug build, Ripplet prints a warning when two components side by side
+have the same key, as they would share one state. A test can ask for these with
+`testing::warnings()`.
+
 ## Props
 
 Plain function arguments are the simplest props, but they are captured by

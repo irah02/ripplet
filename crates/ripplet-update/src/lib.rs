@@ -86,11 +86,13 @@
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/book/src/updates.md")]
 mod book {}
+mod demand;
 mod download;
 mod install;
 mod notes;
 mod release;
 
+pub use demand::{Files, Need, OnDemand, on_demand};
 pub use download::Download;
 
 use std::ffi::OsString;

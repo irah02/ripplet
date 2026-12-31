@@ -67,6 +67,7 @@ pub mod icons;
 mod image;
 mod input;
 pub mod inspector;
+mod job;
 mod labelled;
 mod list;
 mod measure;
@@ -148,10 +149,11 @@ mod trace;
 pub use announce::announce;
 pub use exit::on_exit;
 pub use fit_panes::{FitPane, PaneSpace, fit_panes};
+pub use job::{Job, JobError, job};
 pub use labelled::{Labelled, labelled};
 #[allow(deprecated)]
 pub use old_names::{ForEach, SharedPane, SharedSpace, for_each, set_app_menus, share_space};
-pub use overlay::{Toast, ToastKind, modal, toast, toaster, wide_modal};
+pub use overlay::{Toast, ToastKind, close_when, modal, toast, toaster, wide_modal};
 #[allow(deprecated)]
 pub use ripplet_macros::Store;
 pub use router::{Navigator, Params, Router, link, use_navigator};
@@ -161,7 +163,7 @@ pub use shortcut::{shortcut, shortcut_when, shortcut_while_typing};
 pub use split::{Split, split};
 pub use store::{Dispatch, Store, reducer, store};
 pub use tabs::{TabBar, tab_bar};
-pub use task::{TaskCtx, TaskHandle, TaskSource, TaskStatus, restartable, task};
+pub use task::{Cancelled, TaskCtx, TaskHandle, TaskSource, TaskStatus, restartable, task};
 pub use timed::{debounced, throttled};
 pub use timeline::{Clip, Timeline, timeline};
 pub use tree::{TreeItem, TreeView, tree_view};
@@ -211,9 +213,11 @@ pub mod prelude {
     #[allow(deprecated)]
     pub use crate::{ForEach, SharedPane, for_each, set_app_menus, share_space};
     pub use crate::{Icon, Inspect, TabBar, TreeItem, icon, tab_bar, tree_view};
+    pub use crate::{
+        Job, close_when, job, modal, shortcut, shortcut_when, shortcut_while_typing, split, toast, wide_modal,
+    };
     pub use crate::{NewWindow, Sender, channel, listen, open_window, window_size};
     pub use crate::{SelectableText, selectable_text};
-    pub use crate::{modal, shortcut, shortcut_when, shortcut_while_typing, split, toast, wide_modal};
     #[cfg(feature = "persist")]
     pub use crate::{persisted, persisted_map, persisted_with};
     pub use gpui::prelude::*;

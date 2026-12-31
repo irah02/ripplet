@@ -11,6 +11,16 @@ the book's *Stability and versioning* chapter.
 
 - `menu` opens and closes by itself when its trigger is clicked, or by Enter and Space on a focused one. Forgetting the
   click handler left a menu that never opened. Triggers that toggle `open` themselves work as before.
+- `job()` is a task with a window of its own: what is being done, how far it is, and Cancel. One closure works in the
+  background, another gets the result.
+- `ctx.commit()` in a task: from then on it can't be cancelled. Call it before writing the result, so that nobody is
+  told "Cancelled" about a file that is there. `TaskCtx::default()` runs the same work without a task.
+- `ripplet_update::on_demand` fetches a voice, a language or a model when it is first needed: it asks, downloads with
+  progress and Cancel, checks the files, and goes on with what the user wanted.
+- `close_when(open, gone)` closes a dialog together with what it is about, such as a document.
+- `testing::check_layout` gives the window several sizes and says what doesn't fit, and what has no name for screen
+  readers.
+- In a debug build, a warning when two components side by side have the same key and so share one state.
 - `spawn_for(signal, future)` runs a future only for as long as the signal, memo or scope lives. A file picker or
   download that is still open when its document closes no longer panics on the document's signals.
 - `ripplet_update::Download` fetches a file you know the size and SHA-256 of, with progress and cancelling. It
@@ -79,6 +89,9 @@ one.
 
 ### Fixed
 
+- The tabs of a `tab_bar` have names for screen readers.
+- A dialog that closed while a colour's hex field or a number field in it had the focus crashed the app.
+- `modal` and `wide_modal`: a dialog taller or wider than its window is scrolled. Its buttons were out of reach.
 - `command::commands` and the palette list the command of the window the user is in when two windows have one with the same id, as `command::run` always took it.
 - `app_menus` runs what the last build gave, also when the menus look the same as before, and shows a changed shortcut.
 - On a Mac, a second app on one thread, as in tests, has its menu shortcuts as well.

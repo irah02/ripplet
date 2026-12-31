@@ -57,6 +57,21 @@ bottom-right corner, dismiss themselves after four seconds, and close on click.
 
 ## Tooltips, popovers and menus
 
+A dialog never gets larger than its window: what doesn't fit is reached by
+scrolling, below the title.
+
+Close a dialog together with what it is about. Left open when its document is
+closed or another one comes to the front, its buttons would change something
+else:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# fn setup(active: Signal<Option<u64>>) {
+let (rename, renaming) = (signal(false), signal(None::<u64>));
+close_when(rename, move || renaming.get() != active.get());
+# }
+```
+
 `tooltip(text)` plugs into GPUI's `.tooltip(..)` on any element with an id
 and uses the current theme:
 

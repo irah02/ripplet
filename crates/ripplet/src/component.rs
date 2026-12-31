@@ -43,6 +43,9 @@ type UpdateFn = Box<dyn FnOnce(&dyn Any)>;
 /// element whose type and key did not change.
 #[derive(IntoElement)]
 pub struct Component {
+    /// The pass of rendering it was made in.
+    #[cfg(debug_assertions)]
+    pass: u64,
     key: ElementId,
     location: &'static Location<'static>,
     parent: Option<NodeId>,
@@ -156,6 +159,8 @@ impl Component {
             Box::new(move |window: &mut Window, cx: &mut App| render(window, cx).into_any_element())
         });
         Component {
+            #[cfg(debug_assertions)]
+            pass: PASS.with(|p| p.get()),
             key: positional_key(location),
             location,
             parent: current_owner(),
@@ -193,12 +198,19 @@ impl Component {
 
 impl RenderOnce for Component {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Component { key, location, parent, kind, setup, cached, update } = self;
+        #[cfg(debug_assertions)]
+        let pass = self.pass;
+        let Component { key, location, parent, kind, setup, cached, update, .. } = self;
         let entity = window.with_global_id(key, |global_id, window| {
             window.with_element_state::<MountedSlot, _>(global_id, |existing, window| {
+                #[cfg(debug_assertions)]
+                if let Some(slot) = &existing {
+                    warn_of_twin(slot.seen, pass, location, global_id);
+                }
                 // Another component under the same key is not an update of the
                 // one that was there.
-                let slot = match existing.filter(|slot| slot.kind == kind) {
+                #[allow(unused_mut)]
+                let mut slot = match existing.filter(|slot| slot.kind == kind) {
                     Some(slot) => {
                         if let Some(update) = update
                             && let Some(props) = &slot.entity.read(cx).props
@@ -210,9 +222,19 @@ impl RenderOnce for Component {
                     None => {
                         let entity = cx.new(|cx| Mounted::new(location, parent, setup, false, window, cx));
                         let guard = entity.read(cx)._root.dispose_guard();
-                        MountedSlot { entity, kind, _guard: guard }
+                        MountedSlot {
+                            entity,
+                            kind,
+                            #[cfg(debug_assertions)]
+                            seen: (0, location),
+                            _guard: guard,
+                        }
                     }
                 };
+                #[cfg(debug_assertions)]
+                {
+                    slot.seen = (pass, location);
+                }
                 (slot.entity.clone(), slot)
             })
         });
@@ -236,6 +258,9 @@ fn kind_of<F: 'static>(_: &F) -> TypeId {
 struct MountedSlot {
     entity: Entity<Mounted>,
     kind: TypeId,
+    /// The pass of rendering that last had it, and where it was made.
+    #[cfg(debug_assertions)]
+    seen: (u64, &'static Location<'static>),
     _guard: ripplet_reactive::DisposeGuard,
 }
 
@@ -349,16 +374,73 @@ thread_local! {
         const { RefCell::new(Vec::new()) };
 }
 
+/// Warns if another component of the same pass of rendering had this place
+/// already: the two share one state, or throw each other out on every frame.
+#[cfg(debug_assertions)]
+fn warn_of_twin(
+    before: (u64, &'static Location<'static>),
+    pass: u64,
+    now: &'static Location<'static>,
+    id: &gpui::GlobalElementId,
+) {
+    if pass == 0 || before.0 != pass {
+        return;
+    }
+    let key = id.last().map(|k| k.to_string()).unwrap_or_default();
+    let text = format!(
+        "two components side by side have the same key `{key}`, so they get in each other's way: {} and {now}. \
+         Give each a `.key(..)` of its own",
+        before.1
+    );
+    WARNED.with_borrow_mut(|told| {
+        // Once for each place, not on every frame.
+        if !told.iter().any(|(place, _)| *place == now) {
+            eprintln!("ripplet: {text}");
+            told.push((now, text));
+        }
+    });
+}
+
+/// What [`warn_of_twin`] has said on this thread.
+#[cfg(feature = "test-support")]
+pub(crate) fn warnings() -> Vec<String> {
+    #[cfg(debug_assertions)]
+    return WARNED.with_borrow(|told| told.iter().map(|(_, text)| text.clone()).collect());
+    #[cfg(not(debug_assertions))]
+    Vec::new()
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    static WARNED: RefCell<Vec<(&'static Location<'static>, String)>> = const { RefCell::new(Vec::new()) };
+    /// The pass of rendering going on, 0 outside of one, and how many there were.
+    static PASS: Cell<u64> = const { Cell::new(0) };
+    static PASSES: Cell<u64> = const { Cell::new(0) };
+}
+
 impl PositionalKeys {
     fn scope<R>(f: impl FnOnce() -> R) -> R {
+        #[cfg(debug_assertions)]
+        let outer = {
+            PASSES.set(PASSES.get() + 1);
+            PASS.replace(PASSES.get())
+        };
         KEY_SCOPES.with(|s| s.borrow_mut().push(HashMap::new()));
-        struct Pop;
+        struct Pop {
+            #[cfg(debug_assertions)]
+            outer: u64,
+        }
         impl Drop for Pop {
             fn drop(&mut self) {
+                #[cfg(debug_assertions)]
+                PASS.set(self.outer);
                 KEY_SCOPES.with(|s| s.borrow_mut().pop());
             }
         }
-        let _pop = Pop;
+        let _pop = Pop {
+            #[cfg(debug_assertions)]
+            outer,
+        };
         f()
     }
 }

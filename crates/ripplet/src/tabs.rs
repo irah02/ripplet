@@ -177,6 +177,7 @@ impl<T: Clone + PartialEq + 'static> gpui::RenderOnce for TabBar<T> {
                     .id(ElementId::NamedChild(ElementId::Name(id.clone()).into(), format!("tab-{i}").into()))
                     .debug_selector(move || selector.clone())
                     .role(Role::Tab)
+                    .aria_label(label.clone())
                     .aria_selected(on)
                     .flex()
                     .items_center()

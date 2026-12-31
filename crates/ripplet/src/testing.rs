@@ -248,3 +248,86 @@ pub fn screen_reader(cx: &mut VisualTestContext) -> Vec<Spoken> {
     }
     out
 }
+
+/// Something wrong with a window's layout, from [`check_layout`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayoutProblem {
+    /// The size of the window it was seen at.
+    pub window: (f32, f32),
+    /// What is wrong: "`save` reaches 40 pixels out at the right".
+    pub what: String,
+}
+
+impl std::fmt::Display for LayoutProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "at {}×{}: {}", self.window.0, self.window.1, self.what)
+    }
+}
+
+/// Gives the window each of `sizes` in turn, and says what doesn't work there:
+///
+/// * an element of `needed` (by its debug selector) that isn't drawn, has no
+///   size or isn't wholly inside the window. An open dialog is always looked
+///   at. Name what must be in view; what may be scrolled to is not for here.
+/// * something clickable without a name, which a screen reader can only call
+///   "button".
+///
+/// The window has its old size again afterwards. An element that is inside the
+/// window but cut off by one around it is not noticed: GPUI doesn't tell.
+///
+/// ```no_run
+/// # fn editor() -> ripplet::Component { todo!() }
+/// # fn test(cx: &mut gpui::TestAppContext) {
+/// use ripplet::testing::{check_layout, mount};
+///
+/// let cx = mount(cx, editor);
+/// let problems = check_layout(cx, &[(1280., 800.), (800., 600.), (480., 640.)], &["save", "zoom"]);
+/// assert!(problems.is_empty(), "{problems:#?}");
+/// # }
+/// ```
+pub fn check_layout(
+    cx: &mut VisualTestContext,
+    sizes: &[(f32, f32)],
+    needed: &[&'static str],
+) -> Vec<LayoutProblem> {
+    let _step = crate::trace::step(|| "check_layout".to_string());
+    // What layout rounds away.
+    const SLACK: f32 = 1.;
+    let before = cx.update(|window, _| window.viewport_size());
+    let mut problems = Vec::new();
+    for &(w, h) in sizes {
+        cx.simulate_resize(gpui::size(gpui::px(w), gpui::px(h)));
+        settle(cx);
+        let mut say = |what: String| problems.push(LayoutProblem { window: (w, h), what });
+        let dialog = cx.debug_bounds("modal").map(|_| "modal");
+        for name in needed.iter().copied().chain(dialog.filter(|d| !needed.contains(d))) {
+            let Some(at) = cx.debug_bounds(name) else {
+                say(format!("`{name}` isn't there"));
+                continue;
+            };
+            let (left, top) = (f32::from(at.left()), f32::from(at.top()));
+            let (right, bottom) = (f32::from(at.right()), f32::from(at.bottom()));
+            if right - left < 1. || bottom - top < 1. {
+                say(format!("`{name}` has no size: {:.0}×{:.0}", right - left, bottom - top));
+            }
+            for (side, out) in [("left", -left), ("top", -top), ("right", right - w), ("bottom", bottom - h)]
+            {
+                if out > SLACK {
+                    say(format!("`{name}` reaches {out:.0} pixels out at the {side}"));
+                }
+            }
+        }
+        for s in screen_reader(cx).into_iter().filter(|s| s.clickable && s.name.is_empty()) {
+            say(format!("a clickable {} has no name ({})", s.role, s.source));
+        }
+    }
+    cx.simulate_resize(before);
+    settle(cx);
+    problems
+}
+
+/// What Ripplet has warned about so far on this thread, in a debug build: two
+/// components side by side with the same key. It prints it too.
+pub fn warnings() -> Vec<String> {
+    crate::component::warnings()
+}

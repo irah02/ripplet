@@ -6,6 +6,8 @@ use crate::release;
 
 /// A file to fetch from the internet: a language pack, a model, sample data.
 /// You know it beforehand, so nothing else is ever accepted in its place.
+/// [`on_demand`](crate::on_demand) asks the user, shows the progress and goes on
+/// afterwards.
 ///
 /// ```no_run
 /// use ripplet::prelude::*;
@@ -58,7 +60,11 @@ impl Download {
         })
     }
 
-    fn keep(&self, to: &Path, fetch: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    pub(crate) fn keep(
+        &self,
+        to: &Path,
+        fetch: impl FnOnce(&Path) -> Result<(), String>,
+    ) -> Result<(), String> {
         if let Some(folder) = to.parent() {
             std::fs::create_dir_all(folder)
                 .map_err(|e| format!("Couldn't make {}: {e}", folder.display()))?;

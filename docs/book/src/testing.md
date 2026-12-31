@@ -74,6 +74,23 @@ Ripplet's controls expose their id as a selector, and their parts have
 derived ones: dropdown items are `<id>-item-<n>`, tabs `<id>-tab-<n>`, tree
 rows `<id>-row-<n>`.
 
+### Does it fit?
+
+`check_layout` gives the window several sizes and says what doesn't work there:
+an element you name that isn't wholly in view, an open dialog that reaches out
+of the window, and anything clickable without a name for screen readers.
+
+```rust,no_run
+# use ripplet::prelude::*;
+# use ripplet::testing::{check_layout, mount};
+# fn editor() -> Component { component(|| |_, _| div()) }
+# fn f(cx: &mut gpui::TestAppContext) {
+let cx = mount(cx, editor);
+let problems = check_layout(cx, &[(1280., 800.), (800., 600.), (480., 640.)], &["save", "zoom"]);
+assert!(problems.is_empty(), "{problems:#?}");
+# }
+```
+
 ### Time and background work
 
 Work on background threads (`spawn_background`, async resources) finishes on

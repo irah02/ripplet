@@ -95,3 +95,57 @@ fn every_control_has_a_name(cx: &mut TestAppContext) {
     assert!(is("TextInput", "Width"), "not just W");
     assert!(is("Dialog", "Rename") && is("Alert", "Saved"));
 }
+
+/// The larger ones, for editors.
+#[gpui::test]
+fn editors_have_names_for_what_can_be_clicked(cx: &mut TestAppContext) {
+    let cx = mount_app(cx, move || {
+        component(move || {
+            let (doc, picked, stop) = (signal(1), signal(None), signal(None));
+            let open = signal(std::collections::HashSet::from([1]));
+            let rows = signal(vec![("Ada".to_string(), 3), ("Grace".to_string(), 5)]);
+            let grid = DataGrid::new(
+                rows,
+                [
+                    Column::new("Name", |r: &(String, i32)| r.0.clone()).sortable().editable(|_, _| {}),
+                    Column::new("Age", |r: &(String, i32)| r.1.to_string()),
+                ],
+            );
+            let docked = Dock::new(signal(DockLayout::columns(
+                0.5,
+                DockLayout::tabs(["layers", "history"]),
+                DockLayout::tabs(["colour"]),
+            )));
+            let color = signal(hsla(0.3, 1., 0.5, 1.));
+            let stops = signal(vec![GradientStop::new(0., color.get()), GradientStop::new(1., color.get())]);
+            let points = signal(vec![(0., 0.), (1., 1.)]);
+            let (time, clips) = (Timeline::new(), signal(vec![Clip::new(1, 0, 0., 2., "Intro")]));
+            move |_, _| {
+                let half = || div().w(px(600.)).h(px(140.)).flex_none();
+                div()
+                    .size_full()
+                    .child(tab_bar("docs", doc, [(1, "One"), (2, "Two")]).document().on_close(|_| {}))
+                    .child(half().child(tree_view(
+                        "tree",
+                        || vec![TreeItem::new(1, "Folder").children([TreeItem::new(2, "File")])],
+                        picked,
+                        open,
+                    )))
+                    .child(half().child(grid.view("grid")))
+                    .child(half().child(dock("dock", docked, |_| div()).closable()))
+                    .child(half().child(color_picker("color", color)))
+                    .child(half().child(gradient_editor("gradient", stops, stop)))
+                    .child(half().child(curves("curve", points)))
+                    .child(half().child(timeline("time", time, clips, ["Video"])))
+            }
+        })
+    });
+    cx.simulate_resize(gpui::size(px(800.), px(1200.)));
+    settle(cx);
+    let all = screen_reader(cx);
+    for role in ["Tab", "TreeItem", "Button"] {
+        assert!(all.iter().any(|s| s.role == role), "{role}: {all:#?}");
+    }
+    let unnamed: Vec<_> = all.iter().filter(|s| s.clickable && s.name.is_empty()).collect();
+    assert!(unnamed.is_empty(), "{unnamed:#?}");
+}

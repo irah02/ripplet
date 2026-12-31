@@ -122,6 +122,55 @@ handle in a component setup (and move it into render, or store it in a signal)
 and the work stops when the component unmounts. Check `ctx.cancelled()`
 between chunks so the background thread returns quickly.
 
+Call `ctx.commit()?` right before the result is written or sent: from then on
+the task can't be cancelled, so nobody is told "Cancelled" about a file that is
+there.
+
+### A window for the work: `job`
+
+Most long work wants the same window: what is being done, how far it is, and a
+Cancel button. `job()` has it ready:
+
+```rust,no_run
+# use ripplet::prelude::*;
+# fn export_page(_: usize) -> Result<(), String> { Ok(()) }
+fn export_button() -> Component {
+    component(|| {
+        let export = job();
+        let start = move || {
+            export.run(
+                "Exporting 40 pages",
+                |ctx| {
+                    for page in 0..40 {
+                        if ctx.cancelled() {
+                            break;
+                        }
+                        export_page(page)?;
+                        ctx.progress(page as f32 / 40.0);
+                    }
+                    Ok(40)
+                },
+                |result| match result {
+                    Ok(pages) => drop(toast::success(format!("Exported {pages} pages"))),
+                    Err(why) => drop(toast::error(why.to_string())),
+                },
+            );
+        };
+        move |_, _| {
+            div()
+                .child(ui::button("export", "Export", Variant::Primary).on_click(move |_, _, _| start()))
+                .child(export.dialog())
+        }
+    })
+}
+# fn main() {}
+```
+
+The last closure runs on the UI thread, once, with the result, an error, or
+`JobError::Cancelled`. Escape cancels as well. One job runs at a time, and
+`run` returns `false` if another is still going. To fetch files with it that
+your app needs only now and then, see [Updates](updates.md#files-fetched-when-they-are-needed).
+
 ### Latest wins: `restartable`
 
 When only the newest result matters — filter previews while typing, search

@@ -31,7 +31,7 @@ use gpui::{
     StatefulInteractiveElement, Style, Styled, TextRun, TextStyle, UTF16Selection, UnderlineStyle, Window,
     WrappedLine, actions, div, fill, point, px, relative, size,
 };
-use ripplet_reactive::{Signal, signal};
+use ripplet_reactive::{NodeId, Signal, owner_alive, signal};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::component::Component;
@@ -259,7 +259,7 @@ impl SelectableText {
             let mut options = Options::new(value, location, Mode::ReadOnly);
             options.submit_on_enter = false;
             let look = signal(options.look.clone());
-            editor(options, look)(window, cx)
+            editor(options, look, None)(window, cx)
         });
         match key {
             Some(key) => component.key(key),
@@ -545,8 +545,10 @@ impl IntoElement for TextArea {
 fn build(options: Options) -> Component {
     let (location, key) = (options.location, options.key.clone());
     let look = options.look.clone();
-    let component =
-        Component::with_props(location, look, move |look, window, cx| editor(options, look)(window, cx));
+    let owner = ripplet_reactive::current_owner();
+    let component = Component::with_props(location, look, move |look, window, cx| {
+        editor(options, look, owner)(window, cx)
+    });
     match key {
         Some(key) => component.key(key),
         None => component,
@@ -556,7 +558,12 @@ fn build(options: Options) -> Component {
 type RenderEditor = Box<dyn FnMut(&mut Window, &mut App) -> gpui::AnyElement>;
 
 /// The editor component's setup: creates its state and returns its render.
-fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut App) -> RenderEditor {
+/// `owner` is the scope around it.
+fn editor(
+    options: Options,
+    look: Signal<Look>,
+    owner: Option<NodeId>,
+) -> impl FnOnce(&mut Window, &mut App) -> RenderEditor {
     let Options { value, autofocus, submit_on_enter, on_submit, on_cancel, on_blur, mode, .. } = options;
     move |window: &mut Window, cx: &mut App| -> RenderEditor {
         let revision = signal(0u64);
@@ -593,7 +600,13 @@ fn editor(options: Options, look: Signal<Look>) -> impl FnOnce(&mut Window, &mut
         }
         let blur = on_blur.map(|on_blur| {
             state.update(cx, |_, cx| {
-                cx.on_blur(&focus_handle, window, move |state, _, _| on_blur(state.content.clone()))
+                cx.on_blur(&focus_handle, window, move |state, _, _| {
+                    // A dialog that closes takes the focus from its fields
+                    // when their state is gone already.
+                    if owner_alive(value.node_id()) && owner.is_none_or(owner_alive) {
+                        on_blur(state.content.clone());
+                    }
+                })
             })
         });
 
