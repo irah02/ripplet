@@ -1,10 +1,10 @@
 //! Drawing CPU-generated pixels in GPUI without leaks or wasted work.
 //!
 //! GPUI uploads every [`RenderImage`] you paint into its GPU texture atlas and
-//! keeps it there until you call `window.drop_image`. An app that renders a
-//! new image every frame (a ray tracer, a chart, a video frame, a generated
-//! texture) has to track and free last frame's images by hand, or GPU memory
-//! grows without bound. It also re-renders pixels that did not change.
+//! keeps it there for as long as something holds the image. An app that draws
+//! pixels itself (a ray tracer, a chart, a video frame, a generated texture)
+//! has to keep the ones it still needs, let go of the others in time, and not
+//! render again what did not change.
 //!
 //! [`FrameImages`] handles both. Give each image a key that captures every input
 //! that affects its pixels. If the key matches last frame's, the image is reused
@@ -307,7 +307,7 @@ pub struct AsyncImages<K> {
 impl<K: Clone + Eq + Hash> AsyncImages<K> {
     /// An empty cache that keeps up to `spare_bytes` of images that no view
     /// used this frame (so scrolling back or zooming out finds them ready).
-    /// Images used this frame are always kept.
+    /// Images used or wanted this frame are always kept.
     pub fn new(spare_bytes: usize) -> Self {
         AsyncImages {
             images: HashMap::new(),
@@ -390,8 +390,15 @@ impl<K: Clone + Eq + Hash> AsyncImages<K> {
     pub fn finish(&mut self, window: &mut Window) -> Vec<K> {
         let missing = self.missing();
         self.wanted.clear();
-        self.wanted_set.clear();
+        let wanted = std::mem::take(&mut self.wanted_set);
         let frame = self.frame;
+        // Asked for ahead of time counts as used. Thrown away, it would be
+        // missing in the next frame, and load again without end.
+        for key in &wanted {
+            if let Some(slot) = self.images.get_mut(key) {
+                slot.last_used = frame;
+            }
+        }
         let mut spare: Vec<(K, u64, usize)> = self
             .images
             .iter()
@@ -466,6 +473,21 @@ mod tests {
         assert_eq!(images.usage(), (3, 4 * (100 + 400 + 200)));
         images.retain(|&(_, w)| w != 400);
         assert_eq!(images.usage().0, 2);
+    }
+
+    #[gpui::test]
+    fn pictures_wanted_ahead_of_time_stay(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        let pixels = || PixelBuffer::from_rgba(1, 1, vec![255; 4]).unwrap();
+        let mut images: AsyncImages<u32> = AsyncImages::new(0);
+        for round in 0..2 {
+            (0..5).for_each(|key| images.want(key));
+            let missing = cx.update(|window, _| images.finish(window));
+            assert_eq!(missing.len(), if round == 0 { 5 } else { 0 }, "loaded once, never painted");
+            missing.into_iter().for_each(|key| images.insert(key, pixels()));
+        }
+        cx.update(|window, _| images.finish(window));
+        assert_eq!(images.usage().0, 0, "gone once nobody asks");
     }
 
     #[test]

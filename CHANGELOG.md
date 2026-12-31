@@ -34,6 +34,7 @@ the book's *Stability and versioning* chapter.
   suggestions under it, say.
 - `program("xdg-open")` starts another program without the graphics settings that Ripplet makes for its own process.
 - Icons `Volume2`, `SkipBack` and `SkipForward`.
+- `timeline` by keyboard: Up and Down select a clip, Alt with an arrow moves it, `[` and `]` trim it to the playhead.
 
 ### Changed
 
@@ -55,6 +56,8 @@ the book's *Stability and versioning* chapter.
 - A toast is shown in the window the user is in, not in all of them.
 - The variants of `reactive::TraceEvent` are `#[non_exhaustive]`: patterns on their fields need a `..`.
 - `#[inspect(min, max, step, suffix)]` on a nested field is an error. It did nothing.
+- A `slider` of ripplet-gpui-component without a `step` moves by a hundredth of its range. It moved by whole numbers, so
+  one from 0 to 1 had two places.
 
 ### Renamed
 
@@ -115,6 +118,21 @@ one.
 - A second app on one thread works, as in tests with `iterations`.
 - Screen readers were told that a toast appeared, but not what it says, and nothing about the command palette, the
   value and range of a slider, or the question in the dialogs about unsaved and recovered work.
+- A `Spring` whose target is above about 250, a position in pixels say, comes to rest. It asked for frames forever.
+- In the update dialog, Enter updates. The keyboard was on "Skip This Version" before.
+- The updater looks again each day while an update waits, so it offers the newest one; "Check for Updates" answers also
+  while the daily look is under way; its badge can be reached with Tab; an issue number at the start of a line in the
+  notes is no heading.
+- On Windows, a copy of the app that is still open no longer keeps another one from updating.
+- `image` refuses a picture that would need more than 512 MB of memory. A small file could end the app.
+- `AsyncImages` keeps pictures that were asked for ahead of time. Beyond its budget it loaded them again without end.
+- A number in an inspector that its type can't hold (-1 in a `u8`) no longer goes on being shown, and a `step` of 0.001
+  shows three decimals.
+- A click on a clip of a `timeline` with an unsteady hand no longer moves it.
+- Pressing another mouse button over another `drag_area` no longer ends a drag without telling it.
+- In a `viewport` without rulers, a click on a guide near the edge no longer removes it.
+- With devtools open, a second window no longer stops the explanation of redraws in the first.
+- A failing picture test in a workspace writes what it drew where the message and the documentation say.
 
 ## [2.4.3] - 2026-12-30
 

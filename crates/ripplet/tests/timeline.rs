@@ -53,3 +53,36 @@ fn timeline_clips_move_snap_trim_and_undo(cx: &mut TestAppContext) {
     history.undo();
     assert_eq!(clips.with_untracked(Vec::len), 2);
 }
+
+#[gpui::test]
+fn a_timeline_works_by_keyboard(cx: &mut TestAppContext) {
+    let clips = signal(vec![Clip::new(1, 0, 1.05, 2., "A"), Clip::new(2, 1, 4., 1., "B")]);
+    let slot = Rc::new(Cell::new(None));
+    let out = slot.clone();
+    let cx = mount(cx, move || {
+        component(move || {
+            let time = Timeline::new();
+            out.set(Some(time));
+            move |_, _| sized(timeline("time", time, clips, ["Video", "Sound"]).frame_rate(10.))
+        })
+    });
+    settle(cx);
+    let clip = |i: usize| clips.with_untracked(|c| (c[i].track, c[i].start, c[i].length));
+    // A click whose hand shook selects the clip and leaves it where it is,
+    // though it starts between two frames.
+    drag(cx, "time-clip-1", (0.5, 0.5), (0.51, 0.5), 2);
+    assert_eq!(clip(0), (0, 1.05, 2.));
+    press(cx, "down alt-right alt-right alt-up");
+    let (track, start, _) = clip(1);
+    assert!(track == 0 && (start - 4.2).abs() < 1e-4, "{:?}", clip(1));
+    press(cx, "alt-down alt-down shift-alt-left");
+    assert!(clip(1).0 == 1 && (clip(1).1 - 3.2).abs() < 1e-4, "{:?}", clip(1));
+    slot.get().unwrap().playhead().set(3.5);
+    press(cx, "[");
+    assert!((clip(1).1 - 3.5).abs() < 1e-4 && (clip(1).2 - 0.7).abs() < 1e-4, "{:?}", clip(1));
+    slot.get().unwrap().playhead().set(2.);
+    press(cx, "]");
+    assert!((clip(1).2 - 0.7).abs() < 1e-4, "an end before the start is no trim");
+    press(cx, "up ]");
+    assert!((clip(0).2 - 0.95).abs() < 1e-4, "{:?}", clip(0));
+}

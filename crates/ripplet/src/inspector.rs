@@ -208,15 +208,18 @@ pub fn humanize(name: &str) -> String {
 // Editors
 // ---------------------------------------------------------------------------
 
+/// The decimals it takes to show every step.
+fn digits_of(step: f32) -> usize {
+    let whole = |digits: &usize| {
+        let scaled = f64::from(step) * 10f64.powi(*digits as i32);
+        (scaled - scaled.round()).abs() < 1e-3 * scaled.abs().max(1e-3)
+    };
+    (0..6).find(whole).unwrap_or(6)
+}
+
 fn number_editor(id: SharedString, value: Signal<f32>, options: &EditorOptions, integer: bool) -> AnyElement {
     let step = options.step.map(|s| s as f32).unwrap_or(if integer { 1. } else { 0.01 });
-    let digits = if integer || step >= 1. {
-        0
-    } else if step >= 0.1 {
-        1
-    } else {
-        2
-    };
+    let digits = if integer { 0 } else { digits_of(step) };
     let mut field = crate::widgets::number_field(SharedString::from(format!("{id}-n")), value)
         .step(step)
         .precision(digits);
@@ -272,6 +275,12 @@ fn proxied<T: Clone + PartialEq + 'static>(
                 // it merely shows would round an `f64` or a large integer.
                 if !p.is_nan() && value.with(to) != p {
                     value.set(from(p));
+                    // What the type can't hold (-1 in a `u8`) must not go on
+                    // being shown.
+                    let held = value.with(to);
+                    if held != p {
+                        proxy.set(held);
+                    }
                 }
             });
         });
@@ -339,5 +348,19 @@ impl Editable for Hsla {
         })
         .key(SharedString::from(format!("color-{key}")))
         .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::digits_of;
+
+    #[test]
+    fn a_number_shows_every_step() {
+        for (step, digits) in
+            [(1., 0), (5., 0), (0.5, 1), (0.1, 1), (0.25, 2), (0.01, 2), (0.001, 3), (1.5, 1)]
+        {
+            assert_eq!(digits_of(step), digits, "{step}");
+        }
     }
 }

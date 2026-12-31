@@ -129,7 +129,10 @@ impl Spring {
 
     /// `true` once the spring is at its target and (nearly) still.
     pub fn is_settled(&self) -> bool {
-        (self.target - self.value).abs() < 1e-4 * self.target.abs().max(1.0) && self.velocity.abs() < 1e-3
+        // Both by the size of the target: an `f32` near 1000 can't come closer
+        // than its own steps, and the pull would keep it moving forever.
+        let size = self.target.abs().max(1.0);
+        (self.target - self.value).abs() < 1e-4 * size && self.velocity.abs() < 1e-3 * size
     }
 }
 
@@ -207,6 +210,22 @@ mod tests {
         }
         assert_eq!(s.value, -5.0);
         assert!(s.is_settled());
+    }
+
+    #[test]
+    fn a_spring_settles_on_targets_of_any_size() {
+        for target in [0.5, 260., 1000., 5000., -50_000.] {
+            for rate in [60., 144., 240.] {
+                let mut s = Spring::new(0.0);
+                s.set_target(target);
+                let frames = (0..5 * rate as usize).take_while(|_| {
+                    s.step(1. / rate);
+                    !s.is_settled()
+                });
+                assert!(frames.count() < 3 * rate as usize, "{target} at {rate}");
+                assert_eq!(s.value, target);
+            }
+        }
     }
 
     #[test]

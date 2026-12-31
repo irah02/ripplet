@@ -9,7 +9,7 @@ use ripplet::testing::{click, exists, mount, settle};
 use ripplet_update::{Updater, Updates, key};
 use serde_json::json;
 
-const KEY: [u8; 32] = key("cb8837cd6902cad1e51da596a8f987514cb21ae6c906282045b26cba34c94a20");
+const KEY: [u8; 32] = key("0000000000000000000000000000000000000000000000000000000000000000");
 
 fn setup(cx: &mut TestAppContext) -> (&mut VisualTestContext, Updater, Rc<RefCell<u32>>) {
     let slot = Rc::new(RefCell::new(None));
@@ -42,6 +42,12 @@ fn an_update_is_shown_and_restarts_only_when_told(cx: &mut TestAppContext) {
     click(cx, "update-badge");
     settle(cx);
     assert!(exists(cx, "update-notes") && exists(cx, "update-page"));
+    // Tab leaves the main button for "Later", not for "Skip This Version".
+    ripplet::testing::press(cx, "tab enter");
+    settle(cx);
+    assert!(!exists(cx, "update-notes") && updater.available().is_some(), "put off, not skipped");
+    click(cx, "update-badge");
+    settle(cx);
     updater.pretend_installed();
     settle(cx);
     assert!(updater.is_installed());

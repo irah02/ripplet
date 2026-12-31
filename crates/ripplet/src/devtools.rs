@@ -769,10 +769,20 @@ pub(crate) fn panel() -> Component {
             });
         }
         // While the overview shows, note why components redraw.
-        ripplet_reactive::effect(move || {
-            crate::trace::explain_redraws(open.get() && tab.get() == "overview");
-        });
-        on_cleanup(|| crate::trace::explain_redraws(false));
+        // Every window has a panel, and one that doesn't show it, or closes,
+        // must not stop it for the others.
+        thread_local!(static WANTED: Cell<usize> = const { Cell::new(0) });
+        let wants = std::rc::Rc::new(Cell::new(false));
+        let want = move |on: bool| {
+            if wants.replace(on) != on {
+                let count = WANTED.get() + usize::from(on) - usize::from(!on);
+                WANTED.set(count);
+                crate::trace::explain_redraws(count > 0);
+            }
+        };
+        let stop = want.clone();
+        ripplet_reactive::effect(move || want(open.get() && tab.get() == "overview"));
+        on_cleanup(move || stop(false));
         let explained = signal(None::<Loc>);
         crate::shortcut::shortcut("mod-shift-d", move |_, _| open.update(|o| *o = !*o));
         command::register(

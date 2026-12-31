@@ -1,5 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::install::clear_old;
 use crate::release;
 
 /// A file to fetch from the internet: a language pack, a model, sample data.
@@ -43,7 +45,8 @@ impl Download {
 
     /// Fetches the file to `to`, making its folder. `to` appears only when
     /// everything has arrived and is right; until then the file is next to it
-    /// with `.part` added, and that is removed when it fails.
+    /// with `.part` and a number added, and that is removed when it fails. What
+    /// a crash left there goes with the next download, a day later.
     ///
     /// `agent` is what the server is told about who asks: the app's name and
     /// version. `progress` gets how much is there, 0 to 1, and stops the
@@ -60,9 +63,13 @@ impl Download {
             std::fs::create_dir_all(folder)
                 .map_err(|e| format!("Couldn't make {}: {e}", folder.display()))?;
         }
-        let mut part = to.as_os_str().to_owned();
-        part.push(".part");
-        let part = PathBuf::from(part);
+        // A name of its own: a stopped download may still be waiting for the
+        // server, and another copy of the app may be fetching the same file.
+        static COUNT: AtomicU64 = AtomicU64::new(0);
+        let start = format!("{}.part", to.file_name().unwrap_or_default().to_string_lossy());
+        clear_old(to.parent().unwrap_or(Path::new(".")), &start);
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let part = to.with_file_name(format!("{start}-{}-{count}", std::process::id()));
         let done = fetch(&part).and_then(|()| {
             std::fs::rename(&part, to).map_err(|e| format!("Couldn't write {}: {e}", to.display()))
         });
@@ -104,10 +111,29 @@ mod tests {
     }
 
     #[test]
+    fn two_downloads_of_one_file_keep_apart() {
+        let dir = folder("download-twice");
+        let to = dir.join("voice.bin");
+        let file = Download::new("https://example.com/voice.bin", 5, HELLO);
+        let whole = |part: &Path| release::copy(&b"hello"[..], part, 5, HELLO, |_| true);
+        // The second one runs while the first, given up, still holds on.
+        let first = file.keep(&to, |part| {
+            whole(part)?;
+            file.keep(&to, whole).unwrap();
+            Err("Cancelled".to_string())
+        });
+        assert!(first.is_err());
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "hello");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        remove(&dir);
+    }
+
+    #[test]
     fn only_https_is_fetched() {
         let dir = folder("download-http");
         let file = Download::new("http://127.0.0.1:9/voice.bin", 5, HELLO);
-        assert!(file.fetch("Test/1", &dir.join("voice.bin"), |_| true).is_err());
+        let error = file.fetch("Test/1", &dir.join("voice.bin"), |_| true).unwrap_err();
+        assert!(error.contains("https"), "refused for that, not for want of a server: {error}");
         remove(&dir);
     }
 }

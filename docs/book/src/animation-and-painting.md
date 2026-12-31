@@ -27,8 +27,8 @@ if !zoom.is_settled() { window.request_animation_frame(); }
 ## Drawing your own pixels
 
 Charts, image viewers, ray tracers and video frames produce pixels on the CPU.
-GPUI uploads each image you paint to the GPU and keeps it until it's freed, so
-painting a new image every frame leaks memory unless you free the old ones.
+GPUI uploads each image you paint to the GPU and keeps it for as long as something
+holds the image, so you keep the ones you still need and let go of the others.
 `paint::FrameImages` does that bookkeeping and skips re-rendering unchanged
 images:
 
@@ -70,6 +70,5 @@ div().size(px(40.)).rounded_full().overflow_hidden()
 # }
 ```
 
-GPUI keeps every painted `RenderImage` in GPU memory until it's dropped
-explicitly. `image` drops its texture when the data changes or the
-component unmounts, so avatars and QR codes that come and go don't leak.
+`image` frees its texture when the data changes or the component unmounts, and
+refuses a picture that would need more than 512 MB of memory.

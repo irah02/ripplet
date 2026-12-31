@@ -1,10 +1,7 @@
 //! [`image()`]: decodes encoded image bytes or a file off the UI thread and
 //! shows the result, freeing the GPU texture when the image changes or the
-//! component unmounts.
-//!
-//! GPUI keeps every painted [`RenderImage`] in its texture atlas until it is
-//! dropped explicitly, so showing `img(ImageSource::Render(..))` for avatars
-//! or QR codes that come and go leaks GPU memory. `image` owns that lifecycle.
+//! component unmounts. A picture that would need more than 512 MB of memory
+//! is refused.
 //!
 //! ```no_run
 //! # use ripplet::prelude::*;
@@ -212,6 +209,11 @@ fn decode(data: &ImageData) -> Result<Arc<RenderImage>, String> {
 fn upright(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
     let mut decoder =
         image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?.into_decoder()?;
+    // `from_decoder` checks no limit itself: a small file can claim a picture
+    // of many gigabytes, and running out of memory ends the app.
+    let (width, height) = decoder.dimensions();
+    let rgba = u64::from(width) * u64::from(height) * 4;
+    image::Limits::default().reserve(decoder.total_bytes().max(rgba))?;
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut picture = image::DynamicImage::from_decoder(decoder)?;
     picture.apply_orientation(orientation);
@@ -278,5 +280,23 @@ mod tests {
     fn a_picture_too_long_for_the_graphics_card_is_made_smaller() {
         let long = fit_texture(image::RgbaImage::new(20_000, 10));
         assert_eq!(long.dimensions(), (8192, 4));
+    }
+
+    /// Its header claims 60,000 pixels each way; there is nothing behind it.
+    #[test]
+    fn a_picture_too_large_for_memory_is_refused() {
+        let mut png = Vec::new();
+        image::RgbaImage::new(1, 1).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        png[16..24].copy_from_slice(&[0, 0, 0xea, 0x60, 0, 0, 0xea, 0x60]);
+        let mut crc = !0u32;
+        for byte in &png[12..29] {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 { crc >> 1 ^ 0xedb8_8320 } else { crc >> 1 };
+            }
+        }
+        png[29..33].copy_from_slice(&(!crc).to_be_bytes());
+        let error = upright(&png).unwrap_err();
+        assert!(matches!(error, image::ImageError::Limits(_)), "{error}");
     }
 }

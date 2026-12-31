@@ -18,7 +18,7 @@ fn root() -> Component {
             "Notes",
             env!("CARGO_PKG_VERSION"),
             "https://github.com/you/notes/releases",
-            ripplet_update::key("cb8837cd6902cad1e51da596a8f987514cb21ae6c906282045b26cba34c94a20"),
+            ripplet_update::key("0000000000000000000000000000000000000000000000000000000000000000"),
         )
         .start(cx);
         updater.register_commands();

@@ -10,6 +10,11 @@ fn pieces(text: &str) -> Vec<(String, bool)> {
     parts.filter(|(_, p)| !p.is_empty()).map(|(i, p)| (p.to_string(), i % 2 == 1)).collect()
 }
 
+/// `## Fixed`, but not `#42 is fixed`.
+fn is_heading(line: &str) -> bool {
+    line.starts_with('#') && line.trim_start_matches('#').starts_with(' ')
+}
+
 /// Release notes: headings, paragraphs and lists, as in CHANGELOG.md.
 pub(crate) fn notes(text: &str) -> impl IntoElement {
     let t = use_theme();
@@ -18,7 +23,7 @@ pub(crate) fn notes(text: &str) -> impl IntoElement {
     let mut open = false;
     for line in text.lines() {
         let trimmed = line.trim();
-        let starts = trimmed.starts_with("- ") || trimmed.starts_with('#');
+        let starts = trimmed.starts_with("- ") || is_heading(trimmed);
         match blocks.last_mut().filter(|_| open && !starts && !trimmed.is_empty()) {
             Some(last) => {
                 last.push(' ');
@@ -27,7 +32,7 @@ pub(crate) fn notes(text: &str) -> impl IntoElement {
             None if !trimmed.is_empty() => blocks.push(trimmed.to_string()),
             None => {}
         }
-        open = !trimmed.is_empty() && !trimmed.starts_with('#');
+        open = !trimmed.is_empty() && !is_heading(trimmed);
     }
     let line = |text: &str| {
         let mut plain = String::new();
@@ -42,7 +47,7 @@ pub(crate) fn notes(text: &str) -> impl IntoElement {
         ripplet::gpui::StyledText::new(plain).with_highlights(bold)
     };
     let block = move |text: &String| {
-        if text.starts_with('#') {
+        if is_heading(text) {
             let heading = text.trim_start_matches('#').trim();
             return div().pt_1().font_weight(FontWeight::SEMIBOLD).child(line(heading));
         }

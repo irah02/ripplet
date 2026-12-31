@@ -253,12 +253,12 @@ impl Viewport {
     }
 
     /// Lets go of a guide: over a ruler or outside the view, it is removed.
-    fn drop_guide(&self, index: usize) {
+    fn drop_guide(&self, index: usize, rulers: bool) {
         let map = self.now();
         let Some(guide) = self.guides.with_untracked(|g| g.get(index).copied()) else { return };
         let at = map.point(guide.at, guide.at);
         let (at, length) = if guide.axis == GuideAxis::X { (at.x, map.view.0) } else { (at.y, map.view.1) };
-        if f32::from(at) < RULER || f32::from(at) > length {
+        if f32::from(at) < if rulers { RULER } else { 0. } || f32::from(at) > length {
             self.guides.update(|g| _ = g.remove(index));
         }
     }
@@ -354,7 +354,7 @@ fn ruler(
             }),
             DragPhase::End => {
                 let last = state.guides.with_untracked(Vec::len).saturating_sub(1);
-                state.drop_guide(last);
+                state.drop_guide(last, true);
             }
         }
     })
@@ -465,7 +465,7 @@ impl RenderOnce for ViewportView {
                         g.at += f32::from(d) / map.zoom;
                     }
                 }),
-                DragPhase::End => state.drop_guide(index),
+                DragPhase::End => state.drop_guide(index, rulers),
             })
             .absolute();
             let ink = div().bg(t.accent.opacity(0.8));

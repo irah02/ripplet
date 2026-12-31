@@ -84,7 +84,7 @@ pub(crate) fn read_release(bytes: &[u8], key: &[u8; 32]) -> Result<Release, Stri
     Ok(release)
 }
 
-fn agent(name: &str) -> ureq::Agent {
+fn agent(name: &str, body: Duration) -> ureq::Agent {
     // Deprecated for lacking post-quantum key exchange; the other provider
     // needs a C toolchain with assembler on every system we build on, and
     // what is fetched is public and signed.
@@ -95,8 +95,7 @@ fn agent(name: &str) -> ureq::Agent {
         .user_agent(name)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
-        // Plenty for a slow line, but not forever.
-        .timeout_recv_body(Some(Duration::from_secs(60 * 60)))
+        .timeout_recv_body(Some(body))
         .tls_config(ureq::tls::TlsConfig::builder().unversioned_rustls_crypto_provider(provider).build())
         .build()
         .new_agent()
@@ -105,8 +104,15 @@ fn agent(name: &str) -> ureq::Agent {
 /// What [`get`] says when the server has no such file.
 pub(crate) const NOT_THERE: &str = "The download server doesn't have this file";
 
+/// Asks for a file that may be large. An hour is plenty for a slow line, but
+/// not forever.
 pub(crate) fn get(address: &str, name: &str) -> Result<ureq::Body, String> {
-    match agent(name).get(address).call() {
+    get_within(address, name, Duration::from_secs(60 * 60))
+}
+
+/// Asks for a file that has to be there within `body`.
+pub(crate) fn get_within(address: &str, name: &str, body: Duration) -> Result<ureq::Body, String> {
+    match agent(name, body).get(address).call() {
         Ok(response) => Ok(response.into_body()),
         Err(ureq::Error::StatusCode(404)) => Err(NOT_THERE.to_string()),
         Err(ureq::Error::StatusCode(code)) => Err(format!("The download server answered with error {code}")),
