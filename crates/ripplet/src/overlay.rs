@@ -282,6 +282,7 @@ pub fn wide_modal<E: IntoElement>(
         let restore: Rc<RefCell<Option<FocusHandle>>> = Rc::default();
         let was_open = Rc::new(Cell::new(false));
         let needs_first_stop = Rc::new(Cell::new(false));
+        let scroll = gpui::ScrollHandle::new();
         move |window: &mut Window, cx: &mut App| -> AnyElement {
             let is_open = open.get();
             if is_open != was_open.replace(is_open) {
@@ -290,6 +291,7 @@ pub fn wide_modal<E: IntoElement>(
                     // stops exist), move on to its first stop below.
                     *restore.borrow_mut() = window.focused(cx);
                     needs_first_stop.set(true);
+                    scroll.set_offset(point(px(0.), px(0.)));
                     let card_focus = card_focus.clone();
                     window.defer(cx, move |window, cx| window.focus(&card_focus, cx));
                 } else if let Some(previous) = restore.borrow_mut().take() {
@@ -344,13 +346,23 @@ pub fn wide_modal<E: IntoElement>(
                 // itself isn't cut off.
                 .child(
                     div()
-                        .id("ripplet-modal-body")
+                        .relative()
+                        .flex()
+                        .flex_col()
                         .min_h_0()
-                        .overflow_scroll()
-                        .px_5()
-                        .pt_1()
-                        .pb_5()
-                        .child(body()),
+                        .child(
+                            div()
+                                .id("ripplet-modal-body")
+                                .min_h_0()
+                                .overflow_scroll()
+                                .track_scroll(&scroll)
+                                .px_5()
+                                .pt_1()
+                                .pb_5()
+                                .child(body()),
+                        )
+                        // Says that there is more.
+                        .child(crate::scrollbar::scrollbar("ripplet-modal-bar", &scroll)),
                 );
             let card = focus::trap_focus(card, card_focus.clone());
             deferred(
