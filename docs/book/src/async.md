@@ -1,5 +1,16 @@
 # Async data
 
+| You want to | Use |
+| --- | --- |
+| load a value, and load it again when something changes | `resource` |
+| compute it again on a background thread, where only the newest result counts | `restartable` |
+| do one long piece of work, with progress and Cancel | `task` |
+| `await` something on the UI thread, and set signals | `spawn_local` |
+| the same, but only while a document or a window exists | `spawn_for` |
+| get slow work off the UI thread, inside one of the above | `spawn_background` |
+| receive what another thread or a library sends | `channel` or `listen` |
+| run a library that needs tokio | `spawn_tokio` |
+
 ## Resources
 
 ```rust,no_run

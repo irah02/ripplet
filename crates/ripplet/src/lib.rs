@@ -152,7 +152,7 @@ pub use router::{Navigator, Params, Router, link, use_navigator};
 pub use scheduler::{init, sleep, spawn_background, spawn_for, spawn_local};
 pub use scrollbar::{Scrollable, scrollbar, scrollbar_x};
 pub use share::{SharedPane, SharedSpace, share_space};
-pub use shortcut::{shortcut, shortcut_when};
+pub use shortcut::{shortcut, shortcut_when, shortcut_while_typing};
 pub use split::{Split, split};
 pub use store::{Dispatch, Store, reducer, store};
 pub use tabs::{TabBar, tab_bar};
@@ -206,7 +206,7 @@ pub mod prelude {
     pub use crate::{NewWindow, Sender, channel, listen, open_window, window_size};
     pub use crate::{SelectableText, selectable_text};
     pub use crate::{SharedPane, measure, share_space};
-    pub use crate::{modal, shortcut, shortcut_when, split, toast, wide_modal};
+    pub use crate::{modal, shortcut, shortcut_when, shortcut_while_typing, split, toast, wide_modal};
     #[cfg(feature = "persist")]
     pub use crate::{persisted, persisted_map, persisted_with};
     pub use gpui::prelude::*;

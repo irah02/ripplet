@@ -18,7 +18,8 @@ component(move || {
 * When several match, the most recently registered wins, so a dialog's
   `escape` overrides the page's.
 * While a text input has focus, shortcuts without a modifier (`?`, `j`,
-  `enter`) are left to the input. `escape` still works.
+  `enter`) are left to the input. `escape` still works. `shortcut_while_typing`
+  takes one from the input: Up and Down for a list of suggestions under it.
 * Modifiers: `mod`, `cmd`/`super`, `ctrl`, `alt`/`option`, `shift`, `fn`.
   Keys use GPUI names: `enter`, `escape`, `tab`, `space`, `up`, `left`, `f1`...
 

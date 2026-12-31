@@ -393,3 +393,30 @@ fn undo_buttons_stay_in_place_and_leave_the_keyboard_alone(cx: &mut TestAppConte
     press(cx, "x");
     assert_eq!(keys.get_untracked(), 1);
 }
+
+/// Up and Down move in a list under a field; the rest is typed.
+#[gpui::test]
+fn a_shortcut_can_come_before_the_field(cx: &mut TestAppContext) {
+    let (state, state2) = slot::<(Signal<String>, Signal<bool>, Signal<u32>)>();
+    let cx = mount_app(cx, move || {
+        component(move || {
+            let text = signal(String::new());
+            let open = signal(true);
+            let moved = signal(0u32);
+            state2.set(Some((text, open, moved)));
+            shortcut_while_typing("down", move || open.get(), move |_, _| moved.update(|n| *n += 1));
+            move |_, _| div().size_full().child(text_input(text).autofocus())
+        })
+    });
+    let (text, open, moved) = state.get().unwrap();
+    settle(cx);
+    cx.simulate_input("ab");
+    press(cx, "home down");
+    cx.simulate_input("c");
+    assert_eq!((text.get_untracked().as_str(), moved.get_untracked()), ("cab", 1), "the cursor stayed");
+    open.set(false);
+    settle(cx);
+    press(cx, "down");
+    cx.simulate_input("d");
+    assert_eq!((text.get_untracked().as_str(), moved.get_untracked()), ("cabd", 1), "the field's again");
+}

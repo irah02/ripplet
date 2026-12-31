@@ -30,6 +30,8 @@ the book's *Stability and versioning* chapter.
 - Text fields: a third click selects the line, and a drag after a double or triple click goes on by words or lines, also
   outside the field. Page Up and Page Down, Ctrl+Shift+Home and End, Shift+Backspace, and Ctrl+Insert, Shift+Insert and
   Shift+Delete work. On Linux, the middle button pastes what was selected last.
+- `shortcut_while_typing` binds a plain key also while a text field has the keyboard: Up and Down for a list of
+  suggestions under it, say.
 - `program("xdg-open")` starts another program without the graphics settings that Ripplet makes for its own process.
 - Icons `Volume2`, `SkipBack` and `SkipForward`.
 

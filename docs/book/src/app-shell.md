@@ -87,6 +87,12 @@ disposes everything it created; a component inside can close its own
 window with `window.remove_window()`. With `quit_on_close` (the default),
 the app quits when the last window closes.
 
+`await` what `open_window` returns to have the window's handle, or the reason
+why it couldn't be opened; ignore it, and a toast tells the user.
+
+Shortcuts and commands work in the window they were registered in. A command
+for the whole app says so: `Command::new("app.quit", "Quit").in_every_window()`.
+
 ### Reopening where they were
 
 `NewWindow::remember("settings")` opens a window where it was last time, with

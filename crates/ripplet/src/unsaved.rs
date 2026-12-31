@@ -58,6 +58,10 @@
 //! }
 //! # fn main() {}
 //! ```
+//!
+//! It can't ask when the system ends the app without asking: quitting from
+//! the Mac's Dock, logging out, or a signal. Keep backups for those with
+//! [`recovery`](crate::recovery), which writes a last one on the way out.
 
 use std::rc::Rc;
 

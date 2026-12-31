@@ -166,6 +166,28 @@ pub fn shortcut_when(
     register(keys, Some(Rc::new(enabled)), Rc::new(handler))
 }
 
+/// Like [`shortcut_when`], but it also takes plain keys away from the text
+/// field that is being typed in, which otherwise come first. Use it for a list
+/// under a field, where Up and Down move in the list:
+///
+/// ```no_run
+/// # use ripplet::prelude::*;
+/// # fn list() {
+/// let open = signal(true);
+/// let marked = signal(0usize);
+/// shortcut_while_typing("down", move || open.get(), move |_, _| marked.update(|i| *i += 1));
+/// # }
+/// ```
+pub fn shortcut_while_typing(
+    keys: &str,
+    enabled: impl Fn() -> bool + 'static,
+    handler: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let chord = Chord::parse(keys).unwrap_or_else(|e| panic!("ripplet: {e}"));
+    let enabled: Rc<dyn Fn() -> bool> = Rc::new(enabled);
+    register_entry(chord, Some(enabled), TextPolicy::Override, crate::here::of_scope(), Rc::new(handler));
+}
+
 /// Like [`shortcut_when`], for what the library itself binds: any shortcut of
 /// the app for the same keys comes first.
 pub(crate) fn library_shortcut(
