@@ -12,6 +12,7 @@ use ripplet_reactive::{signal, untrack};
 
 use crate::command::{self, Args, Command, CommandInfo};
 use crate::component::{Component, component_with};
+use crate::i18n::{tr, tr_with};
 use crate::input::text_input;
 use crate::shortcut::{self, Chord, Handler, TextPolicy};
 use crate::ui::use_theme;
@@ -90,7 +91,7 @@ pub fn command_palette() -> Component {
                 let next = (highlight.get_untracked() as isize + delta).rem_euclid(len as isize) as usize;
                 highlight.set(next);
                 // The keyboard stays in the field, so nothing else says it.
-                matches.with(|m| crate::announce(format!("{}, {} of {len}", spoken(&m[next]), next + 1)));
+                matches.with(|m| crate::announce(place(&m[next], next, len)));
             }
         };
         {
@@ -130,8 +131,8 @@ pub fn command_palette() -> Component {
                 highlight.set(0);
                 if typed && open.get() {
                     matches.with(|m| match m.first() {
-                        Some(best) => crate::announce(format!("{}, 1 of {}", spoken(best), m.len())),
-                        None => crate::announce(NONE),
+                        Some(best) => crate::announce(place(best, 0, m.len())),
+                        None => crate::announce(tr(NONE).to_string()),
                     });
                 }
             });
@@ -201,7 +202,7 @@ pub fn command_palette() -> Component {
                 .occlude()
                 .debug_selector(|| "command-palette".into())
                 .role(Role::Dialog)
-                .aria_label("Commands")
+                .aria_label(tr("Commands"))
                 .track_focus(&card_focus)
                 .w(px(560.))
                 .max_w(viewport.width - px(32.))
@@ -217,17 +218,17 @@ pub fn command_palette() -> Component {
                 .shadow_lg()
                 .text_color(t.text)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(text_input(query).placeholder("Type a command…").autofocus())
+                .child(text_input(query).placeholder(tr("Type a command…")).autofocus())
                 .child(
                     div()
                         .id("ripplet-palette-list")
                         .role(Role::ListBox)
-                        .aria_label("Commands")
+                        .aria_label(tr("Commands"))
                         .max_h(px(360.))
                         .overflow_y_scroll()
                         .track_scroll(&scroll)
                         .children(items)
-                        .when(empty, |d| d.child(div().p_3().text_sm().text_color(t.muted).child(NONE))),
+                        .when(empty, |d| d.child(div().p_3().text_sm().text_color(t.muted).child(tr(NONE)))),
                 );
             deferred(
                 anchored().position(point(px(0.), px(0.))).child(
@@ -253,9 +254,15 @@ pub fn command_palette() -> Component {
     .cached(crate::overlay::closed_overlay())
 }
 
+/// The command at `i` of `len`, as a screen reader says it.
+fn place(c: &CommandInfo, i: usize, len: usize) -> String {
+    let (at, of) = ((i + 1).to_string(), len.to_string());
+    tr_with("{item}, {at} of {of}", &[("item", &spoken(c)), ("at", &at), ("of", &of)]).to_string()
+}
+
 /// A command as a screen reader says it.
 fn spoken(c: &CommandInfo) -> String {
-    let unavailable = if c.enabled { "" } else { ", unavailable" };
+    let unavailable = if c.enabled { String::new() } else { format!(", {}", tr("unavailable")) };
     match &c.category {
         Some(category) => format!("{category}: {}{unavailable}", c.label),
         None => format!("{}{unavailable}", c.label),

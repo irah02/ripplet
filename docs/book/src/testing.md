@@ -291,3 +291,37 @@ tests its text input this way: random edits, cursor moves and IME calls over
 emoji, combining marks and right-to-left text, asserting the selection stays
 in bounds and an undo-all/redo-all round trip ends where it started. That
 test found a crash that no example-based test had.
+
+## Stories: every component, every way
+
+A `Story` shows a component in a typical state. Keep a list of them, and you
+have a gallery to look at and a test that goes through all of it:
+
+```rust,no_run
+# use ripplet::prelude::*;
+use ripplet::story::{self, Story};
+
+fn stories() -> Vec<Story> {
+    vec![Story::new("Save button", || {
+        component(|| |_, _| ui::row().child(ui::button("save", "Save", Variant::Primary)))
+    })]
+}
+
+// examples/stories.rs: choose a story, theme, size and direction.
+fn main() {
+    App::new("Stories").run(|| story::gallery(stories()));
+}
+
+// In a test:
+fn stories_are_sound(cx: &mut gpui::TestAppContext) {
+    let problems = ripplet::testing::check_stories(cx, stories());
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+# use ripplet::gpui;
+```
+
+The test shows each story in all three themes, with large controls, from right
+to left and with less motion, in a narrow window. It reports what doesn't fit,
+what has no name for a screen reader, and where Tab gets stuck. It doesn't judge
+looks: use the gallery or a picture test for that. Ripplet's own components are
+checked this way; `cargo run -p ripplet --example stories` shows them.

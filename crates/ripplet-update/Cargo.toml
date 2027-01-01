@@ -23,6 +23,10 @@ ed25519-dalek = "3"
 sha2 = "0.11"
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
+# What the running AppImage has open isn't passed on to the new one.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 ripplet = { path = "../ripplet", features = ["test-support"] }

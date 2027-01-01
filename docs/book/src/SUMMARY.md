@@ -26,6 +26,7 @@
 - [Commands and undo](commands.md)
 - [Automation and AI agents](automation.md)
 - [Keyboard and accessibility](accessibility.md)
+- [Other languages](languages.md)
 - [Persisted state](persistence.md)
 - [Unsaved work and crashes](unsaved-work.md)
 - [Fonts, theming and the app shell](app-shell.md)

@@ -744,7 +744,7 @@ impl IntoElement for ColorPicker {
                             .child(
                                 div().flex_1().child(
                                     text_input(hex)
-                                        .aria_label("Hex colour")
+                                        .aria_label(crate::i18n::tr("Hex colour"))
                                         .on_submit({
                                             let leave = leave.clone();
                                             move |_| leave()
@@ -970,7 +970,7 @@ impl IntoElement for Curves {
             move |_, _| {
                 let t = use_theme();
                 let (color, side) = look.get();
-                let name = crate::labelled::current().unwrap_or_else(|| "Curve".into());
+                let name = crate::labelled::current().unwrap_or_else(|| crate::i18n::tr("Curve"));
                 let stroke = color.unwrap_or(t.text);
                 let pts = points.get();
                 let recorder = recorder.clone();
@@ -1283,7 +1283,7 @@ impl IntoElement for GradientEditor {
         }
         let stops_now = stops.get();
         let by_key = gradient_keys(format!("{id}-keys"), stops, selected, recorder.clone());
-        let name = crate::labelled::current().unwrap_or_else(|| "Gradient".into());
+        let name = crate::labelled::current().unwrap_or_else(|| crate::i18n::tr("Gradient"));
         let place = current.and_then(|i| {
             let stop = stops_now.get(i)?;
             Some(format!("stop at {:.0}%, {}", stop.position * 100., to_hex(stop.color)))

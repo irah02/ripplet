@@ -239,7 +239,7 @@ impl TimelineView {
     /// Makes each drag and deletion one undo step. The history needs to
     /// track the clips.
     pub fn history(mut self, history: UndoHistory) -> Self {
-        self.recorder = Recorder(Some((history, "Edit clip".into())));
+        self.recorder = Recorder(Some((history, crate::i18n::tr("Edit clip"))));
         self
     }
 }
@@ -516,7 +516,7 @@ impl RenderOnce for TimelineView {
             .focusable()
             .tab_stop(true)
             .role(gpui::Role::Group)
-            .aria_label("Timeline")
+            .aria_label(crate::i18n::tr("Timeline"))
             .focus_visible(move |s| focus_ring(s, &t))
             .on_key_down(move |e: &KeyDownEvent, window, cx| {
                 let frames = if e.keystroke.modifiers.shift { 10. } else { 1. };

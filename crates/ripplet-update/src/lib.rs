@@ -81,7 +81,7 @@
 //! and `…/download/v1.3.0/<file>`.
 
 #![warn(missing_docs)]
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/book/src/updates.md")]

@@ -30,7 +30,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use gpui::{App, Keystroke, Window, WindowId};
+use gpui::{App, Keystroke, SharedString, Window, WindowId};
 use ripplet_reactive::on_cleanup;
 
 pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -80,6 +80,49 @@ impl Chord {
         Ok(chord)
     }
 
+    /// The chord of a key press, which then [`matches`](Self::matches) it.
+    pub(crate) fn of(k: &Keystroke) -> Chord {
+        let m = &k.modifiers;
+        let mut chord = Chord {
+            ctrl: m.control,
+            alt: m.alt,
+            shift: m.shift,
+            platform: m.platform,
+            function: m.function,
+            key: if k.key == " " { "space".into() } else { k.key.to_lowercase() },
+        };
+        // Shift and / is `?`, wherever that key is.
+        let typed = k.key_char.as_deref().unwrap_or_default().to_lowercase();
+        let mut chars = typed.chars();
+        if let (true, Some(c), None) = (m.shift && chord.is_plain(), chars.next(), chars.next())
+            && !c.is_alphanumeric()
+            && !c.is_whitespace()
+            && !c.is_control()
+        {
+            (chord.shift, chord.key) = (false, typed);
+        }
+        chord
+    }
+
+    /// Whether it is needed to use the app with the keyboard at all.
+    pub(crate) fn moves_the_keyboard(&self) -> bool {
+        const KEYS: [&str; 8] = ["tab", "escape", "enter", "space", "up", "down", "left", "right"];
+        self.is_plain() && KEYS.contains(&self.key.as_str())
+    }
+
+    /// Whether the system usually keeps it for itself.
+    pub(crate) fn is_the_systems(&self) -> bool {
+        let key = self.key.as_str();
+        if cfg!(target_os = "macos") {
+            return self.platform && (key == "tab" || key == "space")
+                || self.platform && self.shift && ["3", "4", "5"].contains(&key)
+                || self.ctrl && ["up", "down", "left", "right"].contains(&key);
+        }
+        self.platform
+            || self.alt && ["tab", "f4", "escape", "space"].contains(&key)
+            || self.ctrl && self.alt && key == "delete"
+    }
+
     /// True for chords that type text when no modifier is held (`?`, `j`).
     fn is_plain(&self) -> bool {
         !(self.ctrl || self.alt || self.platform || self.function)
@@ -102,6 +145,24 @@ impl Chord {
     }
 }
 
+/// In the syntax [`Chord::parse`] reads.
+impl std::fmt::Display for Chord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mac = cfg!(target_os = "macos");
+        let modifiers = [
+            (self.ctrl, if mac { "ctrl" } else { "mod" }),
+            (self.platform, if mac { "mod" } else { "super" }),
+            (self.alt, "alt"),
+            (self.shift, "shift"),
+            (self.function, "fn"),
+        ];
+        for (_, name) in modifiers.iter().filter(|(held, _)| *held) {
+            write!(f, "{name}-")?;
+        }
+        f.write_str(&self.key)
+    }
+}
+
 /// How a shortcut behaves while a text field has focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TextPolicy {
@@ -117,10 +178,40 @@ struct Entry {
     id: u64,
     /// The only window it works in; none is every window.
     window: Option<WindowId>,
-    chord: Chord,
+    keys: Keys,
     enabled: Option<Rc<dyn Fn() -> bool>>,
     text: TextPolicy,
     handler: Handler,
+}
+
+/// What runs a shortcut.
+pub(crate) enum Keys {
+    /// Always this.
+    Fixed(Chord),
+    /// A command's: its own, unless the user gave it others.
+    Command(SharedString, Vec<Chord>),
+}
+
+impl Entry {
+    /// Whether `key` runs it, in a text field (`typing`) or elsewhere.
+    fn runs_on(&self, key: &Keystroke, typing: bool) -> bool {
+        let wants = |chord: &Chord| {
+            let reaches = !typing
+                || match self.text {
+                    TextPolicy::Override => true,
+                    TextPolicy::Yield => false,
+                    TextPolicy::Default => !chord.is_plain() || chord.key == "escape",
+                };
+            reaches && chord.matches(key)
+        };
+        match &self.keys {
+            Keys::Fixed(chord) => wants(chord),
+            Keys::Command(id, own) => match crate::keymap::changed_chords(id) {
+                Some(changed) => changed.iter().any(wants),
+                None => own.iter().any(wants),
+            },
+        }
+    }
 }
 
 thread_local! {
@@ -140,11 +231,21 @@ pub(crate) fn register_entry(
     window: Option<WindowId>,
     handler: Handler,
 ) {
+    register_keys(Keys::Fixed(chord), enabled, text, window, handler);
+}
+
+pub(crate) fn register_keys(
+    keys: Keys,
+    enabled: Option<Rc<dyn Fn() -> bool>>,
+    text: TextPolicy,
+    window: Option<WindowId>,
+    handler: Handler,
+) {
     let id = NEXT_ID.with(|n| {
         n.set(n.get() + 1);
         n.get()
     });
-    REGISTRY.with(|r| r.borrow_mut().push(Entry { id, window, chord, enabled, text, handler }));
+    REGISTRY.with(|r| r.borrow_mut().push(Entry { id, window, keys, enabled, text, handler }));
     on_cleanup(move || {
         let _ = REGISTRY.try_with(|r| r.borrow_mut().retain(|e| e.id != id));
     });
@@ -203,6 +304,11 @@ pub(crate) fn library_shortcut(
 /// Installed by [`crate::init`].
 pub(crate) fn install(cx: &mut App) {
     cx.intercept_keystrokes(|event, window, cx| {
+        let here = window.window_handle().window_id();
+        if crate::keymap::hears(&event.keystroke, here) {
+            cx.stop_propagation();
+            return;
+        }
         let within = |context: &str| event.context_stack.iter().any(|c| c.contains(context));
         let typing = within(crate::input::KEY_CONTEXT)
             || (within(crate::input::READING_CONTEXT) && crate::input::reading_uses(&event.keystroke));
@@ -212,21 +318,12 @@ pub(crate) fn install(cx: &mut App) {
             cx.stop_propagation();
             return;
         }
-        let here = window.window_handle().window_id();
         let candidates: Vec<_> = REGISTRY.with(|r| {
             r.borrow()
                 .iter()
                 .rev()
                 .filter(|e| e.window.is_none_or(|w| w == here))
-                .filter(|e| {
-                    !typing
-                        || match e.text {
-                            TextPolicy::Override => true,
-                            TextPolicy::Yield => false,
-                            TextPolicy::Default => !e.chord.is_plain() || e.chord.key == "escape",
-                        }
-                })
-                .filter(|e| e.chord.matches(&event.keystroke))
+                .filter(|e| e.runs_on(&event.keystroke, typing))
                 .map(|e| (e.enabled.clone(), e.handler.clone()))
                 .collect()
         });
@@ -260,6 +357,15 @@ mod tests {
         assert!(Chord::parse("escape").unwrap().matches(&ks("escape")));
         assert!(Chord::parse("ctrl--").unwrap().matches(&ks("ctrl--")));
         assert!(Chord::parse("hyper-k").is_err());
+        for keys in ["ctrl-shift-p", "escape", "ctrl--", "shift-a", "alt-f4", "space", "cmd-ctrl-alt-shift-/"]
+        {
+            let chord = Chord::of(&ks(keys));
+            assert!(chord.matches(&ks(keys)), "{keys}");
+            assert_eq!(Chord::parse(&chord.to_string()), Ok(chord), "{keys}");
+        }
+        let question = Keystroke { key: "/".into(), key_char: Some("?".into()), ..ks("shift-/") };
+        assert_eq!(Chord::of(&question).to_string(), "?");
+        assert!(Chord::parse("?").unwrap().matches(&question));
         let m = Chord::parse("mod-k").unwrap();
         assert!(m.matches(&ks(if cfg!(target_os = "macos") { "cmd-k" } else { "ctrl-k" })));
     }

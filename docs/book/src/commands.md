@@ -120,3 +120,28 @@ Matching is fuzzy (`svas` finds "Save as"), prefers runs of typed letters
 and word starts, and puts recently run commands first. ↑/↓ move, Enter
 runs, Escape or a click outside closes, and focus goes back where it was.
 Use `.hide_from_palette()` for commands that shouldn't be listed.
+
+## Shortcuts people can change
+
+Every command's keys can be changed while the app runs. Put the ready-made page
+in your settings, and have the changes remembered:
+
+```rust,no_run
+# use ripplet::prelude::*;
+use ripplet::keymap;
+
+# fn f() -> Component {
+component(|| {
+    keymap::remember();
+    move |_, _| div().size_full().child(keymap::editor())
+})
+# }
+```
+
+The page finds commands by name or keys, records new keys as they are pressed,
+and says when another command has them already: nothing is taken from it unless
+the user says so. Menus, the palette and the keyboard follow at once.
+
+For a page of your own there are `keymap::keys`, `set`, `reset`, `reset_all` and
+`commands_using`. Keys given to `shortcut(..)` belong to no command and stay as
+they are, so make a command of what people may want to change.

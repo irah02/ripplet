@@ -326,6 +326,125 @@ pub fn check_layout(
     problems
 }
 
+/// Something wrong with a [`Story`](crate::story::Story), from
+/// [`check_stories`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoryProblem {
+    /// The story's name.
+    pub story: String,
+    /// How it was shown: `"Light, large"`.
+    pub shown: String,
+    /// What is wrong.
+    pub what: String,
+}
+
+impl std::fmt::Display for StoryProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({}): {}", self.story, self.shown, self.what)
+    }
+}
+
+/// Shows each of `stories` in the dark, light and studio theme, with large
+/// controls, from right to left, and with less motion, each time in a window as
+/// wide as it must do with (see [`Story::narrowest`](crate::story::Story::narrowest)),
+/// and says what is wrong:
+///
+/// * it doesn't fit, or shows nothing;
+/// * something clickable has no name for a screen reader;
+/// * the keyboard gets stuck: Tab doesn't come round to where it began.
+///
+/// On the way it goes to everything Tab reaches and presses Space and Escape
+/// there, so a story mustn't do anything that outlasts it. If one panics, the
+/// test's output says which it was.
+///
+/// ```no_run
+/// # fn stories() -> Vec<ripplet::story::Story> { Vec::new() }
+/// #[gpui::test]
+/// fn stories_are_sound(cx: &mut gpui::TestAppContext) {
+///     let problems = ripplet::testing::check_stories(cx, stories());
+///     assert!(problems.is_empty(), "{problems:#?}");
+/// }
+/// ```
+pub fn check_stories(cx: &mut TestAppContext, stories: Vec<crate::story::Story>) -> Vec<StoryProblem> {
+    use crate::story::{Setting, shown};
+    use gpui::{InteractiveElement, ParentElement, Styled, div};
+    use ripplet_reactive::signal;
+
+    /// Names the story that panicked.
+    struct Now(String);
+    impl Drop for Now {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                eprintln!("ripplet: the story was {}", self.0);
+            }
+        }
+    }
+
+    const HEIGHT: f32 = 1000.;
+    let normal = |theme| Setting { theme, size: 1. };
+    // Name, setting, from right to left, less motion.
+    let ways = [
+        ("Dark", normal(0), false, false),
+        ("Light", normal(1), false, false),
+        ("Studio", normal(2), false, false),
+        ("Large", Setting { theme: 0, size: 1.6 }, false, false),
+        ("Right to left", normal(0), true, false),
+        ("Less motion", normal(0), false, true),
+    ];
+    let language = crate::i18n::language();
+    let current = signal(None::<(usize, Setting)>);
+    let list = stories.clone();
+    let cx = mount_app(cx, move || {
+        crate::component(move || {
+            move |_, _| {
+                let shown = current.get().map(|(i, setting)| shown(&list[i], setting));
+                // Around the content: as wide as that if it can't be less.
+                let room = div().debug_selector(|| "story".into()).children(shown);
+                crate::ui::page().flex_row().items_start().child(room)
+            }
+        })
+    });
+    let mut problems = Vec::new();
+    for (i, story) in stories.iter().enumerate() {
+        for (way, setting, rtl, still) in ways {
+            let now = Now(format!("{:?}, {way}", story.name));
+            let mut say = |what: String| {
+                let (story, shown) = (story.name.to_string(), way.to_string());
+                problems.push(StoryProblem { story, shown, what });
+            };
+            crate::i18n::set_language(if rtl { "ar" } else { "en" });
+            cx.update(|_, cx| crate::set_reduced_motion(cx, still));
+            current.set(Some((i, setting)));
+            settle(cx);
+            for problem in check_layout(cx, &[(story.narrowest, HEIGHT)], &["story"]) {
+                say(problem.what);
+            }
+            // Round with Tab, pressing what it comes to.
+            let focused = |cx: &mut VisualTestContext| cx.update(|window, cx| window.focused(cx));
+            press(cx, "tab");
+            let first = focused(cx);
+            let mut round = first.is_none();
+            for _ in 0..200 {
+                if round {
+                    break;
+                }
+                press(cx, "space escape");
+                press(cx, "tab");
+                round = focused(cx) == first;
+            }
+            if !round {
+                say("Tab doesn't come round to where it began".into());
+            }
+            current.set(None);
+            settle(cx);
+            drop(now);
+        }
+    }
+    crate::i18n::set_language(&language);
+    cx.update(|_, cx| crate::set_reduced_motion(cx, false));
+    problems
+}
+
 /// What Ripplet has warned about so far on this thread, in a debug build: two
 /// components side by side with the same key. It prints it too.
 pub fn warnings() -> Vec<String> {

@@ -535,7 +535,7 @@ impl RenderOnce for DockView {
                                 .id(ElementId::Name(close_selector.clone().into()))
                                 .debug_selector(move || close_selector.clone())
                                 .role(Role::Button)
-                                .aria_label(format!("Close {label}"))
+                                .aria_label(crate::i18n::tr_with("Close {name}", &[("name", &label)]))
                                 .flex()
                                 .items_center()
                                 .justify_center()

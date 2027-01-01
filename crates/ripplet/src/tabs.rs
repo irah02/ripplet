@@ -148,7 +148,7 @@ impl<T: Clone + PartialEq + 'static> gpui::RenderOnce for TabBar<T> {
                 let close = on_close.clone().map(|close| {
                     let tab = tab.clone();
                     let selector = format!("{id}-close-{i}");
-                    let name = format!("Close {label}");
+                    let name = crate::i18n::tr_with("Close {name}", &[("name", &label)]);
                     div()
                         .id(ElementId::NamedChild(
                             ElementId::Name(id.clone()).into(),

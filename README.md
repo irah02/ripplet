@@ -77,8 +77,9 @@ Signals are `Copy`, so they move straight into handlers, effects, async tasks an
 | Overlays | | `modal` (traps the focus, scrolls in a small window), `close_when`, `menu`, `toast::success(..)` |
 | Accessibility | | Tab order, keyboard-operable controls, focus rings; names, roles and `announce(..)` for screen readers |
 | Commands & undo | | `Command`s with a shortcut, menu item and palette entry; undo history |
-| Shortcuts | | `shortcut("mod-k", ..)`, scoped to the component |
-| Persistence | `localStorage` | `persisted("key", default)` |
+| Shortcuts | | `shortcut("mod-k", ..)`, scoped to the component; `keymap::editor()`: a page where people change them |
+| Languages | | `tr("Save")`, plurals, numbers, rows from right to left |
+| Persistence | `localStorage` | `persisted("key", default)`, a backup, migrations, profiles |
 | Fonts | `next/font` | `App::font(include_bytes!(..))` |
 | Automation | | `--run` from the command line, MCP for AI agents, both through the same commands |
 | Shipping | | Packages for Linux, macOS and Windows; signed updates, and large files fetched when first needed, with `ripplet-update` |
@@ -86,7 +87,7 @@ Signals are `Copy`, so they move straight into handlers, effects, async tasks an
 | Panels & editors | | split panes, tabs, docking, trees, `Viewport` (zoom and pan), timeline, data grid, property inspector |
 | Drag & drop | | between elements, files from other apps, images on the clipboard |
 | Unsaved work | | `unsaved::guard` asks before closing, `recovery` restores after a crash |
-| Testing | Testing Library | `testing::{mount, click, type_text, press}` in headless windows, picture tests, `check_layout` at any window size, `screen_reader` |
+| Testing | Testing Library | `testing::{mount, click, type_text, press}` in headless windows, picture tests, `check_layout` at any window size, `screen_reader`, `check_stories` in every theme and size |
 | Tracing | | `testing::trace()`: what each step made the app do, and `trace.why(..)` |
 | Devtools | React Devtools | see components redraw and why, render counts, the signal graph |
 

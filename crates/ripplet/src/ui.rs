@@ -81,7 +81,7 @@ impl Theme {
             surface: hsla(0., 0., 1., 1.),
             border: hsla(40. / 360., 0.16, 0.86, 1.),
             text: hsla(40. / 360., 0.06, 0.11, 1.),
-            muted: hsla(38. / 360., 0.05, 0.45, 1.),
+            muted: hsla(38. / 360., 0.05, 0.425, 1.),
             accent: hsla(40. / 360., 0.06, 0.12, 1.),
             accent_text: hsla(42. / 360., 0.3, 0.96, 1.),
             danger: hsla(9. / 360., 0.68, 0.45, 1.),
@@ -101,9 +101,9 @@ impl Theme {
             border: hsla(0., 0., 0.235, 1.),
             text: hsla(0., 0., 0.9, 1.),
             muted: hsla(0., 0., 0.6, 1.),
-            accent: hsla(217. / 360., 0.91, 0.57, 1.),
+            accent: hsla(217. / 360., 0.91, 0.53, 1.),
             accent_text: hsla(0., 0., 1., 1.),
-            danger: hsla(4. / 360., 0.8, 0.62, 1.),
+            danger: hsla(4. / 360., 0.8, 0.65, 1.),
             focus: hsla(217. / 360., 0.91, 0.62, 1.),
             density: 0.86,
             corners: 1.,
@@ -153,15 +153,156 @@ fn lighter(color: Hsla, by: f32) -> Hsla {
     Hsla { l: (color.l + by).clamp(0., 1.), ..color }
 }
 
+/// How well `text` can be read on `background`: from 1 (not at all) to 21
+/// (black on white), by the formula of the web's accessibility rules. They ask
+/// for [`READABLE`] for text. A see-through `text` is mixed with what is
+/// behind it; `background` counts as solid.
+///
+/// ```
+/// use ripplet::gpui::{black, white};
+/// assert_eq!(ripplet::ui::contrast(black(), white()).round(), 21.);
+/// ```
+pub fn contrast(text: Hsla, background: Hsla) -> f32 {
+    let (front, back) = (text.to_rgb(), background.to_rgb());
+    let mix = |front: f32, back: f32| front * text.a + back * (1. - text.a);
+    let brightness = |r: f32, g: f32, b: f32| {
+        let linear = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    };
+    let a = brightness(mix(front.r, back.r), mix(front.g, back.g), mix(front.b, back.b));
+    let b = brightness(back.r, back.g, back.b);
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The least [`contrast`] text should have.
+pub const READABLE: f32 = 4.5;
+/// The least [`contrast`] lines and marks should have, such as the focus ring.
+pub const VISIBLE: f32 = 3.;
+
+/// `color`, made as much lighter or darker as it takes for a [`contrast`] of
+/// `least` on every one of `backgrounds`; as it is if it has that. Its hue
+/// stays. Where nothing reaches `least`, the best there is.
+///
+/// For colours a user picks: a yellow label on white is nobody's fault but
+/// yours.
+pub fn readable(color: Hsla, backgrounds: &[Hsla], least: f32) -> Hsla {
+    let worst = |l: f32| {
+        let changed = Hsla { l, ..color };
+        backgrounds.iter().map(|b| contrast(changed, *b)).fold(f32::INFINITY, f32::min)
+    };
+    if worst(color.l) >= least {
+        return color;
+    }
+    // The nearest lightness that is enough, looking both ways.
+    const STEPS: u16 = 256;
+    let near = (0..=STEPS)
+        .map(|i| f32::from(i) / f32::from(STEPS))
+        .filter(|l| worst(*l) >= least)
+        .min_by(|a, b| (a - color.l).abs().total_cmp(&(b - color.l).abs()));
+    let l = near.unwrap_or_else(|| if worst(1.) > worst(0.) { 1. } else { 0. });
+    Hsla { l, ..color }
+}
+
+/// Two colours of a [`Theme`] that are too much alike, from
+/// [`Theme::contrast_problems`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ContrastProblem {
+    /// What can't be seen well: `"muted"`.
+    pub color: &'static str,
+    /// What it is drawn on: `"surface"`.
+    pub on: &'static str,
+    /// The [`contrast`] they have.
+    pub contrast: f32,
+    /// What it should be at least.
+    pub least: f32,
+}
+
+impl std::fmt::Display for ContrastProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { color, on, contrast, least } = self;
+        write!(f, "`{color}` on `{on}` has a contrast of {contrast:.1}, not {least}")
+    }
+}
+
+impl Theme {
+    /// This theme with another accent, such as one the user picked. The text on
+    /// it turns dark or light to be [`readable`], and the focus ring follows it.
+    ///
+    /// ```
+    /// # use ripplet::gpui::rgb;
+    /// # use ripplet::ui::Theme;
+    /// let yellow = Theme::dark().with_accent(rgb(0xffe14d));
+    /// assert!(yellow.contrast_problems().is_empty());
+    /// ```
+    pub fn with_accent(mut self, accent: impl Into<Hsla>) -> Self {
+        self.accent = accent.into();
+        let light = gpui::white();
+        // Where white can't be read, black can.
+        self.accent_text = if contrast(light, self.accent) >= READABLE {
+            light
+        } else {
+            readable(hsla(self.accent.h, 0.3, 0.06, 1.), &[self.accent], READABLE)
+        };
+        self.focus = readable(self.accent, &[self.background, self.surface], VISIBLE);
+        self
+    }
+
+    /// What the eye can hardly tell apart in this theme: text, muted text,
+    /// errors and the text on the accent need a [`contrast`] of [`READABLE`],
+    /// the focus ring one of [`VISIBLE`]. Check your own theme in a test:
+    ///
+    /// ```
+    /// # use ripplet::ui::Theme;
+    /// # let my_theme = Theme::light();
+    /// assert_eq!(my_theme.contrast_problems(), []);
+    /// ```
+    pub fn contrast_problems(&self) -> Vec<ContrastProblem> {
+        let on_both = [("background", self.background), ("surface", self.surface)];
+        let on_accent = [("accent", self.accent)];
+        type Named = (&'static str, Hsla);
+        let pairs: [(Named, &[Named], f32); 5] = [
+            (("text", self.text), &on_both, READABLE),
+            (("muted", self.muted), &on_both, READABLE),
+            (("danger", self.danger), &on_both, READABLE),
+            (("accent_text", self.accent_text), &on_accent, READABLE),
+            (("focus", self.focus), &on_both, VISIBLE),
+        ];
+        let all = pairs.iter().flat_map(|((color, value), on, least)| {
+            on.iter().map(move |(name, back)| ContrastProblem {
+                color,
+                on: name,
+                contrast: contrast(*value, *back),
+                least: *least,
+            })
+        });
+        all.filter(|p| p.contrast < p.least).collect()
+    }
+
+    /// This theme with each of its [`contrast_problems`](Self::contrast_problems)
+    /// mended, by making the colour in front lighter or darker.
+    pub fn with_readable_colors(mut self) -> Self {
+        let on = [self.background, self.surface];
+        self.text = readable(self.text, &on, READABLE);
+        self.muted = readable(self.muted, &on, READABLE);
+        self.danger = readable(self.danger, &on, READABLE);
+        self.focus = readable(self.focus, &on, VISIBLE);
+        self.accent_text = readable(self.accent_text, &[self.accent], READABLE);
+        self
+    }
+}
+
 /// The closest provided theme, or [`Theme::dark`].
 pub fn use_theme() -> Theme {
     use_context::<Theme>().unwrap_or_else(Theme::dark)
 }
 
-/// Full-size page container with the theme background.
+/// Full-size page container with the theme background. Its text is at the
+/// right in a language written from there (see [`crate::i18n`]).
 pub fn page() -> Div {
     let t = use_theme();
-    div().size_full().flex().flex_col().bg(t.background).text_color(t.text)
+    let page = div().size_full().flex().flex_col().bg(t.background).text_color(t.text);
+    if crate::i18n::is_rtl() { page.text_right() } else { page }
 }
 
 /// A surface with a hairline border.
@@ -287,9 +428,11 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         .child(label)
 }
 
-/// A horizontal flex row with a small gap, items centred.
+/// A horizontal flex row with a small gap, items centred. It runs from the
+/// right in a language written from there (see [`crate::i18n`]).
 pub fn row() -> Div {
-    div().flex().flex_row().items_center().gap_2()
+    let row = div().flex().items_center().gap_2();
+    if crate::i18n::is_rtl() { row.flex_row_reverse() } else { row.flex_row() }
 }
 
 /// A vertical flex column with a small gap.
@@ -300,6 +443,43 @@ pub fn column() -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_theme_can_be_read_with_any_accent() {
+        for theme in [Theme::dark(), Theme::light(), Theme::studio()] {
+            assert_eq!(theme.contrast_problems(), [], "{theme:?}");
+            for (h, l) in (0..24).flat_map(|h| (0..=10).map(move |l| (h, l))) {
+                for s in [0., 0.5, 1.] {
+                    let accent = hsla(h as f32 / 24., s, l as f32 / 10., 1.);
+                    assert_eq!(theme.with_accent(accent).contrast_problems(), [], "{accent:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn colors_are_changed_only_as_far_as_needed() {
+        let (white, black) = (gpui::white(), gpui::black());
+        assert!((contrast(white, black) - 21.).abs() < 0.01 && contrast(white, white) == 1.);
+        // The grey the web's rules name as the lightest that will do on white.
+        let grey: Hsla = gpui::rgb(0x767676).into();
+        assert!((4.5..4.6).contains(&contrast(grey, white)));
+        assert_eq!(readable(grey, &[white], READABLE), grey);
+        let yellow: Hsla = gpui::rgb(0xffe14d).into();
+        let darker = readable(yellow, &[white], READABLE);
+        assert!((4.5..5.).contains(&contrast(darker, white)) && darker.h == yellow.h, "{darker:?}");
+        // Half see-through black is grey.
+        assert!(contrast(black.opacity(0.5), white) < 5.);
+        // Nothing can be read on both.
+        let best = readable(grey, &[white, black], 15.);
+        assert!(best.l == 0. || best.l == 1.);
+
+        let mut theme = Theme::light();
+        (theme.muted, theme.danger) = (hsla(0., 0., 0.8, 1.), yellow);
+        let what: Vec<_> = theme.contrast_problems().iter().map(|p| p.color).collect();
+        assert_eq!(what, ["muted", "muted", "danger", "danger"]);
+        assert_eq!(theme.with_readable_colors().contrast_problems(), []);
+    }
 
     #[test]
     fn a_theme_scales_corners_and_raises_buttons_only_when_asked() {

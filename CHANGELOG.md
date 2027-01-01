@@ -7,8 +7,29 @@ the book's *Stability and versioning* chapter.
 
 ## Unreleased
 
+### Added
+
+- **Shortcuts people can change.** `keymap::editor()` is a ready-made page to find, record, remove and reset the keys of
+  every `Command`, and `keymap::remember()` keeps the changes. Menus, the palette and the keyboard follow at once.
+- **Stories.** `story::gallery` shows examples of your components in any theme and size, and `testing::check_stories`
+  goes through them in a test: what doesn't fit, has no name for a screen reader, or traps the keyboard.
+  `cargo run -p ripplet --example stories` shows Ripplet's own.
+- **Readable colours.** `Theme::with_accent` takes any colour a user picks and keeps the text on it readable.
+  `Theme::contrast_problems`, `Theme::with_readable_colors`, `ui::contrast` and `ui::readable` check and mend the rest.
+- **Other languages.** `i18n`: `tr`, `tr_with`, plurals with `tr_count`, numbers, the system's language, and rows that
+  run from the right for languages written that way. Ripplet's own texts can be translated too.
+- Saved state has a backup, which is used when the file can't be read. `persist::migrate` brings values of older
+  versions up to date, and `persist::save_profile` and `use_profile` keep several sets of settings.
+
+### Changed
+
+- Muted text in the light theme is a little darker, and the studio theme's accent and error colours are a little
+  stronger. They were too faint by the web's accessibility rules.
+
 ### Fixed
 
+- `ripplet-update`: an AppImage that restarts after an update no longer leaves the old version's helper process
+  running until the new one quits.
 - A `DataGrid` cell stays in editing when rows come, go or are sorted around it, and its field and the cell cursor stay
   with the row. Before, such a change saved what was typed so far and ended the edit.
 - Scrolling away from a grid's first row while it was edited left the keyboard with a field nobody could see: no key

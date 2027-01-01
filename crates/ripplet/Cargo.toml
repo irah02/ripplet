@@ -28,6 +28,8 @@ unicode-segmentation = "1.10"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The languages the system asks for.
+sys-locale = "0.3"
 ripplet-reactive.workspace = true
 ripplet-macros.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time"], optional = true }

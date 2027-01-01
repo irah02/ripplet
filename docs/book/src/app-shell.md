@@ -173,3 +173,20 @@ show it.
 
 `menu_bar` works by keyboard too: F10 opens it, and Left and Right go from one
 menu to the next. If you draw a bar of your own, `menu_bar_keys` adds those.
+
+## Colours people can read
+
+If users pick the accent colour, use `with_accent`: the text on it turns dark
+or light to stay readable, and the focus ring follows.
+
+```rust
+# use ripplet::gpui::rgb;
+# use ripplet::ui::Theme;
+let theme = Theme::dark().with_accent(rgb(0xffe14d));
+assert_eq!(theme.contrast_problems(), []);
+```
+
+`contrast_problems()` lists the colours of a theme that are too much alike, by
+the web's accessibility rules; check your own theme with it in a test.
+`with_readable_colors()` mends them, and `ui::contrast` and `ui::readable` do
+the same for any two colours.

@@ -19,9 +19,16 @@
 //! their own. Several running copies of an app can share the file: each writes
 //! only the values it changed, and for one that two of them changed, the later
 //! write counts.
+//!
+//! The file as it was before this run's first change is kept beside it, as
+//! `state.json.backup`. If `state.json` can't be read one day, it is moved
+//! aside and the app goes on with the backup.
+//!
+//! * [`migrate`] brings values saved by an older version of the app up to date.
+//! * [`save_profile`] and [`use_profile`] keep several sets of settings.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{OnceLock, mpsc};
@@ -32,7 +39,8 @@ use std::hash::Hash;
 use ripplet_reactive::{Signal, SignalMap, effect, signal, untrack};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+/// A saved value, as JSON.
+pub use serde_json::Value;
 
 struct Storage {
     path: Option<PathBuf>,
@@ -117,8 +125,200 @@ fn read_state(path: &Path) -> std::io::Result<BTreeMap<String, Value>> {
                 path.display(),
                 backup.display()
             );
-            Ok(BTreeMap::new())
+            let older = std::fs::read(beside(path, "backup")).ok();
+            let values = older.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+            if values.is_some() {
+                eprintln!("ripplet: using its backup, from before the last change of an earlier run");
+            }
+            Ok(values.unwrap_or_default())
         }
+    }
+}
+
+/// `state.json.backup`, say, for the state file `path`.
+fn beside(path: &Path, what: &str) -> PathBuf {
+    path.with_extension(format!("json.{what}"))
+}
+
+thread_local! {
+    /// The persisted signals there are, by key, for [`save_profile`] and
+    /// [`use_profile`].
+    static LIVE: RefCell<BTreeMap<String, Vec<Live>>> = const { RefCell::new(BTreeMap::new()) };
+    static NEXT_LIVE: Cell<u64> = const { Cell::new(0) };
+}
+
+#[derive(Clone)]
+struct Live {
+    id: u64,
+    read: Rc<dyn Fn() -> Option<Value>>,
+    /// Takes a value over, if it fits.
+    write: Rc<dyn Fn(Value) -> Result<(), String>>,
+}
+
+/// Lets profiles read and write the signal behind `key`, as long as the
+/// current scope lasts.
+pub(crate) fn live(
+    key: &str,
+    read: impl Fn() -> Result<Value, serde_json::Error> + 'static,
+    write: impl Fn(Value) -> Result<(), String> + 'static,
+) {
+    let id = NEXT_LIVE.replace(NEXT_LIVE.get() + 1);
+    let live = Live { id, read: Rc::new(move || untrack(|| read().ok())), write: Rc::new(write) };
+    LIVE.with(|l| l.borrow_mut().entry(key.to_string()).or_default().push(live));
+    let key = key.to_string();
+    ripplet_reactive::on_cleanup(move || {
+        let _ = LIVE.try_with(|l| {
+            let mut l = l.borrow_mut();
+            if let Some(all) = l.get_mut(&key) {
+                all.retain(|live| live.id != id);
+                if all.is_empty() {
+                    l.remove(&key);
+                }
+            }
+        });
+    });
+}
+
+const VERSION: &str = "ripplet.version";
+const PROFILES: &str = "ripplet.profiles";
+
+/// Brings saved values up to date with this version of the app. Call it before
+/// the first [`persisted`], with the number of steps there are: each step not
+/// yet taken with this file gets its number, from 0, and the values by key.
+///
+/// ```no_run
+/// # use ripplet::persist::{self, Value};
+/// # fn main() -> Result<(), String> {
+/// persist::migrate(2, |step, values| {
+///     match step {
+///         // 1.1 renamed a setting.
+///         0 => {
+///             if let Some(size) = values.remove("fontsize") {
+///                 values.insert("text-size".into(), size);
+///             }
+///         }
+///         // 2.0 keeps several folders, not one.
+///         1 => {
+///             if let Some(folder) = values.remove("folder") {
+///                 values.insert("folders".into(), Value::Array(vec![folder]));
+///             }
+///         }
+///         _ => {}
+///     }
+///     Ok(())
+/// })?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// The steps count as one: if any fails, nothing is changed, and its error is
+/// returned. The file as it was is kept as `state.json.version-<n>`. A file
+/// that a newer version of the app has used is left alone.
+pub fn migrate(
+    steps: u32,
+    step: impl Fn(u32, &mut BTreeMap<String, Value>) -> Result<(), String>,
+) -> Result<(), String> {
+    let (old, path) = STORAGE.with(|s| {
+        let mut s = s.borrow_mut();
+        ensure_loaded(&mut s);
+        (s.values.clone(), s.path.clone())
+    });
+    let done = old.get(VERSION).and_then(Value::as_u64).unwrap_or(0);
+    if done >= u64::from(steps) {
+        return Ok(());
+    }
+    let done = done as u32;
+    let mut new = old.clone();
+    // A new file has nothing to bring up to date.
+    if old.keys().any(|key| key != VERSION) {
+        for at in done..steps {
+            step(at, &mut new).map_err(|e| format!("step {at}: {e}"))?;
+        }
+        if let Some(path) = path.filter(|p| p.exists()) {
+            let kept = beside(&path, &format!("version-{done}"));
+            std::fs::copy(&path, &kept).map_err(|e| format!("can't keep {}: {e}", kept.display()))?;
+        }
+    }
+    new.insert(VERSION.into(), steps.into());
+    let changed: Vec<String> =
+        old.keys().chain(new.keys()).filter(|key| old.get(*key) != new.get(*key)).cloned().collect();
+    STORAGE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.values = new;
+        s.changed.extend(changed);
+    });
+    save_soon();
+    Ok(())
+}
+
+fn all_profiles() -> BTreeMap<String, BTreeMap<String, Value>> {
+    load(PROFILES).unwrap_or_default()
+}
+
+/// Keeps what the [`persisted`] signals with these keys hold now as the
+/// profile `name`, in place of an older one of that name.
+///
+/// ```no_run
+/// # use ripplet::persist;
+/// # fn main() -> Result<(), String> {
+/// persist::save_profile("Drawing", &["theme", "panels", "ripplet.keymap"])?;
+/// // Later, from a menu of `persist::profiles()`:
+/// persist::use_profile("Drawing")?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// `ripplet.keymap` are the shortcuts that were changed, if they are
+/// [remembered](crate::keymap::remember). Fails if a key has no signal now, or
+/// one of [`persisted_with`], which can't be changed from outside.
+pub fn save_profile(name: &str, keys: &[&str]) -> Result<(), String> {
+    let mut values = BTreeMap::new();
+    for key in keys {
+        let live = LIVE.with(|l| l.borrow().get(*key).and_then(|all| all.last().cloned()));
+        let value = live.and_then(|live| (live.read)());
+        values.insert(key.to_string(), value.ok_or_else(|| format!("`{key}` can't be part of a profile"))?);
+    }
+    let mut all = all_profiles();
+    all.insert(name.to_string(), values);
+    store(PROFILES, serde_json::to_value(all).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+/// The names of the saved profiles, sorted.
+pub fn profiles() -> Vec<String> {
+    all_profiles().into_keys().collect()
+}
+
+/// Gives the signals of the profile `name` the values they had when it was
+/// saved, all at once. One that isn't there now has it when it is next made.
+pub fn use_profile(name: &str) -> Result<(), String> {
+    let values = all_profiles().remove(name).ok_or_else(|| format!("no profile `{name}`"))?;
+    let mut problems = Vec::new();
+    ripplet_reactive::batch(|| {
+        for (key, value) in values {
+            // Outside the borrow: effects may run.
+            let live = LIVE.with(|l| l.borrow().get(&key).cloned().unwrap_or_default());
+            if live.is_empty() {
+                store(&key, value);
+                continue;
+            }
+            for live in live {
+                if let Err(e) = (live.write)(value.clone()) {
+                    problems.push(format!("`{key}`: {e}"));
+                }
+            }
+        }
+    });
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("; ")) }
+}
+
+/// Forgets the profile `name`. What it was used for stays as it is.
+pub fn remove_profile(name: &str) {
+    let mut all = all_profiles();
+    if all.remove(name).is_some()
+        && let Ok(all) = serde_json::to_value(all)
+    {
+        store(PROFILES, all);
     }
 }
 
@@ -131,6 +331,16 @@ where
 {
     let value = signal(load(key).unwrap_or(default));
     save_on_change(key, move || value.with(|v| serde_json::to_value(v)));
+    live(
+        key,
+        move || value.with(|v| serde_json::to_value(v)),
+        move |new| {
+            if value.with_untracked(|v| serde_json::to_value(v).ok()).as_ref() != Some(&new) {
+                value.set_always(serde_json::from_value(new).map_err(|e| e.to_string())?);
+            }
+            Ok(())
+        },
+    );
     value
 }
 
@@ -182,7 +392,7 @@ where
     V: Serialize + DeserializeOwned + 'static,
 {
     let map = SignalMap::from_iter_untracked(load::<Vec<(K, V)>>(key).unwrap_or_default());
-    save_on_change(key, move || {
+    let pairs = move || {
         let pairs = map
             .keys()
             .into_iter()
@@ -190,6 +400,17 @@ where
             .map(|(k, v)| Ok(Value::Array(vec![k?, v?])))
             .collect::<Result<Vec<_>, serde_json::Error>>()?;
         Ok(Value::Array(pairs))
+    };
+    save_on_change(key, pairs);
+    live(key, pairs, move |new| {
+        let new: Vec<(K, V)> = serde_json::from_value(new).map_err(|e| e.to_string())?;
+        ripplet_reactive::batch(|| {
+            map.clear();
+            for (key, value) in new {
+                map.insert(key, value);
+            }
+        });
+        Ok(())
     });
     map
 }
@@ -217,7 +438,7 @@ pub(crate) fn load<T: DeserializeOwned>(key: &str) -> Option<T> {
 
 /// Saves `to_json()` under `key` whenever what it reads changes (not on the
 /// first run, so loading doesn't rewrite the file).
-fn save_on_change(key: &str, to_json: impl Fn() -> Result<Value, serde_json::Error> + 'static) {
+pub(crate) fn save_on_change(key: &str, to_json: impl Fn() -> Result<Value, serde_json::Error> + 'static) {
     let key = key.to_string();
     let to_json = Rc::new(to_json);
     let last: Rc<RefCell<Option<Value>>> = Rc::default();
@@ -251,6 +472,10 @@ pub(crate) fn store(key: &str, json: Value) {
         s.values.insert(key.to_string(), json);
         s.changed.insert(key.to_string());
     });
+    save_soon();
+}
+
+fn save_soon() {
     if crate::scheduler::is_installed() {
         if !SAVE_PENDING.with(|p| p.replace(true)) {
             crate::scheduler::spawn_local(async {
@@ -279,10 +504,13 @@ pub fn flush() {
     }
 }
 
+type Changes = BTreeMap<String, Option<Value>>;
+
 /// Values to write to a state file.
 struct Write {
     path: PathBuf,
-    values: BTreeMap<String, Value>,
+    /// The changed ones; `None` for one that is gone.
+    values: Changes,
     /// Told (by being dropped) when it is written, or can't be.
     done: Option<mpsc::Sender<()>>,
 }
@@ -294,7 +522,8 @@ fn send(done: Option<mpsc::Sender<()>>) -> bool {
         let path = s.path.clone()?;
         let values = std::mem::take(&mut s.changed)
             .into_iter()
-            .filter_map(|key| s.values.get(&key).cloned().map(|value| (key, value)))
+            .map(|key| (s.values.get(&key).cloned(), key))
+            .map(|(value, key)| (key, value))
             .collect();
         Some(Write { path, values, done })
     });
@@ -309,15 +538,20 @@ fn writer() -> &'static mpsc::Sender<Write> {
         let (sender, writes) = mpsc::channel::<Write>();
         let run = move || {
             // What couldn't be written: the next change, or quitting, tries again.
-            let mut waiting: HashMap<PathBuf, BTreeMap<String, Value>> = HashMap::new();
+            let mut waiting: HashMap<PathBuf, Changes> = HashMap::new();
+            // Whose backup is from before this run.
+            let mut backed_up = HashSet::new();
             for Write { path, values, done } in writes {
                 let mut all = waiting.remove(&path).unwrap_or_default();
                 all.extend(values);
-                if !all.is_empty()
-                    && let Err(e) = merge(&path, &all)
-                {
-                    eprintln!("ripplet: can't save state to {}: {e}", path.display());
-                    waiting.insert(path, all);
+                if !all.is_empty() {
+                    match merge(&path, &all, !backed_up.contains(&path)) {
+                        Ok(()) => _ = backed_up.insert(path),
+                        Err(e) => {
+                            eprintln!("ripplet: can't save state to {}: {e}", path.display());
+                            waiting.insert(path, all);
+                        }
+                    }
                 }
                 drop(done);
             }
@@ -328,14 +562,27 @@ fn writer() -> &'static mpsc::Sender<Write> {
 }
 
 /// Puts `changes` into the state file, keeping everything else in it: another
-/// copy of the app may have written that.
-fn merge(path: &Path, changes: &BTreeMap<String, Value>) -> std::io::Result<()> {
+/// copy of the app may have written that. `back_up` keeps the file as it was.
+fn merge(path: &Path, changes: &Changes, back_up: bool) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         crate::private::folder(dir)?;
     }
     let lock = lock(path)?;
     let mut values = read_state(path)?;
-    values.extend(changes.iter().map(|(k, v)| (k.clone(), v.clone())));
+    if back_up
+        && path.exists()
+        && !values.is_empty()
+        && let Err(e) = back_up_file(path)
+    {
+        // No reason not to save.
+        eprintln!("ripplet: can't back up {}: {e}", path.display());
+    }
+    for (key, value) in changes {
+        match value {
+            Some(value) => _ = values.insert(key.clone(), value.clone()),
+            None => _ = values.remove(key),
+        }
+    }
     let text = serde_json::to_string_pretty(&values).map_err(std::io::Error::other)?;
     // Without the lock, another copy may be writing its own.
     let tmp = path.with_extension(match &lock {
@@ -353,6 +600,14 @@ fn merge(path: &Path, changes: &BTreeMap<String, Value>) -> std::io::Result<()> 
         let _ = std::fs::remove_file(&tmp);
     }
     written
+}
+
+/// Replaces the backup in one step: a power cut leaves the old one or the new.
+fn back_up_file(path: &Path) -> std::io::Result<()> {
+    let new = beside(path, "backup-new");
+    std::fs::copy(path, &new)?;
+    std::fs::File::options().write(true).open(&new)?.sync_all()?;
+    std::fs::rename(new, beside(path, "backup"))
 }
 
 /// Held while the state file is read and replaced. `None` if the file system
@@ -505,11 +760,11 @@ mod tests {
         let file = dir.join("state.json");
         let held = lock(&file).unwrap();
         assert!(held.is_some());
-        let change = BTreeMap::from([("a".to_string(), Value::from(1))]);
-        assert!(merge(&file, &change).is_err() && !file.exists());
+        let change = BTreeMap::from([("a".to_string(), Some(Value::from(1)))]);
+        assert!(merge(&file, &change, true).is_err() && !file.exists());
         drop(held);
-        merge(&file, &change).unwrap();
-        assert_eq!(read_state(&file).unwrap(), change);
+        merge(&file, &change, true).unwrap();
+        assert_eq!(read_state(&file).unwrap()["a"], 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -577,6 +832,126 @@ mod tests {
         n.set(2);
         let kept = std::fs::read_dir(&dir).unwrap().filter_map(|e| std::fs::read(e.ok()?.path()).ok());
         assert!(kept.into_iter().any(|bytes| bytes == [0xff, 0xfe, 0x00]), "the original bytes survive");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A new folder, and the state file in it (not made).
+    fn place(name: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("ripplet-persist-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("state.json");
+        (dir, file)
+    }
+
+    #[test]
+    fn a_broken_file_is_replaced_by_its_backup() {
+        let (dir, file) = place("backup");
+        std::fs::write(&file, r#"{"n": 1, "other": "kept"}"#).unwrap();
+        set_location(&file);
+        let (root, n) = Root::new(|| persisted("n", 0));
+        n.set(2);
+        n.set(3);
+        drop(root);
+        // From before this run, not before the last change.
+        let backup = std::fs::read_to_string(beside(&file, "backup")).unwrap();
+        assert_eq!(backup, r#"{"n": 1, "other": "kept"}"#);
+
+        std::fs::write(&file, "{ half a fi").unwrap();
+        set_location(&file);
+        let (_root, (n, other)) = Root::new(|| (persisted("n", 0), persisted("other", String::new())));
+        assert_eq!((n.get(), other.get().as_str()), (1, "kept"));
+        n.set(4);
+        assert_eq!(read_state(&file).unwrap()["n"], 4);
+        // One that is broken too is no help, and no harm.
+        std::fs::write(&file, "{").unwrap();
+        std::fs::write(beside(&file, "backup"), "{").unwrap();
+        assert!(read_state(&file).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_values_are_brought_up_to_date_once() {
+        let (dir, file) = place("migrate");
+        std::fs::write(&file, r#"{"fontsize": 14, "folder": "/a"}"#).unwrap();
+        let taken = RefCell::new(Vec::new());
+        let step = |at: u32, values: &mut BTreeMap<String, Value>| {
+            taken.borrow_mut().push(at);
+            match at {
+                0 => {
+                    let size = values.remove("fontsize").ok_or("no size")?;
+                    values.insert("text-size".into(), size);
+                }
+                1 => {
+                    let folder = values.remove("folder").ok_or("no folder")?;
+                    values.insert("folders".into(), Value::Array(vec![folder]));
+                }
+                _ => return Err("not today".into()),
+            }
+            Ok(())
+        };
+        set_location(&file);
+        // All or nothing.
+        assert!(migrate(3, step).unwrap_err().contains("not today"));
+        assert_eq!(read_state(&file).unwrap()["fontsize"], 14);
+        taken.take();
+
+        migrate(1, step).unwrap();
+        set_location(&file);
+        migrate(2, step).unwrap();
+        set_location(&file);
+        migrate(2, step).unwrap();
+        assert_eq!(taken.take(), [0, 1]);
+        let (_root, (size, folders)) =
+            Root::new(|| (persisted("text-size", 0), persisted("folders", Vec::<String>::new())));
+        assert_eq!((size.get(), folders.get()), (14, vec!["/a".to_string()]));
+        let saved = read_state(&file).unwrap();
+        assert!(!saved.contains_key("fontsize") && !saved.contains_key("folder"), "{saved:?}");
+        assert!(std::fs::read_to_string(beside(&file, "version-0")).unwrap().contains("fontsize"));
+
+        // Used by a newer version: left alone.
+        migrate(1, |_, _| panic!("no step")).unwrap();
+        assert_eq!(read_state(&file).unwrap()[VERSION], 2);
+        // A new file has nothing old in it.
+        let new = dir.join("new.json");
+        set_location(&new);
+        migrate(5, |_, _| panic!("no step")).unwrap();
+        assert_eq!(read_state(&new).unwrap()[VERSION], 5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn profiles_bring_several_settings_back_at_once() {
+        let (dir, file) = place("profiles");
+        set_location(&file);
+        let (root, (size, open)) =
+            Root::new(|| (persisted("size", 10), persisted_map::<String, bool>("open")));
+        // A default that was never saved counts too.
+        open.insert("layers".into(), true);
+        save_profile("Drawing", &["size", "open"]).unwrap();
+        size.set(20);
+        open.insert("history".into(), true);
+        open.remove(&"layers".into());
+        save_profile("Writing", &["size"]).unwrap();
+        assert_eq!(profiles(), ["Drawing", "Writing"]);
+
+        use_profile("Drawing").unwrap();
+        assert_eq!((size.get(), open.keys()), (10, vec!["layers".to_string()]));
+        use_profile("Writing").unwrap();
+        assert_eq!((size.get(), open.keys().len()), (20, 1));
+        assert!(use_profile("Nope").is_err() && save_profile("X", &["nope"]).is_err());
+
+        // Without the signals, and after a restart.
+        drop(root);
+        set_location(&file);
+        use_profile("Drawing").unwrap();
+        let (_root, size) = Root::new(|| persisted("size", 0));
+        assert_eq!(size.get(), 10);
+        remove_profile("Drawing");
+        assert_eq!((profiles(), size.get()), (vec!["Writing".to_string()], 10));
+        // What doesn't fit changes nothing.
+        store(PROFILES, serde_json::json!({ "Odd": { "size": "big" } }));
+        assert!(use_profile("Odd").unwrap_err().contains("size") && size.get() == 10);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

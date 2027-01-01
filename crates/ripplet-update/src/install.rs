@@ -144,7 +144,22 @@ impl Install {
         for name in ["APPIMAGE", "APPDIR", "ARGV0", "OWD"] {
             command.env_remove(name);
         }
+        keep_files_to_ourselves();
         command.args(args).current_dir(self.folder()).spawn().map(|_| ())
+    }
+}
+
+/// Programs started from here on get none of the files this one has open. An
+/// AppImage's are open to them by default, and the new app would keep the old
+/// one's image mounted, and its helper running, until it quits itself.
+fn keep_files_to_ourselves() {
+    #[cfg(target_os = "linux")]
+    // SAFETY: this closes nothing. It only marks this process's own files, from
+    // the first after the standard three, to be closed in programs it starts.
+    // Linux before 5.11 refuses, and then all is as it was.
+    #[allow(unsafe_code)]
+    unsafe {
+        libc::syscall(libc::SYS_close_range, 3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC);
     }
 }
 
@@ -231,6 +246,31 @@ fn unpack_bundle(download: &Path, to: &Path) -> Result<(), String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[allow(unsafe_code)]
+    fn a_restarted_app_gets_none_of_the_old_ones_files() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = folder("inherited");
+        let held = folder.join("held-by-the-old-one");
+        let file = std::fs::File::create(&held).unwrap();
+        // As the AppImage runtime leaves its own: open to programs started.
+        // SAFETY: a copy of a file that is open.
+        let copy = unsafe { libc::dup(std::os::fd::AsRawFd::as_raw_fd(&file)) };
+        assert!(copy > 2);
+        let (app, out) = (folder.join("App.AppImage"), folder.join("out"));
+        let script = "#!/bin/sh\nls -l /proc/$$/fd > \"$1.part\"\nmv \"$1.part\" \"$1\"\n";
+        std::fs::write(&app, script).unwrap();
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Install::AppImage(app).start(&[out.clone().into_os_string()]).unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !out.exists() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let open = std::fs::read_to_string(&out).unwrap();
+        assert!(open.contains("->") && !open.contains("held-by-the-old-one"), "{open}");
+    }
 
     pub(crate) fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("ripplet-update-{name}-{}", std::process::id()));

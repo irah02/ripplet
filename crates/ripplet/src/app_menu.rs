@@ -38,6 +38,7 @@ use gpui::{
 use ripplet_reactive::{Root, Signal, current_owner, signal, with_owner};
 
 use crate::component::{Component, component};
+use crate::i18n::tr;
 use crate::menu::{Action, MenuItem, menu};
 use crate::ui::use_theme;
 
@@ -167,7 +168,7 @@ fn mac_menus(mut menus: Vec<AppMenu>) -> Vec<AppMenu> {
         menus.insert(0, own);
         return menus;
     }
-    let is_quit = |i: &MenuItem| i.action.is_some() && i.label == "Quit";
+    let is_quit = |i: &MenuItem| i.action.is_some() && (i.label == "Quit" || i.label == tr("Quit"));
     let quit = menus.iter_mut().find_map(|m| {
         let i = m.items.iter().position(is_quit)?;
         let quit = m.items.remove(i);
@@ -178,11 +179,11 @@ fn mac_menus(mut menus: Vec<AppMenu>) -> Vec<AppMenu> {
         Some(quit)
     });
     menus.retain(|m| !m.items.is_empty());
-    let quit = quit.unwrap_or_else(|| MenuItem::with_app("Quit", |_, cx| cx.quit()).keys("cmd-q"));
+    let quit = quit.unwrap_or_else(|| MenuItem::with_app(tr("Quit"), |_, cx| cx.quit()).keys("cmd-q"));
     let items = vec![
-        MenuItem::with_app("Hide", |_, cx| cx.hide()).keys("cmd-h"),
-        MenuItem::with_app("Hide Others", |_, cx| cx.hide_other_apps()).keys("cmd-alt-h"),
-        MenuItem::with_app("Show All", |_, cx| cx.unhide_other_apps()),
+        MenuItem::with_app(tr("Hide"), |_, cx| cx.hide()).keys("cmd-h"),
+        MenuItem::with_app(tr("Hide Others"), |_, cx| cx.hide_other_apps()).keys("cmd-alt-h"),
+        MenuItem::with_app(tr("Show All"), |_, cx| cx.unhide_other_apps()),
         MenuItem::separator(),
         quit,
     ];

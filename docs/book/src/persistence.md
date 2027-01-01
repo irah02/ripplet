@@ -45,3 +45,40 @@ let draft = drafts.get(&chat);                       // tracks `chat` only
 Keys don't have to be strings: the map is stored as a list of
 `[key, value]` pairs. Reads stay fine-grained; saving serializes the whole
 map, batched with other writes.
+
+## When the file breaks
+
+Before an app's first change in a run, `state.json` is copied to
+`state.json.backup`. If `state.json` can't be read one day, it is moved aside
+(never deleted) and the app goes on with the backup. A single value that no
+longer fits its type starts from its default, and stays in the file as
+`<key>~unreadable`.
+
+## Changing what you store
+
+When a new version renames a key or stores it differently, say how the old
+values become new ones, before the first `persisted`:
+
+```rust,no_run
+# use ripplet::persist;
+# fn setup() -> Result<(), String> {
+persist::migrate(1, |step, values| {
+    // Step 0 leads from the first version to the second.
+    if step == 0 && let Some(size) = values.remove("fontsize") {
+        values.insert("text-size".into(), size);
+    }
+    Ok(())
+})?;
+# Ok(())
+# }
+```
+
+Each step runs once per file. If one fails, none of them count. The file as it
+was is kept as `state.json.version-0`.
+
+## Profiles
+
+`persist::save_profile("Drawing", &["theme", "panels"])` keeps what those
+persisted signals hold now, and `use_profile("Drawing")` gives it back to them,
+all at once. `profiles()` lists the names, for a menu. Signals made with
+`persisted_with` can't be part of one.

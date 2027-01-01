@@ -236,6 +236,7 @@ thread_local! {
 /// The app quits, maybe without having asked: the system can end it, as from
 /// the Dock on a Mac. Takes the snapshots at once, while the documents are
 /// there; what is returned writes them.
+#[cfg(feature = "persist")]
 pub(crate) fn quit() -> impl Future<Output = ()> + 'static {
     let all = LAST_ROUNDS.with_borrow(Clone::clone);
     let rounds: Vec<_> = all

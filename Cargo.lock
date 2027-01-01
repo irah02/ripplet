@@ -5575,6 +5575,7 @@ dependencies = [
  "serde",
  "serde_json",
  "signal-hook",
+ "sys-locale",
  "tokio",
  "unicode-segmentation",
  "windows 0.62.2",
@@ -5612,6 +5613,7 @@ version = "3.0.0"
 dependencies = [
  "ed25519-dalek",
  "gpui",
+ "libc",
  "ripplet",
  "ripplet-update",
  "rustls",

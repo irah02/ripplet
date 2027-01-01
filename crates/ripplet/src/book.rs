@@ -22,6 +22,7 @@ chapters! {
     forms "forms"
     inspector "inspector"
     introduction "introduction"
+    languages "languages"
     lists "lists"
     packaging "packaging"
     panels_and_layout "panels-and-layout"

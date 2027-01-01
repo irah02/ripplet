@@ -195,7 +195,7 @@ pub mod rules {
             let ok = v.split_once('@').is_some_and(|(user, domain)| {
                 !user.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
             }) && !v.contains(char::is_whitespace);
-            (!ok).then(|| "Enter a valid email address".into())
+            (!ok).then(|| crate::i18n::tr("Enter a valid email address"))
         })
     }
 

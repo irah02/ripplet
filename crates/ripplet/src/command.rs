@@ -58,6 +58,7 @@ use serde::de::DeserializeOwned;
 pub use serde_json::{Value, json};
 
 use crate::history::UndoHistory;
+use crate::i18n::tr;
 use crate::menu::MenuItem;
 use crate::shortcut::{self, Chord, TextPolicy};
 
@@ -122,7 +123,8 @@ impl Command {
         self
     }
 
-    /// Keyboard shortcut, in [`crate::shortcut`] syntax (`"mod-s"`).
+    /// Keyboard shortcut, in [`crate::shortcut`] syntax (`"mod-s"`). People can
+    /// change it if the app lets them: see [`crate::keymap`].
     pub fn keys(mut self, keys: impl Into<SharedString>) -> Self {
         self.keys = Some(keys.into());
         self
@@ -199,6 +201,19 @@ impl Command {
         self
     }
 
+    /// The keys it was made with.
+    fn own_keys(&self) -> impl Iterator<Item = &SharedString> {
+        self.keys.iter().chain(&self.also_keys)
+    }
+
+    /// The keys to show for it: its own, or what the user changed them to.
+    fn shown_keys(&self) -> Option<SharedString> {
+        match crate::keymap::changed_keys(&self.id) {
+            Some(changed) => changed.into_iter().next(),
+            None => self.keys.clone(),
+        }
+    }
+
     fn is_enabled(&self) -> bool {
         self.enabled.as_ref().is_none_or(|f| f())
     }
@@ -206,10 +221,10 @@ impl Command {
     fn info(&self) -> CommandInfo {
         CommandInfo {
             id: self.id.clone(),
-            label: self.label.clone(),
-            category: self.category.clone(),
-            description: self.description.clone(),
-            keys: self.keys.as_deref().map(|k| format_keys(k).into()),
+            label: tr(self.label.clone()),
+            category: self.category.clone().map(tr),
+            description: self.description.clone().map(tr),
+            keys: self.shown_keys().map(|k| format_keys(&k).into()),
             params: self.params.clone(),
             enabled: self.is_enabled(),
             in_palette: self.in_palette && self.params.iter().all(|p| !p.required),
@@ -435,18 +450,20 @@ pub fn register(command: Command) {
         "ripplet: command `{}` has no handler (call .run or .run_with)",
         command.id
     );
-    for keys in command.keys.iter().chain(&command.also_keys) {
-        let chord = Chord::parse(keys).unwrap_or_else(|e| panic!("ripplet: command `{}`: {e}", command.id));
-        let id = command.id.clone();
-        let enabled = command.enabled.clone();
-        shortcut::register_entry(
-            chord,
-            Some(Rc::new(move || enabled.as_ref().is_none_or(|f| f()))),
-            if command.yields_to_text { TextPolicy::Yield } else { TextPolicy::Default },
-            crate::here::of_scope().filter(|_| !command.every_window),
-            Rc::new(move |_, _| report(run(&id, Args::new()))),
-        );
-    }
+    let own = command
+        .own_keys()
+        .map(|keys| Chord::parse(keys).unwrap_or_else(|e| panic!("ripplet: command `{}`: {e}", command.id)));
+    let own = own.collect();
+    let id = command.id.clone();
+    let enabled = command.enabled.clone();
+    // Also without keys: the user may give it some.
+    shortcut::register_keys(
+        shortcut::Keys::Command(id.clone(), own),
+        Some(Rc::new(move || enabled.as_ref().is_none_or(|f| f()))),
+        if command.yields_to_text { TextPolicy::Yield } else { TextPolicy::Default },
+        crate::here::of_scope().filter(|_| !command.every_window),
+        Rc::new(move |_, _| report(run(&id, Args::new()))),
+    );
     let serial = SERIAL.with(|s| {
         s.set(s.get() + 1);
         s.get()
@@ -518,12 +535,18 @@ pub fn is_enabled(id: &str) -> bool {
     find(id).is_some_and(|c| c.is_enabled())
 }
 
+/// The keys the command `id` was made with. Reactive.
+pub(crate) fn own_keys(id: &str) -> Vec<SharedString> {
+    revision().get();
+    find(id).map(|c| c.own_keys().cloned().collect()).unwrap_or_default()
+}
+
 /// Runs a registered command. Checks that it exists, is enabled and got its
 /// required arguments of the right types.
 pub fn run(id: &str, args: Args) -> CommandResult {
     let command = untrack(|| find(id)).ok_or_else(|| format!("no command `{id}`"))?;
     if !untrack(|| command.is_enabled()) {
-        return Err(format!("`{}` is not available right now", command.label));
+        return Err(format!("`{}` is not available right now", tr(command.label.clone())));
     }
     for p in &command.params {
         match args.0.get(p.name.as_ref()) {
@@ -539,7 +562,7 @@ pub fn run(id: &str, args: Args) -> CommandResult {
     crate::recorder::around(id, &args, || match command.history {
         Some(history) => {
             let mut result = Ok(Value::Null);
-            history.transact(command.label.clone(), || result = handler(&args));
+            history.transact(tr(command.label.clone()), || result = handler(&args));
             result
         }
         None => ripplet_reactive::batch(|| handler(&args)),
@@ -606,10 +629,10 @@ pub fn menu_item(id: &str) -> MenuItem {
         return MenuItem::new(id.to_owned(), || {}).disabled(true);
     };
     let id = command.id.clone();
-    let item = MenuItem::new(command.label.clone(), move || report(run(&id, Args::new())))
+    let item = MenuItem::new(tr(command.label.clone()), move || report(run(&id, Args::new())))
         .disabled(!command.is_enabled());
-    match &command.keys {
-        Some(keys) => item.keys(keys.clone()),
+    match command.shown_keys() {
+        Some(keys) => item.keys(keys),
         None => item,
     }
 }

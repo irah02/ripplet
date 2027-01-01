@@ -44,6 +44,7 @@ use gpui::{Div, MouseButton, SharedString, div};
 use ripplet_reactive::{Signal, batch, on_cleanup, signal, untrack};
 
 use crate::command::{self, Command};
+use crate::i18n::{tr, tr_with};
 use crate::icons::Icon;
 
 type Op = Rc<dyn Fn()>;
@@ -586,8 +587,8 @@ impl UndoHistory {
         let button =
             |name: &str, icon: Icon, verb: &str, step: Option<SharedString>, run: fn(&Self) -> bool| {
                 let label = match &step {
-                    Some(step) => format!("{verb} {step}"),
-                    None => verb.to_owned(),
+                    Some(step) => tr_with(&format!("{verb} {{step}}"), &[("step", step)]),
+                    None => tr(verb.to_owned()),
                 };
                 crate::ui::icon_button(SharedString::from(format!("{id}-{name}")), icon, label, false)
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
