@@ -7,6 +7,8 @@ the book's *Stability and versioning* chapter.
 
 ## Unreleased
 
+## [3.0.1] - 2027-01-01
+
 ### Fixed
 
 - A `DataGrid` cell stays in editing when rows come, go or are sorted around it, and its field and the cell cursor stay
