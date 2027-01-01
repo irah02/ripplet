@@ -26,7 +26,7 @@
 //! }
 //! ```
 //!
-//! [`testing::check_stories`](crate::testing::check_stories) goes through the
+//! `testing::check_stories` goes through the
 //! same list in a test, and looks at each in every theme, with large text, from
 //! right to left and with little room.
 
