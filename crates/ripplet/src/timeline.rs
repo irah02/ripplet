@@ -288,13 +288,11 @@ fn mark_step(zoom: f32) -> f32 {
 }
 
 fn clock(seconds: f32, step: f32) -> String {
-    let whole = seconds.floor() as i64;
+    // Rounded before it is taken apart: 1.97 is 2.0, not 1 and 10 tenths.
+    let tenths = (f64::from(seconds) * 10.).round() as i64;
+    let whole = if step < 1. { tenths / 10 } else { seconds.floor() as i64 };
     let (minutes, rest) = (whole / 60, whole % 60);
-    if step < 1. {
-        format!("{minutes}:{rest:02}.{}", ((seconds - seconds.floor()) * 10.).round() as i64)
-    } else {
-        format!("{minutes}:{rest:02}")
-    }
+    if step < 1. { format!("{minutes}:{rest:02}.{}", tenths % 10) } else { format!("{minutes}:{rest:02}") }
 }
 
 impl RenderOnce for TimelineView {
@@ -599,5 +597,18 @@ impl RenderOnce for TimelineView {
             .bg(t.background)
             .child(names)
             .child(content)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_are_rounded_as_a_whole() {
+        for (seconds, shown) in [(0., "0:00.0"), (1.97, "0:02.0"), (59.96, "1:00.0"), (61.24, "1:01.2")] {
+            assert_eq!(clock(seconds, 0.1), shown);
+        }
+        assert_eq!(clock(59.9, 1.), "0:59");
     }
 }

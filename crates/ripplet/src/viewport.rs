@@ -97,6 +97,15 @@ impl ViewportMap {
     }
 }
 
+/// `origin`, so that a bit of the content is in sight: it can't get lost.
+fn kept(view: (f32, f32), content: (f32, f32), zoom: f32, origin: (f32, f32)) -> (f32, f32) {
+    let keep = |at: f32, length: f32, view: f32| {
+        let margin = 40f32.min(length).min(view);
+        at.clamp((margin - length).min(view - margin), view - margin)
+    };
+    (keep(origin.0, content.0 * zoom, view.0), keep(origin.1, content.1 * zoom, view.1))
+}
+
 /// The state of a [`viewport`]: zoom, position and guides. Create it in
 /// setup. A cheap handle: copies share the same state.
 #[derive(Clone, Copy)]
@@ -131,7 +140,8 @@ impl Viewport {
         self
     }
 
-    /// Changes the content's size, as after cropping. The view stays put.
+    /// Changes the content's size, as after cropping. The view stays put, as
+    /// long as some of the content is in it.
     pub fn set_content_size(&self, width: f32, height: f32) {
         self.content.set((width, height));
     }
@@ -151,7 +161,11 @@ impl Viewport {
     /// The current mapping (tracked).
     pub fn map(&self) -> ViewportMap {
         let view = self.view.get();
-        let (zoom, origin) = self.placed.get().unwrap_or_else(|| self.fitted(view));
+        let (zoom, origin) = match self.placed.get() {
+            // The view or the content may be smaller than when it was placed.
+            Some((zoom, origin)) => (zoom, kept(view, self.content.get(), zoom, origin)),
+            None => self.fitted(view),
+        };
         ViewportMap { zoom, origin, view }
     }
 
@@ -198,14 +212,9 @@ impl Viewport {
         self.place(map.zoom, (map.origin.0 + dx, map.origin.1 + dy));
     }
 
-    /// Keeps a bit of the content in sight, so it can't get lost.
     fn place(&self, zoom: f32, origin: (f32, f32)) {
         let (view, content) = (self.view.get_untracked(), self.content.get_untracked());
-        let keep = |at: f32, length: f32, view: f32| {
-            let margin = 40f32.min(length).min(view);
-            at.clamp((margin - length).min(view - margin), view - margin)
-        };
-        let origin = (keep(origin.0, content.0 * zoom, view.0), keep(origin.1, content.1 * zoom, view.1));
+        let origin = kept(view, content, zoom, origin);
         self.placed.set(Some((zoom, origin)));
     }
 

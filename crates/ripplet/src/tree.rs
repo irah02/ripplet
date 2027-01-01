@@ -123,6 +123,26 @@ fn flatten<K: Clone + Eq + Hash>(items: &[TreeItem<K>], expanded: &HashSet<K>) -
     out
 }
 
+/// The row of `key`, or of the closest folder that hides it.
+fn row_of<K: Clone + Eq + Hash>(rows: &[Row<K>], items: &[TreeItem<K>], key: &K) -> Option<usize> {
+    fn path<'a, K: Eq>(items: &'a [TreeItem<K>], key: &K, out: &mut Vec<&'a K>) -> bool {
+        items.iter().any(|item| {
+            out.push(&item.key);
+            let found = item.key == *key || path(&item.children, key, out);
+            if !found {
+                out.pop();
+            }
+            found
+        })
+    }
+    if let Some(i) = rows.iter().position(|r| r.key == *key) {
+        return Some(i);
+    }
+    let mut above = Vec::new();
+    path(items, key, &mut above);
+    above.into_iter().rev().find_map(|k| rows.iter().position(|r| r.key == *k))
+}
+
 /// Builder returned by [`tree_view`].
 pub struct TreeView<K: Clone + Eq + Hash + 'static> {
     id: SharedString,
@@ -175,6 +195,7 @@ impl<K: Clone + Eq + Hash + 'static> IntoElement for TreeView<K> {
         let key = id.clone();
         component(move || {
             let items = items.clone();
+            let all_items = items.clone();
             let rows = derived(move || {
                 let items = items();
                 expanded.with(|e| flatten(&items, e))
@@ -200,6 +221,7 @@ impl<K: Clone + Eq + Hash + 'static> IntoElement for TreeView<K> {
                 }
                 let on_activate = on_activate.clone();
                 let on_key = on_activate.clone();
+                let items = all_items.clone();
                 let row_h = t.scaled(26.);
                 let list_id = SharedString::from(format!("{id}-list"));
                 let rid = id.clone();
@@ -285,7 +307,7 @@ impl<K: Clone + Eq + Hash + 'static> IntoElement for TreeView<K> {
                         if all.is_empty() {
                             return;
                         }
-                        let at = untrack(|| selected.get()).and_then(|k| all.iter().position(|r| r.key == k));
+                        let at = untrack(|| selected.get().and_then(|k| row_of(&all, &items(), &k)));
                         let pick = |i: usize| selected.set(Some(all[i].key.clone()));
                         match (e.keystroke.key.as_str(), at) {
                             ("down", None) | ("home", _) => pick(0),
@@ -308,7 +330,9 @@ impl<K: Clone + Eq + Hash + 'static> IntoElement for TreeView<K> {
                                     pick(p);
                                 }
                             }
-                            ("enter", Some(i)) => {
+                            ("enter", Some(i))
+                                if untrack(|| selected.get()).as_ref() == Some(&all[i].key) =>
+                            {
                                 let r = &all[i];
                                 match &on_key {
                                     Some(f) => f(r.key.clone()),

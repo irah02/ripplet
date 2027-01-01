@@ -148,8 +148,11 @@ pub struct DataGrid<T> {
     selected: Signal<Option<(usize, usize)>>,
     editing: Signal<Option<(usize, usize)>>,
     draft: Signal<String>,
-    /// The texts of the row being edited, from when that began.
-    was: Signal<Vec<SharedString>>,
+    /// The texts of the row being edited and how many rows there were, from
+    /// when that began.
+    was: Signal<(Vec<SharedString>, usize)>,
+    /// Counts the edits, to give each a field of its own.
+    edits: Signal<u64>,
     scroll: UniformListScrollHandle,
     /// Sideways, when the columns are wider than the grid.
     aside: ScrollHandle,
@@ -207,7 +210,8 @@ impl<T: 'static> DataGrid<T> {
             selected: signal(None),
             editing: signal(None),
             draft: signal(String::new()),
-            was: signal(Vec::new()),
+            was: signal((Vec::new(), 0)),
+            edits: signal(0),
             scroll: UniformListScrollHandle::new(),
             aside: ScrollHandle::new(),
             focus: Rc::default(),
@@ -267,20 +271,29 @@ impl<T: 'static> DataGrid<T> {
     /// Where the row is now whose edit began at `row`: rows may have come and
     /// gone above it.
     fn edited_row(&self, row: usize, column: usize) -> Option<usize> {
-        self.was.with_untracked(|was| {
+        self.was.with_untracked(|(was, count)| {
             let now = self.texts(row);
             if now == *was {
                 return Some(row);
             }
-            let mut found = Vec::new();
+            // How many of its texts a row has, for those that have any.
+            let mut alike: Vec<(usize, usize)> = Vec::new();
+            let mut rows = 0;
             (self.rows)(&mut |all| {
-                let same = |r: &T| self.columns.iter().zip(was).all(|(c, text)| (c.text)(r) == *text);
-                found = all.iter().enumerate().filter(|(_, r)| same(r)).map(|(i, _)| i).collect();
+                rows = all.len();
+                let same =
+                    |r: &T| self.columns.iter().zip(was).filter(|(c, text)| (c.text)(r) == **text).count();
+                alike = all.iter().enumerate().map(|(i, r)| (same(r), i)).filter(|(n, _)| *n > 0).collect();
             });
-            match found[..] {
-                [moved] => Some(moved),
-                // Something else in the row changed.
-                _ => (now.get(column) == was.get(column)).then_some(row),
+            let most = alike.iter().map(|(n, _)| *n).max().unwrap_or(0);
+            let mut best = alike.iter().filter(|(n, _)| *n == most).map(|(_, i)| *i);
+            match (best.next(), best.next()) {
+                (Some(only), None) if most == was.len() => Some(only),
+                // None came or went: something else in the row changed.
+                _ if rows == *count && now.get(column) == was.get(column) => Some(row),
+                // It moved and changed, unless only the edited text is alike.
+                (Some(only), None) if most > 1 => Some(only),
+                _ => None,
             }
         })
     }
@@ -301,16 +314,29 @@ impl<T: 'static> DataGrid<T> {
         let Some(text) = self.text(row, column) else { return };
         *self.focus.borrow_mut() = window.focused(cx);
         self.draft.set(text.to_string());
-        self.was.set(self.texts(row));
+        let mut count = 0;
+        (self.rows)(&mut |all| count = all.len());
+        self.was.set((self.texts(row), count));
+        self.edits.update(|n| *n += 1);
+        let place = self.order.with_untracked(|o| o.iter().position(|r| *r == row));
+        if let Some(place) = place {
+            self.scroll.scroll_to_item(place, ScrollStrategy::Nearest);
+        }
         self.editing.set(Some((row, column)));
     }
 
     /// Ends editing, once: leaving the field after Enter does nothing more.
     fn finish(&self, save: bool) {
         let Some((row, column)) = self.editing.get_untracked() else { return };
+        // The cursor too stays with the row.
+        if self.selected.get_untracked() == Some((row, column))
+            && let Some(now) = self.edited_row(row, column).filter(|now| *now != row)
+        {
+            self.selected.set(Some((now, column)));
+        }
         self.editing.set(None);
         let text = self.draft.get_untracked();
-        let changed = self.was.with_untracked(|was| was.get(column).is_some_and(|old| **old != *text));
+        let changed = self.was.with_untracked(|(was, _)| was.get(column).is_some_and(|old| **old != *text));
         if save
             && changed
             && let Some(set) = &self.columns[column].edit
@@ -332,11 +358,22 @@ impl<T: 'static> DataGrid<T> {
 
     fn key(&self, e: &KeyDownEvent, window: &mut Window, cx: &mut App) {
         let key = e.keystroke.key.as_str();
-        if self.editing.get_untracked().is_some() {
-            if key == "escape" {
-                self.finish(false);
-                self.refocus();
-                cx.stop_propagation();
+        if let Some((row, column)) = self.editing.get_untracked() {
+            match key {
+                // The field takes Enter itself, unless its row is out of sight.
+                "escape" | "enter" => {
+                    self.finish(key == "enter");
+                    self.refocus();
+                    cx.stop_propagation();
+                }
+                _ => {
+                    let place = self
+                        .edited_row(row, column)
+                        .and_then(|row| self.order.with_untracked(|o| o.iter().position(|r| *r == row)));
+                    if let Some(place) = place {
+                        self.scroll.scroll_to_item(place, ScrollStrategy::Nearest);
+                    }
+                }
             }
             return;
         }
@@ -396,9 +433,11 @@ impl<T: 'static> DataGrid<T> {
         let width_of = |widths: &[f32], c: usize| px(widths.get(c).copied().unwrap_or(140.));
         let total: f32 = widths.iter().sum();
         let sort = self.sort.get();
-        let (selected, editing) = (self.selected.get(), self.editing.get());
+        let selected = self.selected.get();
         let count = self.order.with(Vec::len);
         (self.changed)(); // a row's text can change without the order changing
+        // The field stays with its row when others come and go above it.
+        let editing = self.editing.get().and_then(|(row, c)| Some((self.edited_row(row, c)?, c)));
         let height = t.scaled(28.);
 
         let head = self.columns.iter().enumerate().map(|(c, column)| {
@@ -503,7 +542,13 @@ impl<T: 'static> DataGrid<T> {
         let grid = self.clone();
         let list_id = id.clone();
         let owner = current_owner();
+        let scrolled = self.scroll.0.borrow().base_handle.clone();
         let rows = uniform_list(ElementId::Name(format!("{id}-rows").into()), count, move |range, _, _| {
+            // The list also builds its first row to measure it, when that is
+            // out of sight too. A field there would take the keyboard, and
+            // never get a key.
+            let only_measured = range == (0..1) && scrolled.offset().y <= -height;
+            let editing = editing.filter(|_| !only_measured);
             let build = || {
                 let places: Vec<(usize, usize)> = grid.order.with_untracked(|order| {
                     let end = range.end.min(order.len());
@@ -516,8 +561,13 @@ impl<T: 'static> DataGrid<T> {
                             let here = selected == Some((row, c));
                             let selector = format!("{list_id}-cell-{place}-{c}");
                             let click = grid.clone();
+                            // The field's place on the screen is part of what it
+                            // is: this one's may change while someone types.
+                            let edited = editing == Some((row, c));
+                            let name =
+                                if edited { format!("{list_id}-edited-cell") } else { selector.clone() };
                             let cell = div()
-                                .id(ElementId::Name(selector.clone().into()))
+                                .id(ElementId::Name(name.into()))
                                 .debug_selector(move || selector.clone())
                                 .role(Role::Cell)
                                 .aria_selected(here)
@@ -532,12 +582,14 @@ impl<T: 'static> DataGrid<T> {
                                 .border_1()
                                 .border_color(if here { t.accent } else { t.accent.opacity(0.) })
                                 .when(column.right, |d| d.justify_end());
-                            if editing == Some((row, c)) {
+                            if edited {
                                 let (submit, blur) = (grid.clone(), grid.clone());
                                 let input = text_input(grid.draft)
                                     .bare()
                                     .autofocus()
-                                    .key(ElementId::Name(format!("{list_id}-edit-{row}-{c}").into()))
+                                    .key(ElementId::Name(
+                                        format!("{list_id}-edit-{}", grid.edits.get_untracked()).into(),
+                                    ))
                                     .on_submit(move |_| {
                                         submit.finish(true);
                                         submit.refocus();
@@ -566,7 +618,10 @@ impl<T: 'static> DataGrid<T> {
                         let on = selected.is_some_and(|s| s.0 == row);
                         let selector = format!("{list_id}-row-{place}");
                         div()
-                            .id(("ripplet-row", place))
+                            .id(match editing {
+                                Some((edited, _)) if edited == row => ElementId::from("ripplet-edited-row"),
+                                _ => ("ripplet-row", place).into(),
+                            })
                             .debug_selector(move || selector.clone())
                             .role(Role::Row)
                             .flex()

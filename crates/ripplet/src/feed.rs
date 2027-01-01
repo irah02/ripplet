@@ -8,6 +8,7 @@
 //! under it, even when older items are prepended above.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
@@ -16,7 +17,7 @@ use gpui::{
     AnyElement, App, FollowMode, InteractiveElement, IntoElement, List, ListAlignment, ListOffset, ListState,
     ParentElement, Pixels, Styled, Window, div, list, px,
 };
-use ripplet_reactive::{Memo, current_owner, derived, untrack, with_owner};
+use ripplet_reactive::{Memo, Signal, current_owner, derived, signal, untrack, with_owner};
 
 /// A virtualized list with rows of any height. Create it once in a
 /// component's setup and call [`Feed::render`] in render; give the element a
@@ -66,6 +67,8 @@ struct Inner<T: 'static, K: 'static> {
     /// Item count when `on_reach_start` last fired, so it fires once per page.
     fired_at: Cell<Option<usize>>,
     overdraw: Pixels,
+    /// Changed when the list is scrolled from code: it has to be drawn again.
+    scrolled: Signal<u32>,
 }
 
 struct Snapshot<T, K> {
@@ -119,6 +122,7 @@ where
             on_reach_start: RefCell::new(None),
             fired_at: Cell::new(None),
             overdraw,
+            scrolled: signal(0),
         }),
     }
 }
@@ -155,7 +159,7 @@ where
 
     /// Scrolls so the end of the last item is visible.
     pub fn scroll_to_end(&self) {
-        self.inner.state.borrow().scroll_to_end();
+        self.scroll(ListState::scroll_to_end);
     }
 
     /// Scrolls the item with `key` to the top of the viewport. Returns false
@@ -165,7 +169,7 @@ where
         let Some(ix) = self.inner.applied.borrow().keys.iter().position(|k| k == key) else {
             return false;
         };
-        self.inner.state.borrow().scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
+        self.scroll(|state| state.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) }));
         true
     }
 
@@ -175,8 +179,24 @@ where
         let Some(ix) = self.inner.applied.borrow().keys.iter().position(|k| k == key) else {
             return false;
         };
-        self.inner.state.borrow().scroll_to_reveal_item(ix);
+        self.scroll(|state| state.scroll_to_reveal_item(ix));
         true
+    }
+
+    fn scroll(&self, to: impl FnOnce(&ListState)) {
+        let place = |state: &ListState| {
+            let top = state.logical_scroll_top();
+            (top.item_ix, top.offset_in_item)
+        };
+        let moved = {
+            let state = self.inner.state.borrow();
+            let before = place(&state);
+            to(&state);
+            place(&state) != before
+        };
+        if moved && self.inner.scrolled.is_alive() {
+            self.inner.scrolled.update(|n| *n = n.wrapping_add(1));
+        }
     }
 
     /// Whether the view is scrolled to the end (`None` before the first layout).
@@ -198,6 +218,7 @@ where
     /// Give it a height, e.g. `.size_full()` or `.flex_1()`.
     pub fn render(&self) -> List {
         self.inner.snapshot.with(|_| ());
+        self.inner.scrolled.get();
         self.sync();
         let owner = current_owner();
         let inner = self.inner.clone();
@@ -232,7 +253,24 @@ where
             if old.len() == new_len && applied.keys[old.clone()] == next.keys[old.clone()] {
                 self.inner.state.borrow().remeasure_items(old);
             } else {
-                self.inner.state.borrow().splice(old, new_len);
+                let state = self.inner.state.borrow();
+                let top = state.logical_scroll_top();
+                state.splice(old.clone(), new_len);
+                // Everything between two changes is replaced, and the place
+                // with it. The item there, or the next that is left, keeps it.
+                if old.contains(&top.item_ix) && !state.is_following_tail() {
+                    let new = old.start..old.start + new_len;
+                    let places: HashMap<&K, usize> = new.clone().map(|i| (&next.keys[i], i)).collect();
+                    let left = applied.keys[top.item_ix..old.end]
+                        .iter()
+                        .enumerate()
+                        .find_map(|(n, key)| places.get(key).map(|&i| (n, i)));
+                    state.scroll_to(match left {
+                        Some((0, i)) => ListOffset { item_ix: i, offset_in_item: top.offset_in_item },
+                        Some((_, i)) => ListOffset { item_ix: i, offset_in_item: px(0.) },
+                        None => ListOffset { item_ix: new.end, offset_in_item: px(0.) },
+                    });
+                }
             }
         }
         if applied.keys.len() != next.keys.len() {

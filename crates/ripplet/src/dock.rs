@@ -33,7 +33,7 @@
 //! outside it.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -139,7 +139,9 @@ impl DockLayout {
     /// Whether a panel is in front in its group: what people see.
     pub fn is_front(&self, panel: &str) -> bool {
         match self {
-            DockLayout::Tabs { panels, active } => panels.get(*active).is_some_and(|p| p == panel),
+            DockLayout::Tabs { panels, active } => {
+                panels.get(*active).or(panels.last()).is_some_and(|p| p == panel)
+            }
             DockLayout::Split { first, second, .. } => first.is_front(panel) || second.is_front(panel),
         }
     }
@@ -147,6 +149,32 @@ impl DockLayout {
     /// Whether the layout has this panel, in front or not.
     pub fn contains(&self, panel: &str) -> bool {
         self.panels().contains(&panel)
+    }
+
+    /// A saved layout may hold anything: a panel twice, groups with none, or a
+    /// front tab there isn't. Afterwards it holds what is shown.
+    fn tidy(&mut self) {
+        fn groups(layout: &mut DockLayout, seen: &mut HashSet<String>) {
+            match layout {
+                DockLayout::Tabs { panels, active } => {
+                    *active = (*active).min(panels.len().saturating_sub(1));
+                    let (mut at, mut before) = (0, 0);
+                    panels.retain(|p| {
+                        let keep = seen.insert(p.clone());
+                        before += usize::from(keep && at < *active);
+                        at += 1;
+                        keep
+                    });
+                    *active = before.min(panels.len().saturating_sub(1));
+                }
+                DockLayout::Split { first, second, .. } => {
+                    groups(first, seen);
+                    groups(second, seen);
+                }
+            }
+        }
+        groups(self, &mut HashSet::new());
+        self.prune(&|_| true);
     }
 
     /// The group that has `panel`.
@@ -162,6 +190,7 @@ impl DockLayout {
     /// Brings a panel to the front of its group. A panel that isn't in the
     /// layout is added to the last group.
     pub fn show(&mut self, panel: &str) {
+        self.tidy();
         if let Some(DockLayout::Tabs { panels, active }) = self.group_mut(panel) {
             *active = panels.iter().position(|p| p == panel).unwrap_or(0);
             return;
@@ -217,6 +246,7 @@ impl DockLayout {
     /// Moves (or adds) `panel` to the group that has the panel `target`.
     /// Returns whether anything changed.
     pub fn place(&mut self, panel: &str, target: &str, zone: DockZone) -> bool {
+        self.tidy();
         let Some(DockLayout::Tabs { panels, .. }) = self.group_mut(target) else { return false };
         // The group is found by another of its panels, as `panel` may leave it.
         let Some(anchor) = panels.iter().find(|p| *p != panel).cloned() else { return false };
@@ -346,7 +376,8 @@ struct DockTab {
 /// The panels of `state`, each drawn by `panel` from its name. Call in
 /// render; give it a size.
 pub fn dock<E: IntoElement>(id: impl Into<SharedString>, state: Dock, panel: impl Fn(&str) -> E) -> DockView {
-    let layout = state.layout.get();
+    let mut layout = state.layout.get();
+    layout.tidy();
     let size = state.size.get();
     let mut panels = Vec::new();
     // The first frame only measures the dock.
@@ -650,6 +681,7 @@ impl Dock {
     fn resize(&self, path: &[bool], change: impl FnOnce(f32) -> f32, length: f32) {
         let least = (60. / length.max(1.)).min(0.5);
         self.layout.update(|l| {
+            l.tidy(); // the path is one of what is shown
             if let Some(at) = l.at_path(path) {
                 *at = change(*at).clamp(least, 1. - least);
             }

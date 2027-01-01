@@ -185,3 +185,28 @@ fn tree_starts_scrolled_to_an_initial_selection(cx: &mut TestAppContext) {
     settle(cx);
     assert!(exists(cx, "long-row-40"));
 }
+
+/// A folder collapsed by its arrow hides the file that is selected.
+#[gpui::test]
+fn keys_go_on_from_the_folder_that_hides_the_selection(cx: &mut TestAppContext) {
+    let chosen = Rc::new(std::cell::Cell::new(None));
+    let give = chosen.clone();
+    let cx = mount(cx, move || {
+        component(move || {
+            let (selected, expanded) = (signal(Some(31u32)), signal(HashSet::from([3u32])));
+            give.set(Some(selected));
+            let items = move || {
+                let folder =
+                    |k: u32| TreeItem::new(k, format!("{k}")).children([TreeItem::new(k * 10 + 1, "file")]);
+                (1..6).map(folder).collect::<Vec<_>>()
+            };
+            move |_, _| div().size(px(300.)).child(tree_view("t", items, selected, expanded))
+        })
+    });
+    let selected = chosen.get().unwrap();
+    click(cx, "t-row-3");
+    assert_eq!(selected.get_untracked(), Some(31));
+    click(cx, "t-toggle-2");
+    press(cx, "down");
+    assert_eq!(selected.get_untracked(), Some(4), "the one below the collapsed folder");
+}

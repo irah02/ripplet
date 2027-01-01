@@ -5,6 +5,24 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). What 3.x promises, and how GPUI upgrades are versioned, is in
 the book's *Stability and versioning* chapter.
 
+## Unreleased
+
+### Fixed
+
+- A `DataGrid` cell stays in editing when rows come, go or are sorted around it, and its field and the cell cursor stay
+  with the row. Before, such a change saved what was typed so far and ended the edit.
+- Scrolling away from a grid's first row while it was edited left the keyboard with a field nobody could see: no key
+  did anything any more. Editing a cell that is out of sight scrolls to it.
+- A grid edit whose row was removed meanwhile is dropped, instead of going to another row with the same text.
+- A `feed` keeps the place being read when several items change at once. An edited message and a new one in the same
+  update could throw the view back to the edited one.
+- `Feed::scroll_to_key`, `reveal_key` and `scroll_to_end` draw the list again. Called from a button or a task, nothing
+  was seen to move until something else changed.
+- In a `tree_view`, the arrow keys go on from a collapsed folder that hides the selected item, not from the top.
+- A `Viewport` keeps some of its content in sight when the content or the view gets smaller.
+- A `timeline` says 1.97 seconds as 0:02.0, not 0:01.10.
+- A saved `DockLayout` that names a panel twice, or has empty groups, is shown without them. It panicked in debug builds.
+
 ## [3.0.0] - 2026-12-31
 
 ### Added
