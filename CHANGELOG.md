@@ -30,6 +30,11 @@ the book's *Stability and versioning* chapter.
 
 - `ripplet-update`: an AppImage that restarts after an update no longer leaves the old version's helper process
   running until the new one quits.
+
+## [3.0.1] - 2027-01-01
+
+### Fixed
+
 - A `DataGrid` cell stays in editing when rows come, go or are sorted around it, and its field and the cell cursor stay
   with the row. Before, such a change saved what was typed so far and ended the edit.
 - Scrolling away from a grid's first row while it was edited left the keyboard with a field nobody could see: no key

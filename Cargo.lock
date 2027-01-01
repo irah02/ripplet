@@ -5560,7 +5560,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "ashpd 0.13.13",
  "futures",
@@ -5583,7 +5583,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-gpui-component"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -5593,7 +5593,7 @@ dependencies = [
 
 [[package]]
 name = "ripplet-macros"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5602,14 +5602,14 @@ dependencies = [
 
 [[package]]
 name = "ripplet-reactive"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "criterion 0.5.1",
 ]
 
 [[package]]
 name = "ripplet-update"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "ed25519-dalek",
  "gpui",
